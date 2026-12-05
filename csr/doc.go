@@ -10,4 +10,24 @@
 //
 // The package integrates with the cryptoprov package to support
 // hardware-backed private keys and various cryptographic providers.
+//
+// An extension of a request or of a certificate profile (X509Extension) is
+// named by dotted decimals or by a name registered in the oid package, and
+// has either its DER in Value or, for an extension the oid package has a
+// Go type for, the typed Content:
+//
+//	extensions:
+//	  - id: tn auth list
+//	    content:
+//	      - spc: "1234"
+//	  - id: 1.2.3.4.5
+//	    critical: true
+//	    value: hex:0500
+//
+// In code:
+//
+//	ext := csr.NewExtension(oid.ExtensionTNAuthList, false, &oid.TNAuthList{
+//		{SPC: "1234"},
+//	})
+//	der, err := ext.GetValue()
 package csr

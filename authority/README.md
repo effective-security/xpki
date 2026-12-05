@@ -125,6 +125,42 @@ value derived from the profile. The CSR rules below exist for that reason.
   then replace any raw copy. For the other template-built OIDs a kept raw
   extension overrides the profile-derived value, as the table shows.
 
+### Writing a profile extension
+
+An entry of `extensions` (in a profile, a `SignRequest` or a CSR profile) is
+"raw" in the tables above whatever way its value is written:
+
+```yaml
+extensions:
+  - id: tn auth list # a name registered in oid, or 1.3.6.1.5.5.7.1.26
+    critical: false
+    content: # the decoded value, for an extension oid has a Go type for
+      - spc: "1234"
+  - id: 1.2.3.4.5
+    critical: true
+    value: hex:0500 # the DER of the value: hex:, base64: or bare
+allowed_extensions:
+  - subject alt name
+  - 1.2.3.4.5
+```
+
+- `content` and `value` are exclusive, and one of them is required; an
+  extension whose value is NULL is `content: {}`. `content` needs an extension with a
+  registered type (`oid.Extensions()` lists them); `value` works for every
+  identifier and is issued as written.
+- `Validate`, and so `LoadConfig`, encodes every profile extension: a value
+  that is not hex or base64, or content the extension does not allow (an
+  unknown key usage name, an empty list, a telephone number that is not
+  digits), fails the configuration.
+- Quote strings YAML reads as another type: `spc: "0123"`.
+- `xpki-tool cert info --extensions` prints the extensions of a certificate
+  in this syntax, so a printed extension can be copied into a profile.
+
+The types and their YAML form:
+[`Documentation/design/extensions.md`](../Documentation/design/extensions.md);
+samples: `testdata/ca-config.extensions.yaml` and
+`testdata/csrprofiles/shaken_sp.yaml`.
+
 ### Validity
 
 | Request                  | Result                                                                  |

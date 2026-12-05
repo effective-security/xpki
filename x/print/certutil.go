@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/effective-security/xpki/v2/certutil"
-	"github.com/effective-security/xpki/v2/oid"
 	"golang.org/x/crypto/ocsp"
 )
 
@@ -21,7 +19,9 @@ func Certificates(w io.Writer, list []*x509.Certificate, verboseExtensions bool)
 	}
 }
 
-// Certificate prints cert details
+// Certificate prints cert details. With verboseExtensions it also prints
+// every extension, decoded when the oid package has a type for it (see
+// Extensions).
 func Certificate(w io.Writer, crt *x509.Certificate, verboseExtensions bool) {
 	now := time.Now()
 	issuedIn := now.Sub(crt.NotBefore.Local()) / time.Minute * time.Minute
@@ -84,26 +84,7 @@ func Certificate(w io.Writer, crt *x509.Certificate, verboseExtensions bool) {
 
 	if verboseExtensions && len(crt.Extensions) > 0 {
 		_, _ = fmt.Fprintf(w, "Extensions:\n")
-		for _, ex := range crt.Extensions {
-			soid := ex.Id.String()
-			_, _ = fmt.Fprintf(w, "  critical: %t\n", ex.Critical)
-			if name, ok := oid.DisplayName[soid]; ok {
-				_, _ = fmt.Fprintf(w, "  oid: %s (%s)\n", soid, name)
-			} else {
-				_, _ = fmt.Fprintf(w, "  oid: %s\n", soid)
-			}
-
-			_, _ = fmt.Fprintf(w, "  value: %x\n", ex.Value)
-			switch soid {
-			case "2.5.29.15":
-				_, _ = fmt.Fprintf(w, "  - %s\n", strings.Join(oid.KeyUsages(crt.KeyUsage), ", "))
-			case "2.5.29.37":
-				_, _ = fmt.Fprintf(w, "  - %s\n", strings.Join(oid.ExtKeyUsages(crt.ExtKeyUsage...), ", "))
-			case "2.5.29.32":
-				_, _ = fmt.Fprintf(w, "  identifiers: %s\n", strings.Join(oid.Strings(crt.PolicyIdentifiers...), ", "))
-			}
-			_, _ = fmt.Fprintln(w)
-		}
+		printExtensions(w, crt.Extensions, extensionIndent)
 	}
 }
 
@@ -118,7 +99,8 @@ func printAlgorithms(w io.Writer, pub x509.PublicKeyAlgorithm, sig x509.Signatur
 	}
 }
 
-// CertificateRequest prints cert request details
+// CertificateRequest prints cert request details, with the requested
+// extensions decoded as Extensions does.
 func CertificateRequest(w io.Writer, crt *x509.CertificateRequest) {
 	_, _ = fmt.Fprintf(w, "Subject: %s\n", certutil.NameToString(&crt.Subject))
 	printAlgorithms(w, crt.PublicKeyAlgorithm, crt.SignatureAlgorithm)
@@ -148,9 +130,7 @@ func CertificateRequest(w io.Writer, crt *x509.CertificateRequest) {
 	}
 	if len(crt.Extensions) > 0 {
 		_, _ = fmt.Fprintf(w, "Extensions:\n")
-		for _, n := range crt.Extensions {
-			_, _ = fmt.Fprintf(w, "  - %s\n", n.Id.String())
-		}
+		printExtensions(w, crt.Extensions, extensionIndent)
 	}
 }
 

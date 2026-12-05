@@ -77,18 +77,51 @@ type X509Subject struct {
 	SerialNumber string     `json:"serial_number" yaml:"serial_number"`
 }
 
-// X509Extension represents a raw extension to be included in the certificate.  The
-// "value" field must be hex encoded.
+// X509Extension represents an extension to be included in the certificate
+// or in the certificate request. Its value is either Value, the encoded
+// extnValue, or Content, the typed form of an extension the oid package has
+// a Go type for:
+//
+//	extensions:
+//	  - id: 1.2.3.4.5
+//	    value: hex:0403010203
+//	  - id: tn auth list
+//	    content:
+//	      - spc: "709J"
+//
+// The id is dotted decimals or the registered name of the extension.
 type X509Extension struct {
-	ID       OID    `json:"id" yaml:"id"`
-	Critical bool   `json:"critical" yaml:"critical"`
-	Value    string `json:"value" yaml:"value"`
+	ID       OID  `json:"id" yaml:"id"`
+	Critical bool `json:"critical" yaml:"critical"`
+	// Value is the DER of the extension value in hex or base64, with an
+	// optional "hex:" or "base64:" prefix.
+	Value string `json:"value,omitempty" yaml:"value,omitempty"`
+	// Content is the typed value, an alternative to Value: a pointer to
+	// the type registered for the extension, such as *oid.TNAuthList. JSON
+	// and YAML decode it by the id, which therefore must be registered with
+	// a type (oid.LookupExtension).
+	Content oid.ExtensionValue `json:"content,omitempty" yaml:"content,omitempty"`
 }
 
-// GetValue returns raw value.
-// if prefix is hex or base64, then it's decoded,
-// otherwise hex decoding is tried first then base64
+// GetValue returns the DER of the extension value: the encoded Content, or
+// the decoded Value. If the prefix of Value is hex or base64, then it's
+// decoded, otherwise hex decoding is tried first then base64.
 func (ext X509Extension) GetValue() ([]byte, error) {
+	if ext.Content != nil {
+		if err := ext.checkContent(); err != nil {
+			return nil, err
+		}
+		der, err := ext.Content.MarshalDER()
+		if err != nil {
+			return nil, errors.WithMessagef(err, "extension %s", ext.ID.String())
+		}
+		return der, nil
+	}
+	if ext.Value == "" {
+		// an extension has a value: an empty one is not DER
+		return nil, errors.Errorf("extension %s: value or content is required", ext.ID.String())
+	}
+
 	var rawValue []byte
 	var err error
 	if strings.HasPrefix(ext.Value, "hex:") {

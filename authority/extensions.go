@@ -147,7 +147,7 @@ func addPolicies(template *x509.Certificate, policies []csr.CertificatePolicy, c
 		}
 		for _, qualifier := range policy.Qualifiers {
 			switch qualifier.Type {
-			case "id-qt-unotice":
+			case oid.QualifierUserNotice:
 				pi.Qualifiers = append(pi.Qualifiers,
 					userNoticePolicyQualifier{
 						PolicyQualifierID: iDQTUserNotice,
@@ -155,7 +155,7 @@ func addPolicies(template *x509.Certificate, policies []csr.CertificatePolicy, c
 							ExplicitText: qualifier.Value,
 						},
 					})
-			case "id-qt-cps":
+			case oid.QualifierCPS:
 				pi.Qualifiers = append(pi.Qualifiers,
 					cpsPolicyQualifier{
 						PolicyQualifierID: iDQTCertificationPracticeStatement,

@@ -17,7 +17,10 @@ before it ends, so keys an issuer removes stop being accepted (roadmap item
 `go.yaml.in/yaml/v3`, and `dataprotection` derives its key with the standard
 library `crypto/hkdf` (roadmap item 8). `jwt/dpop` detects replayed proofs
 across the instances of a server through a store they share, and issues and
-checks server nonces (roadmap item 4).
+checks server nonces (roadmap item 4). `oid` gives the common X.509
+extensions Go types and names: a certificate profile writes an extension as
+its decoded content, and `print.Certificate` shows what the extensions say
+([design](design/extensions.md)).
 
 It is a **breaking** release for every client: the module path is
 `github.com/effective-security/xpki/v2`. v1 continues on the `release-v1`
@@ -158,8 +161,25 @@ not available: the service does not offer it for HSM keys, see "Constraints".
   or `hsm key generate --purpose ENCRYPT --algo ECDSA` that relied on that
   must ask for `SIGN` (or no purpose) instead.
 
+- **Behavior**: `X509Extension` has a `Content` field and its own
+  `UnmarshalJSON` and `UnmarshalYAML`; code that builds one with unkeyed
+  fields no longer compiles. Its `value` is left out of JSON and YAML when
+  empty (it was `"value": ""`).
+- **Behavior**: `X509Extension.GetValue` rejects an extension without a
+  value (`extension <oid>: value or content is required`); it returned an
+  empty value, which is not DER, and a certificate or a request carried it.
+- **Behavior**: `OID` is written to YAML as a dotted string, as it is to
+  JSON (`yaml.Marshal` wrote a list of numbers, which `OID` did not read
+  back), and is read from JSON and YAML as dotted decimals or as a name
+  registered in `oid`. `ParseObjectIdentifier` is unchanged.
+
 ### authority
 
+- **Behavior**: `CertProfile.Validate`, and so `LoadConfig`, encodes every
+  extension of a profile. A `value` that is neither hex nor base64, which
+  was reported at the first `Sign` with the profile, now fails the
+  configuration (`invalid <name> profile: invalid
+  extension <oid>: ...`).
 - `NewRoot`, `NewIssuer`, `NewIssuerWithBundles`, `NewAuthority` and
   `Issuer.GenCert` take `ctx` as their first argument.
 - `Issuer.Sign`, `SignProof`, `SignOCSP` and `CreateDelegatedOCSPSigner` take
@@ -207,8 +227,98 @@ not available: the service does not offer it for HSM keys, see "Constraints".
 - `hsm key list` and `hsm key info` print new lines (`Name`, `Size`, `Usage`, `State`,
   `Tag`), and the provider details in name order.
 
+### x/print, xpki-tool
+
+- **Behavior**: the `Extensions:` section of `print.Certificate` (with
+  `verboseExtensions`; `xpki-tool cert info --extensions`) and of
+  `print.CertificateRequest` (`xpki-tool csr-info`) is a YAML list in the
+  syntax of profile extensions, with decoded values. It was `critical:`,
+  `oid: <oid> (<name>)` and `value: <hex>` lines for a certificate, with the
+  usages and policy identifiers repeated, and a list of identifiers for a
+  request:
+
+  ```yaml
+  Extensions:
+    - id: 2.5.29.15 # Key Usage
+      critical: true
+      content:
+        - signing
+    - id: 1.3.6.1.5.5.7.1.26 # TN Auth List
+      critical: false
+      content:
+        - spc: 969H
+    - id: 1.3.999.1
+      critical: false
+      value: hex:0500
+  ```
+
+  The lines above `Extensions:` did not change. A script that reads the old
+  lines must read the YAML instead.
+
+### oid
+
+- `DisplayName` is deprecated; `Name` knows every registered identifier.
+  Four names it printed changed: `Subject KeyID` is `Subject Key Identifier`,
+  `Authority KeyID` is `Authority Key Identifier`, `Extended KeyUsage` is
+  `Extended Key Usage` and `CRL Distribution Point` is `CRL Distribution
+  Points`; the old spellings are still read as names.
+
 ## New
 
+- **Certificate extensions as Go types**
+  ([design](design/extensions.md)). `oid` has a registry of identifier,
+  name and Go type, and types for the extensions of RFC 5280 (key usage,
+  extended key usage, basic and name constraints, subject and issuer
+  alternative names, CRL distribution points, freshest CRL, certificate
+  policies, policy mappings and constraints, inhibit any policy, authority
+  and subject key identifiers, authority and subject information access),
+  STIR/SHAKEN (TN authorization list of RFC 8226, JWT claim constraints,
+  enhanced JWT claim constraints of RFC 9118), Certificate Transparency
+  (SCT list, poison), TLS feature, ACME identifier, QC statements, S/MIME
+  capabilities, OCSP no check, no revocation available, and the common
+  Microsoft and Netscape extensions. A type implements
+  `oid.ExtensionValue` (`MarshalDER`, `UnmarshalDER`) and has JSON and YAML
+  tags.
+  - `oid.DecodeExtension(id, der)` returns the typed value of an extension
+    of a certificate; `oid.ErrNotRegistered` matches for an extension
+    without a type. `oid.Name`, `oid.Lookup` and `oid.Parse` map identifiers
+    and names; names are compared by letters and digits, so
+    `subjectAltName`, `Subject Alt Name` and `subject_alt_name` are one.
+    `oid.RegisterExtension` and `oid.Register` add the extensions and names
+    of an application, at start-up.
+  - A decoder accepts what its encoder writes and nothing else: a value the
+    extension does not allow (an empty list, a negative path length, a TLS
+    feature above 65535, a telephone range of one number) is a decoding
+    error, so content printed from a certificate is content a profile
+    takes.
+  - A profile or request extension (`csr.X509Extension`) takes `content`,
+    the decoded value, where it took only `value`, the DER; `id` and
+    `allowed_extensions` take a registered name as well as dotted decimals.
+    `csr.NewExtension` builds one in code. Existing profiles are read as
+    before.
+
+    ```yaml
+    extensions:
+      - id: tn auth list
+        content:
+          - spc: "1234"
+          - range:
+              start: "12025550100"
+              count: 100
+      - id: crl distribution points
+        content:
+          - full_name:
+              - uri: https://crl.example.com/ca.crl
+            crl_issuer:
+              - dirname: CN=CRL Issuer,O=Example,C=US
+    ```
+
+  - `print.Extensions` prints extensions in that syntax, and
+    `print.Certificate` and `print.CertificateRequest` use it, so a printed
+    extension can be copied into a profile. Content that would encode to
+    other bytes than the certificate has is marked with a comment.
+  - Samples: `authority/testdata/ca-config.extensions.yaml` (and `.json`),
+    `authority/testdata/csrprofiles/shaken_sp.yaml`.
 - **A context on the signing path** (roadmap item 1). `cryptoprov.ContextSigner`
   (`SignContext(ctx, rand, digest, opts)`) and `ContextDecrypter`
   (`DecryptContext`) are implemented by every key of `crypto11`,
@@ -589,6 +699,15 @@ v1 path; check the diff for one outside an import block.
   `jwks`. A service that builds a parser per request should build it once:
   each parser has its own key cache.
 
+- Certificate extensions: nothing to change for a profile that uses
+  `value`. A configuration with a profile extension whose `value` is not
+  hex or base64, or that has no `value`, no longer loads: fix the value. A consumer of the
+  `Extensions:` lines of `xpki-tool cert info --extensions` or `csr-info`
+  reads the YAML list. Code that used `oid.DisplayName[id.String()]` calls
+  `oid.Name(id)`. To replace a hex `value` by `content`, print a certificate
+  that has the extension with `xpki-tool cert info --extensions` and copy
+  the entry.
+
 ## Validation
 
 Run on 2026-11-12 with Go 1.27.4, SoftHSM 2.6.1 and `local-kms` 3.11.7:
@@ -729,3 +848,41 @@ live is now one nanosecond longer before it is rounded up, and
 `TestSharedReplayCache_ClockSkewBoundary`, which accepted the replay before
 the fix, checks that instant with two clocks. No real client or server
 (porto, trustyca) was run against the change.
+
+Certificate extensions as Go types, run on 2026-12-04 with Go 1.27.4, the
+SoftHSM token and both `local-kms` containers: `make covtest` passes every
+package, 94.1% total (`oid` 99.5%); `make lint` (0 issues, no
+vulnerabilities) and `make test RACE=true` pass, and the `oid` tests passed
+20 more times under the race detector at `-cpu 1,4 -shuffle=on`. Every typed
+extension OpenSSL can write was issued into one certificate by OpenSSL 3.5.5
+(`oid/testdata/openssl_extensions.cnf`) and decodes and encodes back byte
+for byte, directly and through YAML and JSON; the STIR/SHAKEN vectors were
+read with `openssl asn1parse` against the modules of RFC 8226 and RFC 9118,
+the TN authorization list is the one of a production SHAKEN certificate, and
+the SCT list is the one of a public TLS certificate. The typed CRL
+distribution point of `ca-config.extensions.yaml` gives the bytes that
+`csrprofiles/delegated_l1_ca.yaml` has in hex. Every YAML sample of the
+changed documents was loaded (`authority.LoadConfig`, or a strict decode
+into `csr.X509Extension` and `GetValue`). An independent review, which also
+fuzzed the decoders (no panic), found parts given as DER that were written
+unchecked, an address range accepted outside name constraints, a
+multi-valued RDN written unsorted, an extension without a value issued
+empty, padding bits of a BIT STRING ignored, a nil content pointer that
+panicked, and a print comment that blamed decoding for text YAML cannot
+hold; each fix has a test. Not run: a decode under `gopkg.in/yaml.v2`
+(`go.yaml.in/yaml/v3`, strict and not, and `gopkg.in/yaml.v3` through
+`LoadConfig` were), and `trustyca` against the change.
+
+The review of pull request 590 found five more: a constructor of an
+extension value that returns nil made `DecodeExtension` panic, a
+PrintableString was read with characters it does not have, and the decoders
+of TLS feature, basic constraints and the TN authorization list accepted
+values their encoders reject. Every decoder now ends by encoding what it
+read, and the Microsoft certificate template bounds its versions. Run on
+2026-12-04 after these: `make lint` (0 issues, no vulnerabilities),
+`make covtest` (every package passes, 94.1% total, `oid` 99.5%) and
+`make test RACE=true` pass, and the `oid` tests passed 20 more times under
+the race detector. A throwaway test changed every byte of every test vector
+and of every extension of the OpenSSL certificate to each of its 256
+values: of the 354,324 values that decode, each encodes, decodes again and
+encodes to the same bytes.

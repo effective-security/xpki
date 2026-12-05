@@ -140,13 +140,29 @@ func Test_PrintCerts(t *testing.T) {
 	assert.Contains(t, out, "Issuing Certificates:\n")
 	assert.Contains(t, out, "  - "+testIssuingURL+"\n")
 	assert.Contains(t, out, "Extensions:\n")
-	assert.Contains(t, out, "  oid: "+oid.ExtensionKeyUsage.String()+" (Key Usage)\n")
-	assert.Contains(t, out, "  oid: "+oid.ExtensionExtendedKeyUsage.String()+" (Extended KeyUsage)\n")
-	assert.Contains(t, out, "  oid: "+oid.ExtensionCertificatePolicies.String()+" (Certificate Policies)\n")
-	assert.Contains(t, out, "  oid: "+unknownExtensionOID.String()+"\n")
-	assert.Contains(t, out, "  identifiers: "+testPolicyOID.String()+"\n")
-	assert.Contains(t, out, "  - signing, cert sign\n")
-	assert.Contains(t, out, "  - server auth, client auth\n")
+	// a decoded extension, one with a value that does not decode, one with
+	// an empty list and one without a registered type
+	assert.Contains(t, out, "  - id: "+oid.ExtensionKeyUsage.String()+" # Key Usage\n"+
+		"    critical: true\n"+
+		"    content:\n"+
+		"      - signing\n"+
+		"      - cert sign\n"+
+		"      - crl sign\n")
+	assert.Contains(t, out, "  - id: "+oid.ExtensionExtendedKeyUsage.String()+" # Extended Key Usage\n"+
+		"    critical: false\n"+
+		"    value: hex:300a # cannot decode: extension 2.5.29.37: invalid extended key usage\n")
+	assert.Contains(t, out, "  - id: "+oid.ExtensionCertificatePolicies.String()+" # Certificate Policies\n"+
+		"    critical: false\n"+
+		"    value: hex:3000 # cannot decode: extension 2.5.29.32: certificate policies: no policies\n")
+	assert.Contains(t, out, "  - id: "+unknownExtensionOID.String()+"\n"+
+		"    critical: false\n"+
+		"    value: hex:0500\n")
+	// the extensions of the certificates read from files
+	assert.Contains(t, out, "  - id: 1.3.6.1.5.5.7.1.26 # TN Auth List\n"+
+		"    critical: false\n"+
+		"    content:\n"+
+		"      - spc: 969H\n")
+	assert.Contains(t, out, "      - uri: spiffe://trusty/wfe\n")
 	assert.Contains(t, out, "==================================== 1 ====================================\n")
 
 	wQuiet := bytes.NewBuffer([]byte{})
@@ -203,7 +219,8 @@ func Test_PrintCertsRequest(t *testing.T) {
 		assert.Contains(t, out, "  - "+testSPIFFE+"\n")
 		assert.Contains(t, out, "Emails:\n")
 		assert.Contains(t, out, "  - "+testEmail+"\n")
-		assert.Contains(t, out, "Extensions:\n")
+		assert.Contains(t, out, "Extensions:\n  - id: ")
+		assert.Contains(t, out, "    critical: false\n")
 	}
 }
 

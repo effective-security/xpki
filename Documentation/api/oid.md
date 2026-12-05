@@ -6,17 +6,261 @@
 import "github.com/effective-security/xpki/v2/oid"
 ```
 
-Package oid maps well\-known X.509 object identifiers, key usages and extended key usages to human\-readable names and back. The exported maps are process\-global and must not be mutated after init.
+Package oid names well\-known X.509 object identifiers and gives the extensions of a certificate Go types.
+
+### Names
+
+Name returns the name of an identifier, and Lookup and Parse the identifier of a name. Names are compared by their letters and digits only, so "Subject Alt Name", "subject\_alt\_name" and "subjectAltName" are one name. The names are in one namespace, whatever they identify: extensions, extended key usages, access methods, policy qualifiers and otherName types. ID is an identifier that is written in JSON and YAML as its name, or as dotted decimals when it has none.
+
+The KeyUsage and ExtKeyUsage maps name the usages of a certificate profile. They are process\-global and must not be mutated after init.
+
+### Extensions
+
+An extension with a Go type implements ExtensionValue: UnmarshalDER reads the extnValue of the extension and MarshalDER writes it. The types have JSON and YAML tags, so a value is also the content of an extension in a certificate profile \(csr.X509Extension\) and what print.Extensions shows. The built\-in types cover RFC 5280, the STIR/SHAKEN extensions of RFC 8226 and RFC 9118, Certificate Transparency, ACME, qualified certificates, S/MIME and the common Microsoft and Netscape extensions; Extensions lists them.
+
+```
+value, err := oid.DecodeExtension(ext.Id, ext.Value)
+if errors.Is(err, oid.ErrNotRegistered) {
+	// no Go type: use ext.Value
+}
+if list, ok := value.(*oid.TNAuthList); ok {
+	// (*list)[0].SPC
+}
+
+der, err := oid.TNAuthList{{SPC: "1234"}}.MarshalDER()
+```
+
+RegisterExtension adds an extension of the caller, and Register a name:
+
+```
+err := oid.RegisterExtension(oid.ExtensionInfo{
+	ID:   asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1},
+	Name: "Device Class",
+	New:  func() oid.ExtensionValue { return new(oid.IA5String) },
+})
+```
+
+The registry is process\-global and safe for concurrent use. Nothing is removed from it, and a name cannot be given to a second identifier nor an identifier a second display name. Registering an extension again with a type replaces the type, so an application can give a built\-in extension its own. Register at start\-up, before profiles are read.
+
+Decoding is strict and never panics on input: a value that is not the DER the extension defines, or that MarshalDER would not write, is an error, so what decodes always encodes. Parts a type does not model, such as a GeneralName form without a text representation, are kept as their DER and written back unchanged.
 
 ## Index
 
+- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func ExtKeyUsages\(eku ...x509.ExtKeyUsage\) \[\]string](<#ExtKeyUsages>)
 - [func KeyUsages\(ku x509.KeyUsage\) \[\]string](<#KeyUsages>)
+- [func Lookup\(name string\) \(asn1.ObjectIdentifier, bool\)](<#Lookup>)
+- [func Name\(id asn1.ObjectIdentifier\) string](<#Name>)
+- [func Parse\(s string\) \(asn1.ObjectIdentifier, error\)](<#Parse>)
+- [func Register\(id asn1.ObjectIdentifier, name string, aliases ...string\) error](<#Register>)
+- [func RegisterExtension\(info ExtensionInfo\) error](<#RegisterExtension>)
 - [func Strings\(ids ...asn1.ObjectIdentifier\) \[\]string](<#Strings>)
+- [type AccessDescription](<#AccessDescription>)
+- [type AuthorityKeyID](<#AuthorityKeyID>)
+  - [func \(a AuthorityKeyID\) MarshalDER\(\) \(\[\]byte, error\)](<#AuthorityKeyID.MarshalDER>)
+  - [func \(a \*AuthorityKeyID\) UnmarshalDER\(der \[\]byte\) error](<#AuthorityKeyID.UnmarshalDER>)
+- [type BMPString](<#BMPString>)
+  - [func \(s BMPString\) MarshalDER\(\) \(\[\]byte, error\)](<#BMPString.MarshalDER>)
+  - [func \(s \*BMPString\) UnmarshalDER\(der \[\]byte\) error](<#BMPString.UnmarshalDER>)
+- [type Base64Bytes](<#Base64Bytes>)
+  - [func \(h Base64Bytes\) MarshalText\(\) \(\[\]byte, error\)](<#Base64Bytes.MarshalText>)
+  - [func \(h \*Base64Bytes\) UnmarshalText\(text \[\]byte\) error](<#Base64Bytes.UnmarshalText>)
+- [type BasicConstraints](<#BasicConstraints>)
+  - [func \(c BasicConstraints\) MarshalDER\(\) \(\[\]byte, error\)](<#BasicConstraints.MarshalDER>)
+  - [func \(c \*BasicConstraints\) UnmarshalDER\(der \[\]byte\) error](<#BasicConstraints.UnmarshalDER>)
+- [type CRLDistributionPoints](<#CRLDistributionPoints>)
+  - [func \(p CRLDistributionPoints\) MarshalDER\(\) \(\[\]byte, error\)](<#CRLDistributionPoints.MarshalDER>)
+  - [func \(p \*CRLDistributionPoints\) UnmarshalDER\(der \[\]byte\) error](<#CRLDistributionPoints.UnmarshalDER>)
+- [type CertificatePolicies](<#CertificatePolicies>)
+  - [func \(p CertificatePolicies\) MarshalDER\(\) \(\[\]byte, error\)](<#CertificatePolicies.MarshalDER>)
+  - [func \(p \*CertificatePolicies\) UnmarshalDER\(der \[\]byte\) error](<#CertificatePolicies.UnmarshalDER>)
+- [type DistributionPoint](<#DistributionPoint>)
+- [type EnhancedJWTClaimConstraints](<#EnhancedJWTClaimConstraints>)
+  - [func \(c EnhancedJWTClaimConstraints\) MarshalDER\(\) \(\[\]byte, error\)](<#EnhancedJWTClaimConstraints.MarshalDER>)
+  - [func \(c \*EnhancedJWTClaimConstraints\) UnmarshalDER\(der \[\]byte\) error](<#EnhancedJWTClaimConstraints.UnmarshalDER>)
+- [type ExtendedKeyUsage](<#ExtendedKeyUsage>)
+  - [func \(e ExtendedKeyUsage\) MarshalDER\(\) \(\[\]byte, error\)](<#ExtendedKeyUsage.MarshalDER>)
+  - [func \(e \*ExtendedKeyUsage\) UnmarshalDER\(der \[\]byte\) error](<#ExtendedKeyUsage.UnmarshalDER>)
+- [type ExtensionInfo](<#ExtensionInfo>)
+  - [func Extensions\(\) \[\]ExtensionInfo](<#Extensions>)
+  - [func LookupExtension\(id asn1.ObjectIdentifier\) \(ExtensionInfo, bool\)](<#LookupExtension>)
+- [type ExtensionValue](<#ExtensionValue>)
+  - [func DecodeExtension\(id asn1.ObjectIdentifier, der \[\]byte\) \(ExtensionValue, error\)](<#DecodeExtension>)
+  - [func NewExtensionValue\(id asn1.ObjectIdentifier\) \(ExtensionValue, error\)](<#NewExtensionValue>)
+- [type GeneralName](<#GeneralName>)
+- [type GeneralNames](<#GeneralNames>)
+  - [func \(g GeneralNames\) MarshalDER\(\) \(\[\]byte, error\)](<#GeneralNames.MarshalDER>)
+  - [func \(g \*GeneralNames\) UnmarshalDER\(der \[\]byte\) error](<#GeneralNames.UnmarshalDER>)
+- [type HexBytes](<#HexBytes>)
+  - [func \(h HexBytes\) MarshalText\(\) \(\[\]byte, error\)](<#HexBytes.MarshalText>)
+  - [func \(h \*HexBytes\) UnmarshalText\(text \[\]byte\) error](<#HexBytes.UnmarshalText>)
+- [type IA5String](<#IA5String>)
+  - [func \(s IA5String\) MarshalDER\(\) \(\[\]byte, error\)](<#IA5String.MarshalDER>)
+  - [func \(s \*IA5String\) UnmarshalDER\(der \[\]byte\) error](<#IA5String.UnmarshalDER>)
+- [type ID](<#ID>)
+  - [func \(id ID\) Equal\(other ID\) bool](<#ID.Equal>)
+  - [func \(id ID\) MarshalText\(\) \(\[\]byte, error\)](<#ID.MarshalText>)
+  - [func \(id ID\) OID\(\) asn1.ObjectIdentifier](<#ID.OID>)
+  - [func \(id ID\) String\(\) string](<#ID.String>)
+  - [func \(id \*ID\) UnmarshalText\(text \[\]byte\) error](<#ID.UnmarshalText>)
+- [type InfoAccess](<#InfoAccess>)
+  - [func \(a InfoAccess\) MarshalDER\(\) \(\[\]byte, error\)](<#InfoAccess.MarshalDER>)
+  - [func \(a \*InfoAccess\) UnmarshalDER\(der \[\]byte\) error](<#InfoAccess.UnmarshalDER>)
+- [type Integer](<#Integer>)
+  - [func \(i Integer\) MarshalDER\(\) \(\[\]byte, error\)](<#Integer.MarshalDER>)
+  - [func \(i \*Integer\) UnmarshalDER\(der \[\]byte\) error](<#Integer.UnmarshalDER>)
+- [type JWTClaimConstraints](<#JWTClaimConstraints>)
+  - [func \(c JWTClaimConstraints\) MarshalDER\(\) \(\[\]byte, error\)](<#JWTClaimConstraints.MarshalDER>)
+  - [func \(c \*JWTClaimConstraints\) UnmarshalDER\(der \[\]byte\) error](<#JWTClaimConstraints.UnmarshalDER>)
+- [type JWTClaimValues](<#JWTClaimValues>)
+- [type KeyUsageBits](<#KeyUsageBits>)
+  - [func \(k KeyUsageBits\) MarshalDER\(\) \(\[\]byte, error\)](<#KeyUsageBits.MarshalDER>)
+  - [func \(k KeyUsageBits\) MarshalJSON\(\) \(\[\]byte, error\)](<#KeyUsageBits.MarshalJSON>)
+  - [func \(k KeyUsageBits\) MarshalYAML\(\) \(any, error\)](<#KeyUsageBits.MarshalYAML>)
+  - [func \(k \*KeyUsageBits\) UnmarshalDER\(der \[\]byte\) error](<#KeyUsageBits.UnmarshalDER>)
+  - [func \(k \*KeyUsageBits\) UnmarshalJSON\(data \[\]byte\) error](<#KeyUsageBits.UnmarshalJSON>)
+  - [func \(k \*KeyUsageBits\) UnmarshalYAML\(unmarshal func\(any\) error\) error](<#KeyUsageBits.UnmarshalYAML>)
+- [type MSCertificateTemplate](<#MSCertificateTemplate>)
+  - [func \(t MSCertificateTemplate\) MarshalDER\(\) \(\[\]byte, error\)](<#MSCertificateTemplate.MarshalDER>)
+  - [func \(t \*MSCertificateTemplate\) UnmarshalDER\(der \[\]byte\) error](<#MSCertificateTemplate.UnmarshalDER>)
+- [type NameConstraints](<#NameConstraints>)
+  - [func \(c NameConstraints\) MarshalDER\(\) \(\[\]byte, error\)](<#NameConstraints.MarshalDER>)
+  - [func \(c \*NameConstraints\) UnmarshalDER\(der \[\]byte\) error](<#NameConstraints.UnmarshalDER>)
+- [type NetscapeCertType](<#NetscapeCertType>)
+  - [func \(t NetscapeCertType\) MarshalDER\(\) \(\[\]byte, error\)](<#NetscapeCertType.MarshalDER>)
+  - [func \(t \*NetscapeCertType\) UnmarshalDER\(der \[\]byte\) error](<#NetscapeCertType.UnmarshalDER>)
+- [type Null](<#Null>)
+  - [func \(Null\) MarshalDER\(\) \(\[\]byte, error\)](<#Null.MarshalDER>)
+  - [func \(\*Null\) UnmarshalDER\(der \[\]byte\) error](<#Null.UnmarshalDER>)
+- [type OctetString](<#OctetString>)
+  - [func \(o OctetString\) MarshalDER\(\) \(\[\]byte, error\)](<#OctetString.MarshalDER>)
+  - [func \(o OctetString\) MarshalText\(\) \(\[\]byte, error\)](<#OctetString.MarshalText>)
+  - [func \(o \*OctetString\) UnmarshalDER\(der \[\]byte\) error](<#OctetString.UnmarshalDER>)
+  - [func \(o \*OctetString\) UnmarshalText\(text \[\]byte\) error](<#OctetString.UnmarshalText>)
+- [type OtherName](<#OtherName>)
+- [type PolicyConstraints](<#PolicyConstraints>)
+  - [func \(c PolicyConstraints\) MarshalDER\(\) \(\[\]byte, error\)](<#PolicyConstraints.MarshalDER>)
+  - [func \(c \*PolicyConstraints\) UnmarshalDER\(der \[\]byte\) error](<#PolicyConstraints.UnmarshalDER>)
+- [type PolicyInformation](<#PolicyInformation>)
+- [type PolicyMapping](<#PolicyMapping>)
+- [type PolicyMappings](<#PolicyMappings>)
+  - [func \(m PolicyMappings\) MarshalDER\(\) \(\[\]byte, error\)](<#PolicyMappings.MarshalDER>)
+  - [func \(m \*PolicyMappings\) UnmarshalDER\(der \[\]byte\) error](<#PolicyMappings.UnmarshalDER>)
+- [type PolicyQualifier](<#PolicyQualifier>)
+- [type QCStatement](<#QCStatement>)
+- [type QCStatements](<#QCStatements>)
+  - [func \(q QCStatements\) MarshalDER\(\) \(\[\]byte, error\)](<#QCStatements.MarshalDER>)
+  - [func \(q \*QCStatements\) UnmarshalDER\(der \[\]byte\) error](<#QCStatements.UnmarshalDER>)
+- [type SCT](<#SCT>)
+- [type SCTAlgorithm](<#SCTAlgorithm>)
+  - [func \(a SCTAlgorithm\) MarshalText\(\) \(\[\]byte, error\)](<#SCTAlgorithm.MarshalText>)
+  - [func \(a SCTAlgorithm\) String\(\) string](<#SCTAlgorithm.String>)
+  - [func \(a \*SCTAlgorithm\) UnmarshalText\(text \[\]byte\) error](<#SCTAlgorithm.UnmarshalText>)
+- [type SCTList](<#SCTList>)
+  - [func \(l SCTList\) MarshalDER\(\) \(\[\]byte, error\)](<#SCTList.MarshalDER>)
+  - [func \(l \*SCTList\) UnmarshalDER\(der \[\]byte\) error](<#SCTList.UnmarshalDER>)
+- [type SMIMECapabilities](<#SMIMECapabilities>)
+  - [func \(c SMIMECapabilities\) MarshalDER\(\) \(\[\]byte, error\)](<#SMIMECapabilities.MarshalDER>)
+  - [func \(c \*SMIMECapabilities\) UnmarshalDER\(der \[\]byte\) error](<#SMIMECapabilities.UnmarshalDER>)
+- [type SMIMECapability](<#SMIMECapability>)
+- [type TLSFeature](<#TLSFeature>)
+  - [func \(f TLSFeature\) MarshalText\(\) \(\[\]byte, error\)](<#TLSFeature.MarshalText>)
+  - [func \(f TLSFeature\) String\(\) string](<#TLSFeature.String>)
+  - [func \(f \*TLSFeature\) UnmarshalJSON\(data \[\]byte\) error](<#TLSFeature.UnmarshalJSON>)
+  - [func \(f \*TLSFeature\) UnmarshalText\(text \[\]byte\) error](<#TLSFeature.UnmarshalText>)
+- [type TLSFeatures](<#TLSFeatures>)
+  - [func \(f TLSFeatures\) MarshalDER\(\) \(\[\]byte, error\)](<#TLSFeatures.MarshalDER>)
+  - [func \(f \*TLSFeatures\) UnmarshalDER\(der \[\]byte\) error](<#TLSFeatures.UnmarshalDER>)
+- [type TNAuthList](<#TNAuthList>)
+  - [func \(l TNAuthList\) MarshalDER\(\) \(\[\]byte, error\)](<#TNAuthList.MarshalDER>)
+  - [func \(l \*TNAuthList\) UnmarshalDER\(der \[\]byte\) error](<#TNAuthList.UnmarshalDER>)
+- [type TNEntry](<#TNEntry>)
+- [type TNRange](<#TNRange>)
 
+
+## Constants
+
+<a name="QualifierCPS"></a>Names of the policy qualifiers in PolicyQualifier.Type, the names a certificate profile uses.
+
+```go
+const (
+    // QualifierCPS is id-qt-cps: the value is the URI of a certification
+    // practice statement.
+    QualifierCPS = "id-qt-cps"
+    // QualifierUserNotice is id-qt-unotice: the value is the explicit text
+    // of a user notice.
+    QualifierUserNotice = "id-qt-unotice"
+)
+```
 
 ## Variables
+
+<a name="ExtensionIssuerAltName"></a>Object identifiers of the extensions this package has a type for, in addition to those in oidinfo.go.
+
+```go
+var (
+    // ExtensionIssuerAltName is the issuer alternative name (RFC 5280, 4.2.1.7).
+    ExtensionIssuerAltName = asn1.ObjectIdentifier{2, 5, 29, 18}
+    // ExtensionPolicyMappings is the policy mappings (RFC 5280, 4.2.1.5).
+    ExtensionPolicyMappings = asn1.ObjectIdentifier{2, 5, 29, 33}
+    // ExtensionPolicyConstraints is the policy constraints (RFC 5280, 4.2.1.11).
+    ExtensionPolicyConstraints = asn1.ObjectIdentifier{2, 5, 29, 36}
+    // ExtensionFreshestCRL is the freshest CRL, or delta CRL distribution
+    // point (RFC 5280, 4.2.1.15).
+    ExtensionFreshestCRL = asn1.ObjectIdentifier{2, 5, 29, 46}
+    // ExtensionInhibitAnyPolicy is inhibit anyPolicy (RFC 5280, 4.2.1.14).
+    ExtensionInhibitAnyPolicy = asn1.ObjectIdentifier{2, 5, 29, 54}
+    // ExtensionNoRevAvail marks a certificate without revocation
+    // information (RFC 9608).
+    ExtensionNoRevAvail = asn1.ObjectIdentifier{2, 5, 29, 56}
+    // ExtensionQCStatements is the qualified certificate statements (RFC 3739).
+    ExtensionQCStatements = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 3}
+    // ExtensionSubjectInfoAccess is the subject information access
+    // (RFC 5280, 4.2.2.2).
+    ExtensionSubjectInfoAccess = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 11}
+    // ExtensionTLSFeature is the TLS feature, known as OCSP Must-Staple
+    // (RFC 7633).
+    ExtensionTLSFeature = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 24}
+    // ExtensionTNAuthList is the STIR/SHAKEN TN authorization list
+    // (RFC 8226, 9).
+    ExtensionTNAuthList = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 26}
+    // ExtensionJWTClaimConstraints is the STIR JWT claim constraints
+    // (RFC 8226, 8).
+    ExtensionJWTClaimConstraints = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 27}
+    // ExtensionACMEIdentifier is the ACME TLS-ALPN-01 challenge identifier
+    // (RFC 8737).
+    ExtensionACMEIdentifier = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 31}
+    // ExtensionEnhancedJWTClaimConstraints is the STIR enhanced JWT claim
+    // constraints (RFC 9118).
+    ExtensionEnhancedJWTClaimConstraints = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 33}
+    // ExtensionSCTList is the Certificate Transparency signed certificate
+    // timestamp list (RFC 6962, 3.3).
+    ExtensionSCTList = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 11129, 2, 4, 2}
+    // ExtensionCTPoison is the Certificate Transparency precertificate
+    // poison (RFC 6962, 3.1).
+    ExtensionCTPoison = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 11129, 2, 4, 3}
+    // ExtensionMSCertificateTemplateName is the Microsoft certificate
+    // template name, version 1.
+    ExtensionMSCertificateTemplateName = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 20, 2}
+    // ExtensionMSCAVersion is the Microsoft CA version.
+    ExtensionMSCAVersion = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 21, 1}
+    // ExtensionMSCertificateTemplate is the Microsoft certificate
+    // template, version 2.
+    ExtensionMSCertificateTemplate = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 21, 7}
+    // ExtensionMSApplicationPolicies is the Microsoft application policies.
+    ExtensionMSApplicationPolicies = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 21, 10}
+    // ExtensionMSNTDSCASecurity is the Microsoft security identifier of
+    // the subject (NTDS CA security extension).
+    ExtensionMSNTDSCASecurity = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 25, 2}
+    // ExtensionNetscapeCertType is the Netscape certificate type.
+    ExtensionNetscapeCertType = asn1.ObjectIdentifier{2, 16, 840, 1, 113730, 1, 1}
+    // ExtensionNetscapeComment is the Netscape comment.
+    ExtensionNetscapeComment = asn1.ObjectIdentifier{2, 16, 840, 1, 113730, 1, 13}
+    // ExtensionSMIMECapabilities is the S/MIME capabilities (RFC 4262).
+    ExtensionSMIMECapabilities = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 15}
+)
+```
 
 <a name="ExtensionSubjectKeyID"></a>well\-known OIDs
 
@@ -50,7 +294,9 @@ var (
 )
 ```
 
-<a name="DisplayName"></a>DisplayName provides OID name
+<a name="DisplayName"></a>DisplayName provides the names of a few identifiers by their dotted decimals.
+
+Deprecated: use Name, which knows every registered identifier.
 
 ```go
 var DisplayName = map[string]string{
@@ -69,6 +315,12 @@ var DisplayName = map[string]string{
     "1.3.6.1.5.5.7.48.1.5": "OCSP No Check",
     "1.3.6.1.5.5.7.48.2":   "Issuers",
 }
+```
+
+<a name="ErrNotRegistered"></a>ErrNotRegistered is returned, wrapped, when an object identifier or a name is not in the registry, or when an extension has no registered Go type.
+
+```go
+var ErrNotRegistered = errors.New("not registered")
 ```
 
 <a name="ExtKeyUsage"></a>ExtKeyUsage contains a mapping of string names to extended key usages.
@@ -144,7 +396,7 @@ var KeyUsageName = map[x509.KeyUsage]string{
 ```
 
 <a name="ExtKeyUsages"></a>
-## func [ExtKeyUsages](<https://github.com/effective-security/xpki/blob/main/oid/oidinfo.go#L146>)
+## func [ExtKeyUsages](<https://github.com/effective-security/xpki/blob/main/oid/oidinfo.go#L149>)
 
 ```go
 func ExtKeyUsages(eku ...x509.ExtKeyUsage) []string
@@ -153,7 +405,7 @@ func ExtKeyUsages(eku ...x509.ExtKeyUsage) []string
 ExtKeyUsages returns list of names
 
 <a name="KeyUsages"></a>
-## func [KeyUsages](<https://github.com/effective-security/xpki/blob/main/oid/oidinfo.go#L133>)
+## func [KeyUsages](<https://github.com/effective-security/xpki/blob/main/oid/oidinfo.go#L136>)
 
 ```go
 func KeyUsages(ku x509.KeyUsage) []string
@@ -161,13 +413,1545 @@ func KeyUsages(ku x509.KeyUsage) []string
 
 KeyUsages returns the canonical names \(from KeyUsageName\) of the usage bits set in ku, in RFC 5280 bit order. Each bit is reported once; the "digital signature" alias accepted by KeyUsage is reported as "signing".
 
+<a name="Lookup"></a>
+## func [Lookup](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L232>)
+
+```go
+func Lookup(name string) (asn1.ObjectIdentifier, bool)
+```
+
+Lookup returns the object identifier registered with a name or an alias. The spelling may differ in case, spaces and punctuation: "Subject Alt Name", "subject\_alt\_name" and "subjectAltName" are the same name.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/effective-security/xpki/v2/oid"
+)
+
+func main() {
+	for _, name := range []string{"Subject Alt Name", "subjectAltName", "subject_alt_name"} {
+		id, _ := oid.Lookup(name)
+		fmt.Println(id)
+	}
+
+}
+```
+
+#### Output
+
+```
+2.5.29.17
+2.5.29.17
+2.5.29.17
+```
+
+</p>
+</details>
+
+<a name="Name"></a>
+## func [Name](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L225>)
+
+```go
+func Name(id asn1.ObjectIdentifier) string
+```
+
+Name returns the registered name of an object identifier, or an empty string.
+
+<a name="Parse"></a>
+## func [Parse](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L238>)
+
+```go
+func Parse(s string) (asn1.ObjectIdentifier, error)
+```
+
+Parse returns the object identifier written as dotted decimals \("2.5.29.15"\) or as a registered name \("key usage"\).
+
+<a name="Register"></a>
+## func [Register](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L208>)
+
+```go
+func Register(id asn1.ObjectIdentifier, name string, aliases ...string) error
+```
+
+Register gives an object identifier a name, and optional aliases, for Name, Lookup and Parse. Names are compared by their letters and digits only, without case, and one name belongs to one identifier: registering a name of another identifier, or another name for a registered identifier, is an error. Registering the same pair again is not.
+
+<a name="RegisterExtension"></a>
+## func [RegisterExtension](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L219>)
+
+```go
+func RegisterExtension(info ExtensionInfo) error
+```
+
+RegisterExtension registers the name of an X.509 extension and, when info.New is set, its Go type, so that DecodeExtension, a certificate profile and the print package handle it. It follows the rules of Register. Registering an extension again with info.New replaces its type, which is how an application gives a built\-in extension its own type; without info.New the extension keeps the type it has. An info.New that returns nil, or a nil pointer, is an error and registers nothing.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"encoding/asn1"
+	"fmt"
+
+	"github.com/effective-security/xpki/v2/oid"
+)
+
+func main() {
+	deviceClass := asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1}
+	err := oid.RegisterExtension(oid.ExtensionInfo{
+		ID:   deviceClass,
+		Name: "Device Class",
+		New: func() oid.ExtensionValue {
+			return new(oid.IA5String)
+		},
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	id, _ := oid.Parse("device_class")
+	fmt.Println(id, oid.Name(id))
+
+	value, err := oid.DecodeExtension(id, []byte{0x16, 0x02, 'A', '1'})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(*value.(*oid.IA5String))
+
+}
+```
+
+#### Output
+
+```
+1.3.6.1.4.1.99999.1 Device Class
+A1
+```
+
+</p>
+</details>
+
 <a name="Strings"></a>
-## func [Strings](<https://github.com/effective-security/xpki/blob/main/oid/oidinfo.go#L157>)
+## func [Strings](<https://github.com/effective-security/xpki/blob/main/oid/oidinfo.go#L160>)
 
 ```go
 func Strings(ids ...asn1.ObjectIdentifier) []string
 ```
 
 Strings returns list of OID string values
+
+<a name="AccessDescription"></a>
+## type [AccessDescription](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L884-L889>)
+
+AccessDescription is one entry of an authority or subject information access extension.
+
+```go
+type AccessDescription struct {
+    // Method is the access method, such as "ocsp" or "ca issuers".
+    Method ID  `json:"method" yaml:"method"`
+    // Location is where the service or the information is, usually a URI.
+    Location GeneralName `json:"location" yaml:"location"`
+}
+```
+
+<a name="AuthorityKeyID"></a>
+## type [AuthorityKeyID](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L728-L737>)
+
+AuthorityKeyID is the value of the authority key identifier extension \(RFC 5280, 4.2.1.1\).
+
+```go
+type AuthorityKeyID struct {
+    // KeyID is the key identifier of the issuer's public key.
+    KeyID HexBytes `json:"key_id,omitempty" yaml:"key_id,omitempty"`
+    // Issuer names the issuer of the issuer's certificate; it comes with
+    // SerialNumber.
+    Issuer []GeneralName `json:"issuer,omitempty" yaml:"issuer,omitempty"`
+    // SerialNumber is the serial number of the issuer's certificate, in
+    // decimal. Quote it in YAML.
+    SerialNumber string `json:"serial_number,omitempty" yaml:"serial_number,omitempty"`
+}
+```
+
+<a name="AuthorityKeyID.MarshalDER"></a>
+### func \(AuthorityKeyID\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L744>)
+
+```go
+func (a AuthorityKeyID) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of AuthorityKeyIdentifier.
+
+<a name="AuthorityKeyID.UnmarshalDER"></a>
+### func \(\*AuthorityKeyID\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L781>)
+
+```go
+func (a *AuthorityKeyID) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes AuthorityKeyIdentifier.
+
+<a name="BMPString"></a>
+## type [BMPString](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L117>)
+
+BMPString is the value of an extension that is one BMPString, such as the Microsoft certificate template name.
+
+```go
+type BMPString string
+```
+
+<a name="BMPString.MarshalDER"></a>
+### func \(BMPString\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L120>)
+
+```go
+func (s BMPString) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the BMPString.
+
+<a name="BMPString.UnmarshalDER"></a>
+### func \(\*BMPString\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L129>)
+
+```go
+func (s *BMPString) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a BMPString.
+
+<a name="Base64Bytes"></a>
+## type [Base64Bytes](<https://github.com/effective-security/xpki/blob/main/oid/der.go#L427>)
+
+Base64Bytes is a byte string inside an extension value, written in base64 in YAML and JSON. A "base64:" prefix is accepted, and a "hex:" prefix reads hex.
+
+```go
+type Base64Bytes []byte
+```
+
+<a name="Base64Bytes.MarshalText"></a>
+### func \(Base64Bytes\) [MarshalText](<https://github.com/effective-security/xpki/blob/main/oid/der.go#L430>)
+
+```go
+func (h Base64Bytes) MarshalText() ([]byte, error)
+```
+
+MarshalText returns the bytes in standard base64.
+
+<a name="Base64Bytes.UnmarshalText"></a>
+### func \(\*Base64Bytes\) [UnmarshalText](<https://github.com/effective-security/xpki/blob/main/oid/der.go#L435>)
+
+```go
+func (h *Base64Bytes) UnmarshalText(text []byte) error
+```
+
+UnmarshalText reads base64, or hex with the "hex:" prefix.
+
+<a name="BasicConstraints"></a>
+## type [BasicConstraints](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L199-L205>)
+
+BasicConstraints is the value of the basic constraints extension \(RFC 5280, 4.2.1.9\).
+
+```go
+type BasicConstraints struct {
+    // IsCA marks a CA certificate.
+    IsCA bool `json:"is_ca" yaml:"is_ca"`
+    // MaxPathLen is pathLenConstraint: the number of intermediate CA
+    // certificates that may follow this one. Nil leaves it out.
+    MaxPathLen *int `json:"max_path_len,omitempty" yaml:"max_path_len,omitempty"`
+}
+```
+
+<a name="BasicConstraints.MarshalDER"></a>
+### func \(BasicConstraints\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L208>)
+
+```go
+func (c BasicConstraints) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of BasicConstraints.
+
+<a name="BasicConstraints.UnmarshalDER"></a>
+### func \(\*BasicConstraints\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L225>)
+
+```go
+func (c *BasicConstraints) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes BasicConstraints.
+
+<a name="CRLDistributionPoints"></a>
+## type [CRLDistributionPoints](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L363>)
+
+CRLDistributionPoints is the value of the CRL distribution points and freshest CRL extensions \(RFC 5280, 4.2.1.13 and 4.2.1.15\):
+
+- full\_name:
+- uri: http://crl.example.com/ca.crl
+
+```go
+type CRLDistributionPoints []DistributionPoint
+```
+
+<a name="CRLDistributionPoints.MarshalDER"></a>
+### func \(CRLDistributionPoints\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L367>)
+
+```go
+func (p CRLDistributionPoints) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of distribution points; it needs one or more.
+
+<a name="CRLDistributionPoints.UnmarshalDER"></a>
+### func \(\*CRLDistributionPoints\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L419>)
+
+```go
+func (p *CRLDistributionPoints) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of distribution points.
+
+<a name="CertificatePolicies"></a>
+## type [CertificatePolicies](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L526>)
+
+CertificatePolicies is the value of the certificate policies extension \(RFC 5280, 4.2.1.4\), and of the Microsoft application policies, in the form of the policies of a certificate profile:
+
+- oid: 2.23.140.1.2.1 qualifiers:
+- type: id\-qt\-cps value: https://example.com/cps
+
+A user notice with a notice reference, and a qualifier of another type, have the dotted decimals of the qualifier as the type and the hex of its DER as the value.
+
+```go
+type CertificatePolicies []PolicyInformation
+```
+
+<a name="CertificatePolicies.MarshalDER"></a>
+### func \(CertificatePolicies\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L530>)
+
+```go
+func (p CertificatePolicies) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of policies; it needs one or more.
+
+<a name="CertificatePolicies.UnmarshalDER"></a>
+### func \(\*CertificatePolicies\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L581>)
+
+```go
+func (p *CertificatePolicies) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of policies.
+
+<a name="DistributionPoint"></a>
+## type [DistributionPoint](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L345-L356>)
+
+DistributionPoint is one CRL distribution point \(RFC 5280, 4.2.1.13\).
+
+```go
+type DistributionPoint struct {
+    // FullName lists the locations of the CRL, usually one URI.
+    FullName []GeneralName `json:"full_name,omitempty" yaml:"full_name,omitempty"`
+    // RelativeName is nameRelativeToCRLIssuer as an RFC 4514 string of one
+    // RDN, an alternative to FullName.
+    RelativeName string `json:"relative_name,omitempty" yaml:"relative_name,omitempty"`
+    // Reasons lists the revocation reasons the CRL covers, such as "key
+    // compromise"; empty means all.
+    Reasons []string `json:"reasons,omitempty" yaml:"reasons,omitempty"`
+    // CRLIssuer names the issuer of an indirect CRL.
+    CRLIssuer []GeneralName `json:"crl_issuer,omitempty" yaml:"crl_issuer,omitempty"`
+}
+```
+
+<a name="EnhancedJWTClaimConstraints"></a>
+## type [EnhancedJWTClaimConstraints](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L202-L209>)
+
+EnhancedJWTClaimConstraints is the value of the enhanced JWT claim constraints extension \(RFC 9118\): JWTClaimConstraints and the claims a PASSporT must not include.
+
+```go
+type EnhancedJWTClaimConstraints struct {
+    // MustInclude lists the claims that must be present.
+    MustInclude []string `json:"must_include,omitempty" yaml:"must_include,omitempty"`
+    // PermittedValues lists the claims limited to some values.
+    PermittedValues []JWTClaimValues `json:"permitted_values,omitempty" yaml:"permitted_values,omitempty"`
+    // MustExclude lists the claims that must be absent.
+    MustExclude []string `json:"must_exclude,omitempty" yaml:"must_exclude,omitempty"`
+}
+```
+
+<a name="EnhancedJWTClaimConstraints.MarshalDER"></a>
+### func \(EnhancedJWTClaimConstraints\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L240>)
+
+```go
+func (c EnhancedJWTClaimConstraints) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of EnhancedJWTClaimConstraints; it needs one field or more.
+
+<a name="EnhancedJWTClaimConstraints.UnmarshalDER"></a>
+### func \(\*EnhancedJWTClaimConstraints\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L245>)
+
+```go
+func (c *EnhancedJWTClaimConstraints) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes EnhancedJWTClaimConstraints.
+
+<a name="ExtendedKeyUsage"></a>
+## type [ExtendedKeyUsage](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L159>)
+
+ExtendedKeyUsage is the value of the extended key usage extension \(RFC 5280, 4.2.1.12\): a list of key purposes, by registered name or dotted decimals:
+
+```
+[server auth, client auth, 1.3.6.1.4.1.311.20.2.2]
+```
+
+```go
+type ExtendedKeyUsage []ID
+```
+
+<a name="ExtendedKeyUsage.MarshalDER"></a>
+### func \(ExtendedKeyUsage\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L163>)
+
+```go
+func (e ExtendedKeyUsage) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of key purposes; it needs one or more.
+
+<a name="ExtendedKeyUsage.UnmarshalDER"></a>
+### func \(\*ExtendedKeyUsage\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L177>)
+
+```go
+func (e *ExtendedKeyUsage) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of key purposes.
+
+<a name="ExtensionInfo"></a>
+## type [ExtensionInfo](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L44-L54>)
+
+ExtensionInfo describes a registered X.509 extension.
+
+```go
+type ExtensionInfo struct {
+    // ID is the object identifier of the extension.
+    ID  asn1.ObjectIdentifier
+    // Name is the display name, such as "Key Usage". It is also the name
+    // Lookup accepts, in any spelling that keeps its letters and digits:
+    // "key usage", "key_usage" or "keyUsage".
+    Name string
+    // New returns an empty value of the extension, a pointer that is not
+    // nil. It is nil for an extension that is named but has no Go type.
+    New func() ExtensionValue
+}
+```
+
+<a name="Extensions"></a>
+### func [Extensions](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L277>)
+
+```go
+func Extensions() []ExtensionInfo
+```
+
+Extensions returns the registered extensions ordered by identifier.
+
+<a name="LookupExtension"></a>
+### func [LookupExtension](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L272>)
+
+```go
+func LookupExtension(id asn1.ObjectIdentifier) (ExtensionInfo, bool)
+```
+
+LookupExtension returns the registered extension with the identifier.
+
+<a name="ExtensionValue"></a>
+## type [ExtensionValue](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L33-L41>)
+
+ExtensionValue is the decoded value of an X.509 extension: a Go type that maps to the DER of extnValue on one side and to YAML or JSON on the other, so the same type prints a certificate and describes the extension in a certificate profile. The registered types are pointers to the types of this package.
+
+```go
+type ExtensionValue interface {
+    // MarshalDER returns the DER encoding of extnValue. A value the
+    // extension does not allow, such as an empty list, is an error.
+    MarshalDER() ([]byte, error)
+    // UnmarshalDER replaces the value with the decoded extnValue. Trailing
+    // data, an element the type does not model, and a value MarshalDER
+    // does not write, are errors: what is decoded encodes again.
+    UnmarshalDER(der []byte) error
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+
+	"github.com/effective-security/xpki/v2/oid"
+)
+
+func main() {
+	list := oid.TNAuthList{
+		{SPC: "969H"},
+	}
+	der, err := list.MarshalDER()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(hex.EncodeToString(der))
+
+}
+```
+
+#### Output
+
+```
+3008a006160439363948
+```
+
+</p>
+</details>
+
+<a name="DecodeExtension"></a>
+### func [DecodeExtension](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L312>)
+
+```go
+func DecodeExtension(id asn1.ObjectIdentifier, der []byte) (ExtensionValue, error)
+```
+
+DecodeExtension decodes the DER value of the extension with the identifier into its registered Go type. The error wraps ErrNotRegistered when the extension has no type.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"encoding/asn1"
+	"encoding/hex"
+	"fmt"
+
+	"github.com/cockroachdb/errors"
+	"github.com/effective-security/xpki/v2/oid"
+)
+
+func main() {
+	// the TN Authorization List of a STIR/SHAKEN certificate
+	der, _ := hex.DecodeString("3008a006160439363948")
+
+	value, err := oid.DecodeExtension(oid.ExtensionTNAuthList, der)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	if list, ok := value.(*oid.TNAuthList); ok {
+		fmt.Println("SPC:", (*list)[0].SPC)
+	}
+
+	// an extension without a Go type
+	_, err = oid.DecodeExtension(asn1.ObjectIdentifier{1, 2, 3, 4}, der)
+	fmt.Println(errors.Is(err, oid.ErrNotRegistered))
+
+}
+```
+
+#### Output
+
+```
+SPC: 969H
+true
+```
+
+</p>
+</details>
+
+<a name="NewExtensionValue"></a>
+### func [NewExtensionValue](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L285>)
+
+```go
+func NewExtensionValue(id asn1.ObjectIdentifier) (ExtensionValue, error)
+```
+
+NewExtensionValue returns an empty value of the Go type registered for the extension. The error wraps ErrNotRegistered when the extension is unknown or only named; a registered constructor that returns nil is another error.
+
+<a name="GeneralName"></a>
+## type [GeneralName](<https://github.com/effective-security/xpki/blob/main/oid/generalname.go#L37-L60>)
+
+GeneralName is one name of a GeneralNames list \(RFC 5280, 4.2.1.6\), with exactly one field set:
+
+- dns: example.com
+- ip: 192.0.2.1
+- dirname: CN=Example CA,O=Example,C=US
+
+```go
+type GeneralName struct {
+    // Other is an otherName: a type identifier and its value.
+    Other *OtherName `json:"other,omitempty" yaml:"other,omitempty"`
+    // Email is an rfc822Name.
+    Email string `json:"email,omitempty" yaml:"email,omitempty"`
+    // DNS is a dNSName; in name constraints, a domain.
+    DNS string `json:"dns,omitempty" yaml:"dns,omitempty"`
+    // DirName is a directoryName as an RFC 4514 string, the most specific
+    // attribute first: "CN=Example CA,O=Example,C=US". Values are encoded
+    // as UTF8String, except PrintableString for C, SERIALNUMBER and the DN
+    // qualifier, and IA5String for DC and emailAddress. A value written as
+    // #hex is the DER of the value, for any other type.
+    DirName string `json:"dirname,omitempty" yaml:"dirname,omitempty"`
+    // URI is a uniformResourceIdentifier.
+    URI string `json:"uri,omitempty" yaml:"uri,omitempty"`
+    // IP is an iPAddress: an IPv4 or IPv6 address, or in name constraints
+    // an address range as a prefix, "10.0.0.0/8".
+    IP  string `json:"ip,omitempty" yaml:"ip,omitempty"`
+    // RegisteredID is a registeredID.
+    RegisteredID ID  `json:"rid,omitempty" yaml:"rid,omitempty"`
+    // Raw is the DER of a name of a form the other fields do not model: an
+    // x400Address, an ediPartyName, or a name that does not decode.
+    Raw HexBytes `json:"raw,omitempty" yaml:"raw,omitempty"`
+}
+```
+
+<a name="GeneralNames"></a>
+## type [GeneralNames](<https://github.com/effective-security/xpki/blob/main/oid/generalname.go#L75>)
+
+GeneralNames is the value of the subject and issuer alternative name extensions \(RFC 5280, 4.2.1.6 and 4.2.1.7\): a list of names.
+
+```go
+type GeneralNames []GeneralName
+```
+
+<a name="GeneralNames.MarshalDER"></a>
+### func \(GeneralNames\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/generalname.go#L79>)
+
+```go
+func (g GeneralNames) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of a GeneralNames sequence with one name or more.
+
+<a name="GeneralNames.UnmarshalDER"></a>
+### func \(\*GeneralNames\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/generalname.go#L89>)
+
+```go
+func (g *GeneralNames) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a GeneralNames sequence.
+
+<a name="HexBytes"></a>
+## type [HexBytes](<https://github.com/effective-security/xpki/blob/main/oid/der.go#L407>)
+
+HexBytes is a byte string inside an extension value, written in hex in YAML and JSON. A "hex:" prefix and colons between the bytes are accepted, and a "base64:" prefix reads base64. Quote a value of digits only, or give it the prefix: YAML reads 0012 and 12e4 as numbers.
+
+```go
+type HexBytes []byte
+```
+
+<a name="HexBytes.MarshalText"></a>
+### func \(HexBytes\) [MarshalText](<https://github.com/effective-security/xpki/blob/main/oid/der.go#L410>)
+
+```go
+func (h HexBytes) MarshalText() ([]byte, error)
+```
+
+MarshalText returns the bytes in lower case hex.
+
+<a name="HexBytes.UnmarshalText"></a>
+### func \(\*HexBytes\) [UnmarshalText](<https://github.com/effective-security/xpki/blob/main/oid/der.go#L415>)
+
+```go
+func (h *HexBytes) UnmarshalText(text []byte) error
+```
+
+UnmarshalText reads hex, or base64 with the "base64:" prefix.
+
+<a name="IA5String"></a>
+## type [IA5String](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L92>)
+
+IA5String is the value of an extension that is one IA5String, such as the Netscape comment.
+
+```go
+type IA5String string
+```
+
+<a name="IA5String.MarshalDER"></a>
+### func \(IA5String\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L95>)
+
+```go
+func (s IA5String) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the IA5String.
+
+<a name="IA5String.UnmarshalDER"></a>
+### func \(\*IA5String\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L102>)
+
+```go
+func (s *IA5String) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes an IA5String.
+
+<a name="ID"></a>
+## type [ID](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L326>)
+
+ID is an object identifier inside an extension value. In YAML and JSON it is the registered name when it has one \("server auth"\) and dotted decimals otherwise; both forms are read.
+
+```go
+type ID asn1.ObjectIdentifier
+```
+
+<a name="ID.Equal"></a>
+### func \(ID\) [Equal](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L334>)
+
+```go
+func (id ID) Equal(other ID) bool
+```
+
+Equal reports whether both identifiers are the same.
+
+<a name="ID.MarshalText"></a>
+### func \(ID\) [MarshalText](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L347>)
+
+```go
+func (id ID) MarshalText() ([]byte, error)
+```
+
+MarshalText returns the registered name, or the dotted decimals.
+
+<a name="ID.OID"></a>
+### func \(ID\) [OID](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L329>)
+
+```go
+func (id ID) OID() asn1.ObjectIdentifier
+```
+
+OID returns the identifier as an asn1.ObjectIdentifier.
+
+<a name="ID.String"></a>
+### func \(ID\) [String](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L339>)
+
+```go
+func (id ID) String() string
+```
+
+String returns the registered name, or the dotted decimals.
+
+<a name="ID.UnmarshalText"></a>
+### func \(\*ID\) [UnmarshalText](<https://github.com/effective-security/xpki/blob/main/oid/registry.go#L355>)
+
+```go
+func (id *ID) UnmarshalText(text []byte) error
+```
+
+UnmarshalText reads a registered name or dotted decimals.
+
+<a name="InfoAccess"></a>
+## type [InfoAccess](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L897>)
+
+InfoAccess is the value of the authority and subject information access extensions \(RFC 5280, 4.2.2.1 and 4.2.2.2\):
+
+- method: ocsp location: uri: http://ocsp.example.com
+
+```go
+type InfoAccess []AccessDescription
+```
+
+<a name="InfoAccess.MarshalDER"></a>
+### func \(InfoAccess\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L901>)
+
+```go
+func (a InfoAccess) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of access descriptions; it needs one or more.
+
+<a name="InfoAccess.UnmarshalDER"></a>
+### func \(\*InfoAccess\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L918>)
+
+```go
+func (a *InfoAccess) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of access descriptions.
+
+<a name="Integer"></a>
+## type [Integer](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L43>)
+
+Integer is the value of an extension that is one INTEGER, such as inhibit anyPolicy \(RFC 5280, 4.2.1.14\).
+
+```go
+type Integer int64
+```
+
+<a name="Integer.MarshalDER"></a>
+### func \(Integer\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L46>)
+
+```go
+func (i Integer) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the INTEGER.
+
+<a name="Integer.UnmarshalDER"></a>
+### func \(\*Integer\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L53>)
+
+```go
+func (i *Integer) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes an INTEGER that fits in 64 bits.
+
+<a name="JWTClaimConstraints"></a>
+## type [JWTClaimConstraints](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L192-L197>)
+
+JWTClaimConstraints is the value of the JWT claim constraints extension \(RFC 8226, 8\): the claims a PASSporT signed with the certificate must include and the values it may give them.
+
+```
+must_include: [rcd]
+permitted_values:
+  - claim: attest
+    values: ['"A"', '"B"']
+```
+
+```go
+type JWTClaimConstraints struct {
+    // MustInclude lists the claims that must be present.
+    MustInclude []string `json:"must_include,omitempty" yaml:"must_include,omitempty"`
+    // PermittedValues lists the claims limited to some values.
+    PermittedValues []JWTClaimValues `json:"permitted_values,omitempty" yaml:"permitted_values,omitempty"`
+}
+```
+
+<a name="JWTClaimConstraints.MarshalDER"></a>
+### func \(JWTClaimConstraints\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L213>)
+
+```go
+func (c JWTClaimConstraints) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of JWTClaimConstraints; it needs one field or both.
+
+<a name="JWTClaimConstraints.UnmarshalDER"></a>
+### func \(\*JWTClaimConstraints\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L218>)
+
+```go
+func (c *JWTClaimConstraints) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes JWTClaimConstraints.
+
+<a name="JWTClaimValues"></a>
+## type [JWTClaimValues](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L177-L182>)
+
+JWTClaimValues lists the values a PASSporT claim may have.
+
+```go
+type JWTClaimValues struct {
+    // Claim is the name of the claim.
+    Claim string `json:"claim" yaml:"claim"`
+    // Values lists the permitted values, each a JSON value as a string.
+    Values []string `json:"values" yaml:"values"`
+}
+```
+
+<a name="KeyUsageBits"></a>
+## type [KeyUsageBits](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L52>)
+
+KeyUsageBits is the value of the key usage extension \(RFC 5280, 4.2.1.3\). In YAML and JSON it is the list of usage names KeyUsages returns, and every name of the KeyUsage map is read:
+
+```
+[signing, key encipherment]
+```
+
+```go
+type KeyUsageBits x509.KeyUsage
+```
+
+<a name="KeyUsageBits.MarshalDER"></a>
+### func \(KeyUsageBits\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L56>)
+
+```go
+func (k KeyUsageBits) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the KeyUsage BIT STRING. A value without a usage is an error.
+
+<a name="KeyUsageBits.MarshalJSON"></a>
+### func \(KeyUsageBits\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L127>)
+
+```go
+func (k KeyUsageBits) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON returns the list of usage names.
+
+<a name="KeyUsageBits.MarshalYAML"></a>
+### func \(KeyUsageBits\) [MarshalYAML](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L141>)
+
+```go
+func (k KeyUsageBits) MarshalYAML() (any, error)
+```
+
+MarshalYAML returns the list of usage names.
+
+<a name="KeyUsageBits.UnmarshalDER"></a>
+### func \(\*KeyUsageBits\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L81>)
+
+```go
+func (k *KeyUsageBits) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a KeyUsage BIT STRING.
+
+<a name="KeyUsageBits.UnmarshalJSON"></a>
+### func \(\*KeyUsageBits\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L132>)
+
+```go
+func (k *KeyUsageBits) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON reads a list of usage names.
+
+<a name="KeyUsageBits.UnmarshalYAML"></a>
+### func \(\*KeyUsageBits\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L146>)
+
+```go
+func (k *KeyUsageBits) UnmarshalYAML(unmarshal func(any) error) error
+```
+
+UnmarshalYAML reads a list of usage names.
+
+<a name="MSCertificateTemplate"></a>
+## type [MSCertificateTemplate](<https://github.com/effective-security/xpki/blob/main/oid/ext_vendor.go#L58-L65>)
+
+MSCertificateTemplate is the value of the Microsoft certificate template extension, version 2: the template an Active Directory Certificate Services CA issued the certificate from.
+
+```go
+type MSCertificateTemplate struct {
+    // ID is the object identifier of the template.
+    ID  ID  `json:"template_id" yaml:"template_id"`
+    // MajorVersion is the optional major version of the template.
+    MajorVersion *int `json:"major_version,omitempty" yaml:"major_version,omitempty"`
+    // MinorVersion is the optional minor version of the template.
+    MinorVersion *int `json:"minor_version,omitempty" yaml:"minor_version,omitempty"`
+}
+```
+
+<a name="MSCertificateTemplate.MarshalDER"></a>
+### func \(MSCertificateTemplate\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_vendor.go#L68>)
+
+```go
+func (t MSCertificateTemplate) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the template.
+
+<a name="MSCertificateTemplate.UnmarshalDER"></a>
+### func \(\*MSCertificateTemplate\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_vendor.go#L92>)
+
+```go
+func (t *MSCertificateTemplate) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes the template.
+
+<a name="NameConstraints"></a>
+## type [NameConstraints](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L256-L261>)
+
+NameConstraints is the value of the name constraints extension \(RFC 5280, 4.2.1.10\). A subtree is a GeneralName: a DNS domain, an email address or domain, a URI host, a directory name, or an IP range written as a prefix.
+
+```
+permitted:
+  - dns: example.com
+  - ip: 10.0.0.0/8
+```
+
+```go
+type NameConstraints struct {
+    // Permitted lists the permitted subtrees.
+    Permitted []GeneralName `json:"permitted,omitempty" yaml:"permitted,omitempty"`
+    // Excluded lists the excluded subtrees.
+    Excluded []GeneralName `json:"excluded,omitempty" yaml:"excluded,omitempty"`
+}
+```
+
+<a name="NameConstraints.MarshalDER"></a>
+### func \(NameConstraints\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L265>)
+
+```go
+func (c NameConstraints) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of NameConstraints; it needs one subtree or more.
+
+<a name="NameConstraints.UnmarshalDER"></a>
+### func \(\*NameConstraints\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L296>)
+
+```go
+func (c *NameConstraints) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes NameConstraints. A subtree with a minimum or a maximum, which RFC 5280 forbids, is an error.
+
+<a name="NetscapeCertType"></a>
+## type [NetscapeCertType](<https://github.com/effective-security/xpki/blob/main/oid/ext_vendor.go#L25>)
+
+NetscapeCertType is the value of the legacy Netscape certificate type extension: the list of the uses of the certificate, such as "ssl server".
+
+```go
+type NetscapeCertType []string
+```
+
+<a name="NetscapeCertType.MarshalDER"></a>
+### func \(NetscapeCertType\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_vendor.go#L28>)
+
+```go
+func (t NetscapeCertType) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the BIT STRING; it needs one use or more.
+
+<a name="NetscapeCertType.UnmarshalDER"></a>
+### func \(\*NetscapeCertType\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_vendor.go#L38>)
+
+```go
+func (t *NetscapeCertType) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes the BIT STRING.
+
+<a name="Null"></a>
+## type [Null](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L69>)
+
+Null is the value of an extension that is present or absent and carries an ASN.1 NULL, such as OCSP no\-check \(RFC 6960, 4.2.2.2.1\) or the precertificate poison \(RFC 6962, 3.1\). In YAML and JSON it is \{\}.
+
+```go
+type Null struct{}
+```
+
+<a name="Null.MarshalDER"></a>
+### func \(Null\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L72>)
+
+```go
+func (Null) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of NULL.
+
+<a name="Null.UnmarshalDER"></a>
+### func \(\*Null\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L79>)
+
+```go
+func (*Null) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a NULL.
+
+<a name="OctetString"></a>
+## type [OctetString](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L12>)
+
+OctetString is the value of an extension that is one OCTET STRING, such as the subject key identifier \(RFC 5280, 4.2.1.2\) or the ACME identifier \(RFC 8737\). In YAML and JSON it is written in hex, as HexBytes is.
+
+```go
+type OctetString []byte
+```
+
+<a name="OctetString.MarshalDER"></a>
+### func \(OctetString\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L15>)
+
+```go
+func (o OctetString) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the OCTET STRING.
+
+<a name="OctetString.MarshalText"></a>
+### func \(OctetString\) [MarshalText](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L32>)
+
+```go
+func (o OctetString) MarshalText() ([]byte, error)
+```
+
+MarshalText returns the bytes in lower case hex.
+
+<a name="OctetString.UnmarshalDER"></a>
+### func \(\*OctetString\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L22>)
+
+```go
+func (o *OctetString) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes an OCTET STRING.
+
+<a name="OctetString.UnmarshalText"></a>
+### func \(\*OctetString\) [UnmarshalText](<https://github.com/effective-security/xpki/blob/main/oid/ext_basic.go#L37>)
+
+```go
+func (o *OctetString) UnmarshalText(text []byte) error
+```
+
+UnmarshalText reads hex, or base64 with the "base64:" prefix.
+
+<a name="OtherName"></a>
+## type [OtherName](<https://github.com/effective-security/xpki/blob/main/oid/generalname.go#L64-L71>)
+
+OtherName is the otherName form of a GeneralName. Exactly one of UTF8 and Value is set.
+
+```go
+type OtherName struct {
+    // Type identifies the kind of name, for example "ms upn".
+    Type ID  `json:"type" yaml:"type"`
+    // UTF8 is the value when it is a UTF8String, as in a Microsoft UPN.
+    UTF8 string `json:"utf8,omitempty" yaml:"utf8,omitempty"`
+    // Value is the DER of a value of any other type.
+    Value HexBytes `json:"value,omitempty" yaml:"value,omitempty"`
+}
+```
+
+<a name="PolicyConstraints"></a>
+## type [PolicyConstraints](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L825-L832>)
+
+PolicyConstraints is the value of the policy constraints extension \(RFC 5280, 4.2.1.11\).
+
+```go
+type PolicyConstraints struct {
+    // RequireExplicitPolicy is the number of certificates after which an
+    // explicit policy is required.
+    RequireExplicitPolicy *int `json:"require_explicit_policy,omitempty" yaml:"require_explicit_policy,omitempty"`
+    // InhibitPolicyMapping is the number of certificates after which
+    // policy mapping is no longer permitted.
+    InhibitPolicyMapping *int `json:"inhibit_policy_mapping,omitempty" yaml:"inhibit_policy_mapping,omitempty"`
+}
+```
+
+<a name="PolicyConstraints.MarshalDER"></a>
+### func \(PolicyConstraints\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L836>)
+
+```go
+func (c PolicyConstraints) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of PolicyConstraints; it needs one field or both.
+
+<a name="PolicyConstraints.UnmarshalDER"></a>
+### func \(\*PolicyConstraints\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L859>)
+
+```go
+func (c *PolicyConstraints) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes PolicyConstraints.
+
+<a name="PolicyInformation"></a>
+## type [PolicyInformation](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L507-L512>)
+
+PolicyInformation is one certificate policy and its qualifiers.
+
+```go
+type PolicyInformation struct {
+    // ID is the policy identifier.
+    ID  ID  `json:"oid" yaml:"oid"`
+    // Qualifiers lists the optional qualifiers.
+    Qualifiers []PolicyQualifier `json:"qualifiers,omitempty" yaml:"qualifiers,omitempty"`
+}
+```
+
+<a name="PolicyMapping"></a>
+## type [PolicyMapping](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L665-L670>)
+
+PolicyMapping maps a policy of the issuer to an equivalent policy of the subject CA.
+
+```go
+type PolicyMapping struct {
+    // IssuerDomainPolicy is the policy in the issuer's domain.
+    IssuerDomainPolicy ID  `json:"issuer_domain_policy" yaml:"issuer_domain_policy"`
+    // SubjectDomainPolicy is the policy in the subject's domain.
+    SubjectDomainPolicy ID  `json:"subject_domain_policy" yaml:"subject_domain_policy"`
+}
+```
+
+<a name="PolicyMappings"></a>
+## type [PolicyMappings](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L674>)
+
+PolicyMappings is the value of the policy mappings extension \(RFC 5280, 4.2.1.5\).
+
+```go
+type PolicyMappings []PolicyMapping
+```
+
+<a name="PolicyMappings.MarshalDER"></a>
+### func \(PolicyMappings\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L678>)
+
+```go
+func (m PolicyMappings) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of mappings; it needs one or more.
+
+<a name="PolicyMappings.UnmarshalDER"></a>
+### func \(\*PolicyMappings\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L695>)
+
+```go
+func (m *PolicyMappings) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of mappings.
+
+<a name="PolicyQualifier"></a>
+## type [PolicyQualifier](<https://github.com/effective-security/xpki/blob/main/oid/ext_rfc5280.go#L497-L504>)
+
+PolicyQualifier is one qualifier of a certificate policy, in the form a certificate profile uses.
+
+```go
+type PolicyQualifier struct {
+    // Type is QualifierCPS, QualifierUserNotice, or the dotted decimals of
+    // a qualifier given by its DER.
+    Type string `json:"type" yaml:"type"`
+    // Value is the CPS URI, the explicit text of the user notice, or for a
+    // type in dotted decimals the hex of the DER of the qualifier.
+    Value string `json:"value" yaml:"value"`
+}
+```
+
+<a name="QCStatement"></a>
+## type [QCStatement](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L124-L129>)
+
+QCStatement is one statement of a qualified certificate.
+
+```go
+type QCStatement struct {
+    // ID is the statement identifier, such as "qc compliance".
+    ID  ID  `json:"id" yaml:"id"`
+    // Info is the DER of the optional statement information.
+    Info HexBytes `json:"info,omitempty" yaml:"info,omitempty"`
+}
+```
+
+<a name="QCStatements"></a>
+## type [QCStatements](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L133>)
+
+QCStatements is the value of the qualified certificate statements extension \(RFC 3739, 3.2.6; ETSI EN 319 412\-5\).
+
+```go
+type QCStatements []QCStatement
+```
+
+<a name="QCStatements.MarshalDER"></a>
+### func \(QCStatements\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L136>)
+
+```go
+func (q QCStatements) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of statements.
+
+<a name="QCStatements.UnmarshalDER"></a>
+### func \(\*QCStatements\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L143>)
+
+```go
+func (q *QCStatements) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of statements.
+
+<a name="SCT"></a>
+## type [SCT](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L332-L346>)
+
+SCT is one signed certificate timestamp of RFC 6962.
+
+```go
+type SCT struct {
+    // Version is 1.
+    Version int `json:"version" yaml:"version"`
+    // LogID is the SHA-256 hash of the log's public key.
+    LogID Base64Bytes `json:"log_id" yaml:"log_id"`
+    // Timestamp is when the log promised to include the certificate, with
+    // millisecond precision.
+    Timestamp time.Time `json:"timestamp" yaml:"timestamp"`
+    // Extensions is the opaque extensions field, usually empty.
+    Extensions HexBytes `json:"extensions,omitempty" yaml:"extensions,omitempty"`
+    // Algorithm is the algorithm of the signature.
+    Algorithm SCTAlgorithm `json:"algorithm" yaml:"algorithm"`
+    // Signature is the log's signature.
+    Signature Base64Bytes `json:"signature" yaml:"signature"`
+}
+```
+
+<a name="SCTAlgorithm"></a>
+## type [SCTAlgorithm](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L283-L288>)
+
+SCTAlgorithm is the signature algorithm of a signed certificate timestamp. In YAML and JSON it is "ecdsa\-sha256" or "rsa\-sha256"; an algorithm without a name is written by its TLS numbers, "3\-4".
+
+```go
+type SCTAlgorithm struct {
+    // Hash is the TLS HashAlgorithm.
+    Hash uint8
+    // Signature is the TLS SignatureAlgorithm.
+    Signature uint8
+}
+```
+
+<a name="SCTAlgorithm.MarshalText"></a>
+### func \(SCTAlgorithm\) [MarshalText](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L315>)
+
+```go
+func (a SCTAlgorithm) MarshalText() ([]byte, error)
+```
+
+MarshalText returns the name of the algorithm.
+
+<a name="SCTAlgorithm.String"></a>
+### func \(SCTAlgorithm\) [String](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L291>)
+
+```go
+func (a SCTAlgorithm) String() string
+```
+
+String returns the name of the algorithm.
+
+<a name="SCTAlgorithm.UnmarshalText"></a>
+### func \(\*SCTAlgorithm\) [UnmarshalText](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L320>)
+
+```go
+func (a *SCTAlgorithm) UnmarshalText(text []byte) error
+```
+
+UnmarshalText reads the name of the algorithm.
+
+<a name="SCTList"></a>
+## type [SCTList](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L351>)
+
+SCTList is the value of the signed certificate timestamp list extension \(RFC 6962, 3.3\): the promises of Certificate Transparency logs to include the certificate.
+
+```go
+type SCTList []SCT
+```
+
+<a name="SCTList.MarshalDER"></a>
+### func \(SCTList\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L355>)
+
+```go
+func (l SCTList) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the OCTET STRING that holds the list; it needs one timestamp or more.
+
+<a name="SCTList.UnmarshalDER"></a>
+### func \(\*SCTList\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L390>)
+
+```go
+func (l *SCTList) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes the OCTET STRING that holds the list.
+
+<a name="SMIMECapabilities"></a>
+## type [SMIMECapabilities](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L171>)
+
+SMIMECapabilities is the value of the S/MIME capabilities extension \(RFC 4262\): the algorithms the subject supports, in order of preference.
+
+```go
+type SMIMECapabilities []SMIMECapability
+```
+
+<a name="SMIMECapabilities.MarshalDER"></a>
+### func \(SMIMECapabilities\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L174>)
+
+```go
+func (c SMIMECapabilities) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of capabilities.
+
+<a name="SMIMECapabilities.UnmarshalDER"></a>
+### func \(\*SMIMECapabilities\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L181>)
+
+```go
+func (c *SMIMECapabilities) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of capabilities.
+
+<a name="SMIMECapability"></a>
+## type [SMIMECapability](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L162-L167>)
+
+SMIMECapability is one capability of an S/MIME client.
+
+```go
+type SMIMECapability struct {
+    // ID identifies the capability, usually an algorithm.
+    ID  ID  `json:"id" yaml:"id"`
+    // Parameters is the DER of the optional parameters.
+    Parameters HexBytes `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+}
+```
+
+<a name="TLSFeature"></a>
+## type [TLSFeature](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L34>)
+
+TLSFeature is the number of a TLS extension. In YAML and JSON it is its name, "status\_request" or "status\_request\_v2", or the number.
+
+```go
+type TLSFeature int
+```
+
+<a name="TLSFeatureStatusRequest"></a>TLS extension numbers a TLS feature extension usually lists.
+
+```go
+const (
+    // TLSFeatureStatusRequest is status_request: the server must staple an
+    // OCSP response ("OCSP Must-Staple").
+    TLSFeatureStatusRequest TLSFeature = 5
+    // TLSFeatureStatusRequestV2 is status_request_v2.
+    TLSFeatureStatusRequestV2 TLSFeature = 17
+)
+```
+
+<a name="TLSFeature.MarshalText"></a>
+### func \(TLSFeature\) [MarshalText](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L45>)
+
+```go
+func (f TLSFeature) MarshalText() ([]byte, error)
+```
+
+MarshalText returns the name of the TLS extension, or its number.
+
+<a name="TLSFeature.String"></a>
+### func \(TLSFeature\) [String](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L37>)
+
+```go
+func (f TLSFeature) String() string
+```
+
+String returns the name of the TLS extension, or its number.
+
+<a name="TLSFeature.UnmarshalJSON"></a>
+### func \(\*TLSFeature\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L68>)
+
+```go
+func (f *TLSFeature) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON reads the name of a TLS extension, or its number as a string or a JSON number.
+
+<a name="TLSFeature.UnmarshalText"></a>
+### func \(\*TLSFeature\) [UnmarshalText](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L50>)
+
+```go
+func (f *TLSFeature) UnmarshalText(text []byte) error
+```
+
+UnmarshalText reads the name or the number of a TLS extension.
+
+<a name="TLSFeatures"></a>
+## type [TLSFeatures](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L80>)
+
+TLSFeatures is the value of the TLS feature extension \(RFC 7633\): the TLS extensions a server presenting the certificate must support.
+
+```
+[status_request]
+```
+
+```go
+type TLSFeatures []TLSFeature
+```
+
+<a name="TLSFeatures.MarshalDER"></a>
+### func \(TLSFeatures\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L84>)
+
+```go
+func (f TLSFeatures) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the sequence of TLS extension numbers; it needs one or more.
+
+<a name="TLSFeatures.UnmarshalDER"></a>
+### func \(\*TLSFeatures\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_pkix.go#L102>)
+
+```go
+func (f *TLSFeatures) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a sequence of TLS extension numbers.
+
+<a name="TNAuthList"></a>
+## type [TNAuthList](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L48>)
+
+TNAuthList is the value of the TN authorization list extension \(RFC 8226, 9\) of a STIR/SHAKEN certificate: the service provider codes and telephone numbers the subject is authorized for.
+
+- spc: "709J"
+- range: start: "12025550100" count: 100
+
+```go
+type TNAuthList []TNEntry
+```
+
+<a name="TNAuthList.MarshalDER"></a>
+### func \(TNAuthList\) [MarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L52>)
+
+```go
+func (l TNAuthList) MarshalDER() ([]byte, error)
+```
+
+MarshalDER returns the DER of the TNAuthorizationList; it needs one entry or more.
+
+<a name="TNAuthList.UnmarshalDER"></a>
+### func \(\*TNAuthList\) [UnmarshalDER](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L125>)
+
+```go
+func (l *TNAuthList) UnmarshalDER(der []byte) error
+```
+
+UnmarshalDER decodes a TNAuthorizationList.
+
+<a name="TNEntry"></a>
+## type [TNEntry](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L31-L38>)
+
+TNEntry is one entry of a TN authorization list, with exactly one field set. Quote the numbers in YAML: an unquoted number is read as an integer and loses a leading zero.
+
+```go
+type TNEntry struct {
+    // SPC is a service provider code, such as an OCN.
+    SPC string `json:"spc,omitempty" yaml:"spc,omitempty"`
+    // Range is a range of telephone numbers.
+    Range *TNRange `json:"range,omitempty" yaml:"range,omitempty"`
+    // One is one telephone number: 1 to 15 of the characters 0-9, # and *.
+    One string `json:"one,omitempty" yaml:"one,omitempty"`
+}
+```
+
+<a name="TNRange"></a>
+## type [TNRange](<https://github.com/effective-security/xpki/blob/main/oid/ext_stir.go#L21-L26>)
+
+TNRange is a range of telephone numbers: Count numbers from Start.
+
+```go
+type TNRange struct {
+    // Start is the first telephone number of the range.
+    Start string `json:"start" yaml:"start"`
+    // Count is the number of telephone numbers, two or more.
+    Count int `json:"count" yaml:"count"`
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

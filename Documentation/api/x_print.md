@@ -8,6 +8,23 @@ import "github.com/effective-security/xpki/v2/x/print"
 
 Package print writes human\-readable descriptions of certificates, certificate requests, CRLs and OCSP responses to an io.Writer, and a JSON helper for CLI output. Timestamps are printed in local time; write errors are ignored by design because the output is for humans.
 
+Extensions prints X.509 extensions as a YAML list in the syntax of the extensions of a certificate profile \(csr.X509Extension\), with the values decoded by the types of the oid package:
+
+```
+print.Certificate(os.Stdout, crt, true)
+
+Extensions:
+  - id: 1.3.6.1.5.5.7.1.26 # TN Auth List
+    critical: false
+    content:
+      - spc: 969H
+  - id: 1.3.999.1
+    critical: false
+    value: hex:0500
+```
+
+An extension without a registered type, or with a value that does not decode, is printed as the hex of its DER.
+
 ## Index
 
 - [func CertAndKey\(w io.Writer, key, csrBytes, cert \[\]byte\)](<#CertAndKey>)
@@ -15,12 +32,13 @@ Package print writes human\-readable descriptions of certificates, certificate r
 - [func CertificateList\(w io.Writer, crl \*x509.RevocationList\)](<#CertificateList>)
 - [func CertificateRequest\(w io.Writer, crt \*x509.CertificateRequest\)](<#CertificateRequest>)
 - [func Certificates\(w io.Writer, list \[\]\*x509.Certificate, verboseExtensions bool\)](<#Certificates>)
+- [func Extensions\(w io.Writer, list \[\]pkix.Extension\)](<#Extensions>)
 - [func JSON\(w io.Writer, v any\)](<#JSON>)
 - [func OCSPResponse\(w io.Writer, res \*ocsp.Response, verboseExtensions bool\)](<#OCSPResponse>)
 
 
 <a name="CertAndKey"></a>
-## func [CertAndKey](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L235>)
+## func [CertAndKey](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L215>)
 
 ```go
 func CertAndKey(w io.Writer, key, csrBytes, cert []byte)
@@ -35,10 +53,10 @@ CertAndKey outputs a cert, key and csr
 func Certificate(w io.Writer, crt *x509.Certificate, verboseExtensions bool)
 ```
 
-Certificate prints cert details
+Certificate prints cert details. With verboseExtensions it also prints every extension, decoded when the oid package has a type for it \(see Extensions\).
 
 <a name="CertificateList"></a>
-## func [CertificateList](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L173>)
+## func [CertificateList](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L153>)
 
 ```go
 func CertificateList(w io.Writer, crl *x509.RevocationList)
@@ -47,16 +65,16 @@ func CertificateList(w io.Writer, crl *x509.RevocationList)
 CertificateList prints CRL details
 
 <a name="CertificateRequest"></a>
-## func [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L122>)
+## func [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L104>)
 
 ```go
 func CertificateRequest(w io.Writer, crt *x509.CertificateRequest)
 ```
 
-CertificateRequest prints cert request details
+CertificateRequest prints cert request details, with the requested extensions decoded as Extensions does.
 
 <a name="Certificates"></a>
-## func [Certificates](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L17>)
+## func [Certificates](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L15>)
 
 ```go
 func Certificates(w io.Writer, list []*x509.Certificate, verboseExtensions bool)
@@ -64,8 +82,17 @@ func Certificates(w io.Writer, list []*x509.Certificate, verboseExtensions bool)
 
 Certificates prints list of cert details
 
+<a name="Extensions"></a>
+## func [Extensions](<https://github.com/effective-security/xpki/blob/main/x/print/extensions.go#L53>)
+
+```go
+func Extensions(w io.Writer, list []pkix.Extension)
+```
+
+Extensions prints X.509 extensions as a YAML list in the form of the extensions of a certificate profile: the id with the registered name as a comment, the critical flag, and the content decoded by the type the oid package has for the extension. An extension without a type, or with a value that does not decode, is printed with its DER in hex. Content that encodes to other bytes than the extension has \(a value that is not DER, or that has other string types than this module writes\) has the original bytes in a comment.
+
 <a name="JSON"></a>
-## func [JSON](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L254>)
+## func [JSON](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L234>)
 
 ```go
 func JSON(w io.Writer, v any)
@@ -74,7 +101,7 @@ func JSON(w io.Writer, v any)
 JSON prints json
 
 <a name="OCSPResponse"></a>
-## func [OCSPResponse](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L198>)
+## func [OCSPResponse](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L178>)
 
 ```go
 func OCSPResponse(w io.Writer, res *ocsp.Response, verboseExtensions bool)

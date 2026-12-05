@@ -17,6 +17,7 @@ updates the design document and the code map in the same change.
 | [dataprotection.md](dataprotection.md) | `dataprotection` (AEAD protection of small payloads)                                                                                                                                |
 | [pqc.md](pqc.md)                       | Cross-cutting: post-quantum signatures (ML-DSA, FIPS 204), with the code inventory that the [roadmap](../../ROADMAP.md) item and the [plan](../../PLAN.md) refer to                 |
 | [keymanager.md](keymanager.md)         | Cross-cutting: the v2 `KeyManager` and `KeyGenerator` contract, what each provider does for a listing, the move to module `xpki/v2` and decisions K1 to K12 (roadmap item 12, v2.0) |
+| [extensions.md](extensions.md)         | Cross-cutting: X.509 extensions as Go types: the `oid` registry (identifier, name, type), the JSON/YAML form, typed `content` in `csr`/`authority` profiles, and printing in `x/print` |
 
 Conventions:
 

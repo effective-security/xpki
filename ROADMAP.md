@@ -42,6 +42,7 @@ is deliberately not started, `Done` shipped in the named version.
 | 10.1 | Regenerate `cmd/*/README.md` from `--help`                                                             | Open                                                                                   |
 | 11   | OCSP responder authorization                                                                           | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
 | 12   | [Key management interfaces (v2)](#12-key-management-interfaces-keymanager-and-keygenerator-v2)         | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md)); live runs in PLAN.md |
+| 13   | [Typed extensions: remaining types and uses](#13-typed-extensions-remaining-types-and-uses)            | Open                                                                                   |
 
 ## 2. KMS encryption keys
 
@@ -119,3 +120,23 @@ Done in v2.0: see
 The runs against the real AWS and Google Cloud services, the `release-v1`
 branch and the migration of the client repositories are in
 [PLAN.md](PLAN.md#key-management-interfaces-xpki-v2-remaining-work).
+
+## 13. Typed extensions: remaining types and uses
+
+v2.0 gave the common certificate extensions Go types in `oid`, typed
+`content` in profile and request extensions, and decoded printing
+([design](Documentation/design/extensions.md)). Not built:
+
+- Types for the extensions registered with a name only: RFC 3779 IP address
+  blocks and AS identifiers, Logotype (RFC 3709), Subject Directory
+  Attributes, Private Key Usage Period, and the CRL and CRL entry extensions
+  (CRL Number, Reason, Invalidity Date, Issuing Distribution Point).
+- Decoded extensions in `print.CertificateList` and `print.OCSPResponse`,
+  which still print none.
+- One path for profile extensions in `authority`: `usages`, `ca_constraint`,
+  `policies` and `ocsp_no_check` have their own encoders
+  (`authority/extensions.go`, `crypto/x509`); they could be expressed as
+  typed extensions, which changes the precedence table of
+  `authority/README.md` and needs a compatibility decision.
+- A profile-level check of typed content against the issuer, for example a
+  `tn auth list` that must stay within the list of the CA certificate.

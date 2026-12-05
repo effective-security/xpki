@@ -18,6 +18,27 @@ This package supports:
 
 The package integrates with the cryptoprov package to support hardware\-backed private keys and various cryptographic providers.
 
+An extension of a request or of a certificate profile \(X509Extension\) is named by dotted decimals or by a name registered in the oid package, and has either its DER in Value or, for an extension the oid package has a Go type for, the typed Content:
+
+```
+extensions:
+  - id: tn auth list
+    content:
+      - spc: "1234"
+  - id: 1.2.3.4.5
+    critical: true
+    value: hex:0500
+```
+
+In code:
+
+```
+ext := csr.NewExtension(oid.ExtensionTNAuthList, false, &oid.TNAuthList{
+	{SPC: "1234"},
+})
+der, err := ext.GetValue()
+```
+
 ## Index
 
 - [Constants](<#constants>)
@@ -66,6 +87,7 @@ The package integrates with the cryptoprov package to support hardware\-backed p
   - [func ParseObjectIdentifier\(oidString string\) \(oid OID, err error\)](<#ParseObjectIdentifier>)
   - [func \(oid OID\) Equal\(other OID\) bool](<#OID.Equal>)
   - [func \(oid OID\) MarshalJSON\(\) \(\[\]byte, error\)](<#OID.MarshalJSON>)
+  - [func \(oid OID\) MarshalYAML\(\) \(any, error\)](<#OID.MarshalYAML>)
   - [func \(oid OID\) String\(\) string](<#OID.String>)
   - [func \(oid \*OID\) UnmarshalJSON\(data \[\]byte\) \(err error\)](<#OID.UnmarshalJSON>)
   - [func \(oid \*OID\) UnmarshalYAML\(unmarshal func\(any\) error\) error](<#OID.UnmarshalYAML>)
@@ -85,7 +107,10 @@ The package integrates with the cryptoprov package to support hardware\-backed p
 - [type SignatureAlgorithmer](<#SignatureAlgorithmer>)
 - [type Signer](<#Signer>)
 - [type X509Extension](<#X509Extension>)
+  - [func NewExtension\(id asn1.ObjectIdentifier, critical bool, content oid.ExtensionValue\) X509Extension](<#NewExtension>)
   - [func \(ext X509Extension\) GetValue\(\) \(\[\]byte, error\)](<#X509Extension.GetValue>)
+  - [func \(ext \*X509Extension\) UnmarshalJSON\(data \[\]byte\) error](<#X509Extension.UnmarshalJSON>)
+  - [func \(ext \*X509Extension\) UnmarshalYAML\(unmarshal func\(any\) error\) error](<#X509Extension.UnmarshalYAML>)
 - [type X509Name](<#X509Name>)
 - [type X509Subject](<#X509Subject>)
   - [func \(s \*X509Subject\) Name\(\) pkix.Name](<#X509Subject.Name>)
@@ -157,7 +182,7 @@ func ApplySAN(template *x509.Certificate, names []string) error
 ApplySAN replaces the subject alternative names of template with names parsed by ParseSAN: DNSNames, EmailAddresses, IPAddresses and URIs are replaced \(a type with no names becomes nil\), and every raw SAN extension is removed from ExtraExtensions, keeping the order of the others. A nil names leaves template unchanged, so the names of a parsed CSR survive; a non\-nil empty slice clears them. A nil template is an error. On error template is unchanged.
 
 <a name="DecodeCDP"></a>
-## func [DecodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L471>)
+## func [DecodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L504>)
 
 ```go
 func DecodeCDP(val []byte) ([]string, error)
@@ -175,7 +200,7 @@ func DefaultSigAlgo(priv crypto.Signer) x509.SignatureAlgorithm
 DefaultSigAlgo returns the X.509 signature algorithm for priv: the one a SignatureAlgorithmer advertises, else one chosen by key type and size. RSA keys of 2048 and 3072 bits use SHA\-256 and keys of 4096 bits or more SHA\-512 \(NIST SP 800\-57 rates 3072\-bit RSA at 128 bits, matching SHA\-256, and GCP KMS signs 3072\-bit keys only with SHA\-256, XPKI\-114\); ECDSA P\-256, P\-384 and P\-521 use SHA\-256, SHA\-384 and SHA\-512; an ML\-DSA key uses the algorithm of its parameter set \(x509.MLDSA44, MLDSA65 or MLDSA87\), which signs the message itself. SHA\-1 is never returned; other key types give x509.UnknownSignatureAlgorithm.
 
 <a name="EncodeCDP"></a>
-## func [EncodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L420>)
+## func [EncodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L453>)
 
 ```go
 func EncodeCDP(cdp []string) (*pkix.Extension, error)
@@ -184,7 +209,7 @@ func EncodeCDP(cdp []string) (*pkix.Extension, error)
 EncodeCDP returns CRLDP
 
 <a name="EncodeCDPFull"></a>
-## func [EncodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L445>)
+## func [EncodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L478>)
 
 ```go
 func EncodeCDPFull(cdp []string, issuer asn1.RawValue) (*pkix.Extension, error)
@@ -193,7 +218,7 @@ func EncodeCDPFull(cdp []string, issuer asn1.RawValue) (*pkix.Extension, error)
 EncodeCDPFull returns CRLDP
 
 <a name="FindAttr"></a>
-## func [FindAttr](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L402>)
+## func [FindAttr](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L435>)
 
 ```go
 func FindAttr(attrs []pkix.AttributeTypeAndValue, id asn1.ObjectIdentifier) *pkix.AttributeTypeAndValue
@@ -211,7 +236,7 @@ func IsPostQuantumAlgo(algo string) bool
 IsPostQuantumAlgo reports whether algo names a post\-quantum key algorithm a KeyRequest can ask for: ML\-DSA \(case\-insensitive, with or without the hyphen\).
 
 <a name="Parse"></a>
-## func [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L224>)
+## func [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L257>)
 
 ```go
 func Parse(csrBytes []byte) (*x509.Certificate, error)
@@ -220,7 +245,7 @@ func Parse(csrBytes []byte) (*x509.Certificate, error)
 Parse takes an incoming certificate request and builds a certificate template from it.
 
 <a name="ParsePEM"></a>
-## func [ParsePEM](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L272>)
+## func [ParsePEM](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L305>)
 
 ```go
 func ParsePEM(csrPEM []byte) (*x509.Certificate, error)
@@ -229,7 +254,7 @@ func ParsePEM(csrPEM []byte) (*x509.Certificate, error)
 ParsePEM takes an incoming certificate request and builds a certificate template from it.
 
 <a name="PopulateName"></a>
-## func [PopulateName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L372>)
+## func [PopulateName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L405>)
 
 ```go
 func PopulateName(raSubject *X509Subject, csrSubject pkix.Name) pkix.Name
@@ -298,7 +323,7 @@ type CertificatePolicyQualifier struct {
 ```
 
 <a name="CertificateRequest"></a>
-## type [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L162-L175>)
+## type [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L195-L208>)
 
 A CertificateRequest encapsulates the API interface to the certificate request functionality.
 
@@ -320,7 +345,7 @@ type CertificateRequest struct {
 ```
 
 <a name="CertificateRequest.AddSAN"></a>
-### func \(\*CertificateRequest\) [AddSAN](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L199>)
+### func \(\*CertificateRequest\) [AddSAN](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L232>)
 
 ```go
 func (r *CertificateRequest) AddSAN(s string)
@@ -329,7 +354,7 @@ func (r *CertificateRequest) AddSAN(s string)
 AddSAN adds a SAN value to the request
 
 <a name="CertificateRequest.Name"></a>
-### func \(\*CertificateRequest\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L286>)
+### func \(\*CertificateRequest\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L319>)
 
 ```go
 func (r *CertificateRequest) Name() pkix.Name
@@ -338,7 +363,7 @@ func (r *CertificateRequest) Name() pkix.Name
 Name returns the PKIX name for the request.
 
 <a name="CertificateRequest.Validate"></a>
-### func \(\*CertificateRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L180>)
+### func \(\*CertificateRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L213>)
 
 ```go
 func (r *CertificateRequest) Validate() error
@@ -347,7 +372,7 @@ func (r *CertificateRequest) Validate() error
 Validate provides the default validation logic for certificate authority certificates. The only requirement here is that the certificate have a non\-empty subject field.
 
 <a name="DistributionPoint"></a>
-## type [DistributionPoint](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L515-L519>)
+## type [DistributionPoint](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L548-L552>)
 
 DistributionPoint defines CDP as per RFC 5280, 4.2.1.14
 
@@ -360,7 +385,7 @@ type DistributionPoint struct {
 ```
 
 <a name="DistributionPointName"></a>
-## type [DistributionPointName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L522-L525>)
+## type [DistributionPointName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L555-L558>)
 
 DistributionPointName is a part of DistributionPoint
 
@@ -372,7 +397,7 @@ type DistributionPointName struct {
 ```
 
 <a name="Duration"></a>
-## type [Duration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L103>)
+## type [Duration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L110>)
 
 Duration represents a period of time, its the same as time.Duration but supports better marshalling from json
 
@@ -381,7 +406,7 @@ type Duration time.Duration
 ```
 
 <a name="Duration.MarshalJSON"></a>
-### func \(Duration\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L135>)
+### func \(Duration\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L142>)
 
 ```go
 func (d Duration) MarshalJSON() ([]byte, error)
@@ -390,7 +415,7 @@ func (d Duration) MarshalJSON() ([]byte, error)
 MarshalJSON encodes our custom Duration value as a quoted version of its underlying value's String\(\) output this means you get a duration with a trailing units indicator, e.g. "10m0s"
 
 <a name="Duration.String"></a>
-### func \(Duration\) [String](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L140>)
+### func \(Duration\) [String](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L147>)
 
 ```go
 func (d Duration) String() string
@@ -399,7 +424,7 @@ func (d Duration) String() string
 String returns a string formatted version of the duration in a valueUnits format, e.g. 5m0s for 5 minutes
 
 <a name="Duration.TimeDuration"></a>
-### func \(Duration\) [TimeDuration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L145>)
+### func \(Duration\) [TimeDuration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L152>)
 
 ```go
 func (d Duration) TimeDuration() time.Duration
@@ -408,7 +433,7 @@ func (d Duration) TimeDuration() time.Duration
 TimeDuration returns this duration in a time.Duration type
 
 <a name="Duration.UnmarshalJSON"></a>
-### func \(\*Duration\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L109>)
+### func \(\*Duration\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L116>)
 
 ```go
 func (d *Duration) UnmarshalJSON(b []byte) error
@@ -417,7 +442,7 @@ func (d *Duration) UnmarshalJSON(b []byte) error
 UnmarshalJSON handles decoding our custom json serialization for Durations json values that are numbers are treated as seconds json values that are strings, can use the standard time.Duration units indicators e.g. this can decode val:100 as well as val:"10m"
 
 <a name="Duration.UnmarshalYAML"></a>
-### func \(\*Duration\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L121>)
+### func \(\*Duration\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L128>)
 
 ```go
 func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error
@@ -426,7 +451,7 @@ func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error
 UnmarshalYAML handles decoding our custom json serialization for Durations
 
 <a name="GeneralName"></a>
-## type [GeneralName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L550-L557>)
+## type [GeneralName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L583-L590>)
 
 GeneralName represents a General Names sequence as defined in RFC 5820 section 4.2.1.6.
 
@@ -465,7 +490,7 @@ type GeneralName struct {
 ```
 
 <a name="DecodeCDPFull"></a>
-### func [DecodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L488>)
+### func [DecodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L521>)
 
 ```go
 func DecodeCDPFull(val []byte) ([]string, []GeneralName, error)
@@ -474,7 +499,7 @@ func DecodeCDPFull(val []byte) ([]string, []GeneralName, error)
 DecodeCDPFull returns list of CDP
 
 <a name="GeneralName.Parse"></a>
-### func \(\*GeneralName\) [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L574>)
+### func \(\*GeneralName\) [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L607>)
 
 ```go
 func (e *GeneralName) Parse(raw asn1.RawValue) error
@@ -617,7 +642,7 @@ type OID asn1.ObjectIdentifier
 ```
 
 <a name="ParseObjectIdentifier"></a>
-### func [ParseObjectIdentifier](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L84>)
+### func [ParseObjectIdentifier](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L91>)
 
 ```go
 func ParseObjectIdentifier(oidString string) (oid OID, err error)
@@ -635,13 +660,22 @@ func (oid OID) Equal(other OID) bool
 Equal reports whether oi and other represent the same identifier.
 
 <a name="OID.MarshalJSON"></a>
-### func \(OID\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L75>)
+### func \(OID\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L82>)
 
 ```go
 func (oid OID) MarshalJSON() ([]byte, error)
 ```
 
 MarshalJSON marshals an oid into a JSON string.
+
+<a name="OID.MarshalYAML"></a>
+### func \(OID\) [MarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L77>)
+
+```go
+func (oid OID) MarshalYAML() (any, error)
+```
+
+MarshalYAML marshals an oid into a YAML string of dotted decimals.
 
 <a name="OID.String"></a>
 ### func \(OID\) [String](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L40>)
@@ -653,22 +687,22 @@ func (oid OID) String() string
 
 
 <a name="OID.UnmarshalJSON"></a>
-### func \(\*OID\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L45>)
+### func \(\*OID\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L46>)
 
 ```go
 func (oid *OID) UnmarshalJSON(data []byte) (err error)
 ```
 
-UnmarshalJSON unmarshals a JSON string into an OID.
+UnmarshalJSON unmarshals a JSON string into an OID: dotted decimals, or a name registered in the oid package.
 
 <a name="OID.UnmarshalYAML"></a>
-### func \(\*OID\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L59>)
+### func \(\*OID\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L61>)
 
 ```go
 func (oid *OID) UnmarshalYAML(unmarshal func(any) error) error
 ```
 
-UnmarshalYAML unmarshals a YAML string into an OID.
+UnmarshalYAML unmarshals a YAML string into an OID: dotted decimals, or a name registered in the oid package.
 
 <a name="Provider"></a>
 ## type [Provider](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L25-L27>)
@@ -772,7 +806,7 @@ func (s *SAN) Validate() error
 Validate checks the names of s with the rules of ParseSAN and drops duplicates in place, so names that are already classified, such as the names of a parsed CSR, get the same validation as names given as strings \(XPKI\-059\). On error s is unchanged. The returned error joins every invalid name as \`invalid SAN "name": reason\`.
 
 <a name="SignRequest"></a>
-## type [SignRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L119-L141>)
+## type [SignRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L152-L174>)
 
 SignRequest stores a signature request, which contains the SAN, the PEM\-encoded CSR, optional subject information, and the signature profile.
 
@@ -802,7 +836,7 @@ type SignRequest struct {
 ```
 
 <a name="SignRequest.ExtensionsIDs"></a>
-### func \(\*SignRequest\) [ExtensionsIDs](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L152>)
+### func \(\*SignRequest\) [ExtensionsIDs](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L185>)
 
 ```go
 func (r *SignRequest) ExtensionsIDs() []string
@@ -811,7 +845,7 @@ func (r *SignRequest) ExtensionsIDs() []string
 ExtensionsIDs returns list of extension IDs in the request
 
 <a name="SignRequest.SubjectCommonName"></a>
-### func \(\*SignRequest\) [SubjectCommonName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L144>)
+### func \(\*SignRequest\) [SubjectCommonName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L177>)
 
 ```go
 func (r *SignRequest) SubjectCommonName() string
@@ -842,26 +876,71 @@ type Signer interface {
 ```
 
 <a name="X509Extension"></a>
-## type [X509Extension](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L82-L86>)
+## type [X509Extension](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L93-L104>)
 
-X509Extension represents a raw extension to be included in the certificate. The "value" field must be hex encoded.
+X509Extension represents an extension to be included in the certificate or in the certificate request. Its value is either Value, the encoded extnValue, or Content, the typed form of an extension the oid package has a Go type for:
+
+```
+extensions:
+  - id: 1.2.3.4.5
+    value: hex:0403010203
+  - id: tn auth list
+    content:
+      - spc: "709J"
+```
+
+The id is dotted decimals or the registered name of the extension.
 
 ```go
 type X509Extension struct {
-    ID       OID    `json:"id" yaml:"id"`
-    Critical bool   `json:"critical" yaml:"critical"`
-    Value    string `json:"value" yaml:"value"`
+    ID       OID  `json:"id" yaml:"id"`
+    Critical bool `json:"critical" yaml:"critical"`
+    // Value is the DER of the extension value in hex or base64, with an
+    // optional "hex:" or "base64:" prefix.
+    Value string `json:"value,omitempty" yaml:"value,omitempty"`
+    // Content is the typed value, an alternative to Value: a pointer to
+    // the type registered for the extension, such as *oid.TNAuthList. JSON
+    // and YAML decode it by the id, which therefore must be registered with
+    // a type (oid.LookupExtension).
+    Content oid.ExtensionValue `json:"content,omitempty" yaml:"content,omitempty"`
 }
 ```
 
+<a name="NewExtension"></a>
+### func [NewExtension](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L149>)
+
+```go
+func NewExtension(id asn1.ObjectIdentifier, critical bool, content oid.ExtensionValue) X509Extension
+```
+
+NewExtension returns the extension with the content, the typed form of its value: a pointer to an extension type of the oid package, such as \*oid.TNAuthList.
+
 <a name="X509Extension.GetValue"></a>
-### func \(X509Extension\) [GetValue](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L91>)
+### func \(X509Extension\) [GetValue](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L109>)
 
 ```go
 func (ext X509Extension) GetValue() ([]byte, error)
 ```
 
-GetValue returns raw value. if prefix is hex or base64, then it's decoded, otherwise hex decoding is tried first then base64
+GetValue returns the DER of the extension value: the encoded Content, or the decoded Value. If the prefix of Value is hex or base64, then it's decoded, otherwise hex decoding is tried first then base64.
+
+<a name="X509Extension.UnmarshalJSON"></a>
+### func \(\*X509Extension\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L46>)
+
+```go
+func (ext *X509Extension) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON reads an extension with a raw value or with content, which is decoded into the Go type registered for the extension. Unknown fields of the content are an error.
+
+<a name="X509Extension.UnmarshalYAML"></a>
+### func \(\*X509Extension\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L105>)
+
+```go
+func (ext *X509Extension) UnmarshalYAML(unmarshal func(any) error) error
+```
+
+UnmarshalYAML reads an extension with a raw value or with content, which is decoded into the Go type registered for the extension. It works with the YAML packages that support this form of the interface, and a strict decoder rejects unknown fields of the content.
 
 <a name="X509Name"></a>
 ## type [X509Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L62-L70>)
@@ -894,7 +973,7 @@ type X509Subject struct {
 ```
 
 <a name="X509Subject.Name"></a>
-### func \(\*X509Subject\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L297>)
+### func \(\*X509Subject\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L330>)
 
 ```go
 func (s *X509Subject) Name() pkix.Name

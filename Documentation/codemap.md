@@ -38,7 +38,8 @@ v1 is maintained on the `release-v1` branch.
 | `jwt/accesstoken/`                                               | Opaque encrypted `pat.` tokens over `jwt` + `dataprotection`            |
 | `jwt/oauth2client/`                                              | OAuth2/OIDC client registry and token-request builder                   |
 | `dataprotection/`                                                | AES-GCM `Provider` with HKDF key derivation                             |
-| `armor/`, `oid/`, `x/print/`, `metricskey/`, `internal/version/` | Helpers (see below)                                                     |
+| `oid/`                                                           | OID names, extension registry and typed X.509 extensions                |
+| `armor/`, `x/print/`, `metricskey/`, `internal/version/`          | Helpers (see below)                                                     |
 | `internal/testenv/`                                              | Test-only gate for external fixtures (`XPKI_INTEGRATION`)               |
 | `internal/pagetoken/`                                            | Opaque page tokens bound to a request, used by `cryptoprov`             |
 | `internal/signctx/`                                              | Context for a signer: the implementation of `cryptoprov.SignContext`    |
@@ -50,7 +51,8 @@ Dependency direction (non-test): `cryptoprov` ← `crypto11`, `awskmscrypto`,
 `gcpkmscrypto`, `inmemcrypto`, `testprov`, `csr`, `authority`, `jwt`, `cmd/*`.
 `certutil` is a leaf used by almost everything. `csr` ← `authority`, `jwt`,
 `cmd/hsm-tool`. `jwt` ← `dpop`, `accesstoken`. `oid` ← `authority`, `csr`,
-`x/print`. `metricskey` ← `authority`, KMS providers. `armor` has no in-repo
+`x/print` (`oid` imports no package of the module). `metricskey` ← `authority`,
+KMS providers. `armor` has no in-repo
 consumers. Nothing in the library imports `cmd/`.
 
 ## Concept index
@@ -80,7 +82,7 @@ consumers. Nothing in the library imports `cmd/`.
 | GCP KMS                                    | `cryptoprov/gcpkmscrypto/gcpkmsprov.go`, `signer.go`                                         | `Init`, `KmsLoader`, `KmsClientFactory` (takes the endpoint), `KmsClient`, `KeyLabelAndID`, `NewSigner`, `Signer.Algorithm`, `Signer.SignatureAlgorithm`, `Crc32c`, `Provider.GenerateKey`, `ListKeys` (`pushdownFilter`), `KeyInfo`, `DestroyKey`, `Close`, `ErrClosed`                                                                                      |
 | In-memory keys                             | `cryptoprov/inmemcrypto/provider.go`, `concurrency_test.go`                                  | `NewProvider`, `Loader`, `ProviderName`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                   |
 | Test-provider key registry                 | `cryptoprov/testprov/provider.go`, `concurrency_test.go`                                     | `Init`, `Loader`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                                          |
-| CSR request types                          | `csr/csr.go`                                                                                 | `CertificateRequest`, `SignRequest`, `X509Subject`, `X509Name`, `X509Extension`, `AllowedFields`                                                                                                                                                                                                                                                              |
+| CSR request types                          | `csr/csr.go`, `csr/extension.go`                                                                                 | `CertificateRequest`, `SignRequest`, `X509Subject`, `X509Name`, `X509Extension` (`Value` or typed `Content`), `NewExtension`, `AllowedFields`                                                                                                                                                                                                                                                              |
 | CSR create / sign / parse                  | `csr/csrprov.go`, `csr/csr.go`                                                               | `NewProvider`, `GenerateKeyAndRequest(ctx, …)`, `CreateRequestAndExportKey(ctx, …)`, `SignRequest`, `Parse`, `ParsePEM`                                                                                                                                                                                                                                       |
 | Key request (algo/size/purpose)            | `csr/keyreq.go`                                                                              | `KeyRequest`, `KeyRequest.Validate`, `NewKeyRequest`, `KeyPurpose`, `SigAlgo`, `AlgoRSA/ECDSA/MLDSA`, `MLDSA44/65/87`, `IsPostQuantumAlgo`                                                                                                                                                                                                                    |
 | Subject merge, SAN classification          | `csr/csr.go`, `csr/san.go`                                                                   | `PopulateName`, `ApplySAN`, `ParseSAN`, `FindAttr`                                                                                                                                                                                                                                                                                                            |
@@ -117,8 +119,15 @@ consumers. Nothing in the library imports `cmd/`.
 | Opaque access tokens                       | `jwt/accesstoken/accesstoken.go`                                                             | `New`, `Provider`, `WithTokenExpiry`, `WithAllowNoExpiry`, `TokenPrefix`                                                                                                                                                                                                                                                                                      |
 | OAuth2 client registry                     | `jwt/oauth2client/*.go`                                                                      | `LoadProvider`, `NewProvider`, `RegisterClient`, `ClientFor*`, `Client.CreateTokenRequest[WithContext]`                                                                                                                                                                                                                                                       |
 | Data protection                            | `dataprotection/dp.go`, `symmetric.go`                                                       | `Provider`, `NewSymmetric`, `ProtectObject`, `UnprotectObject`                                                                                                                                                                                                                                                                                                |
-| Human-readable printing                    | `x/print/certutil.go`                                                                        | `Certificate(s)`, `CertificateRequest`, `CertificateList`, `OCSPResponse`, `CertAndKey`, `JSON`                                                                                                                                                                                                                                                               |
-| OID / usage names                          | `oid/oidinfo.go`                                                                             | `KeyUsage*`, `ExtKeyUsage*`, `DisplayName`, `KeyUsages`, `ExtKeyUsages`, `Strings`                                                                                                                                                                                                                                                                            |
+| Human-readable printing                    | `x/print/certutil.go`, `x/print/extensions.go`                                                                        | `Certificate(s)`, `CertificateRequest`, `Extensions`, `CertificateList`, `OCSPResponse`, `CertAndKey`, `JSON`                                                                                                                                                                                                                                                               |
+| OID / usage names | `oid/oidinfo.go`, `oid/registry.go` | `KeyUsage*`, `ExtKeyUsage*`, `KeyUsages`, `ExtKeyUsages`, `Strings`; `Name`, `Lookup`, `Parse`, `Register`, `ID` (`DisplayName` is deprecated) |
+| Extension registry (OID ↔ name ↔ Go type) | `oid/registry.go`, `oid/builtin.go` | `ExtensionValue`, `ExtensionInfo`, `RegisterExtension`, `LookupExtension`, `Extensions`, `NewExtensionValue`, `DecodeExtension`, `ErrNotRegistered`; tables `builtinExtensions`, `builtinNames` |
+| Typed extensions, RFC 5280 | `oid/ext_rfc5280.go`, `oid/ext_basic.go` | `KeyUsageBits`, `ExtendedKeyUsage`, `BasicConstraints`, `NameConstraints`, `CRLDistributionPoints`, `CertificatePolicies`, `PolicyMappings`, `PolicyConstraints`, `AuthorityKeyID`, `InfoAccess`; `OctetString`, `Integer`, `Null`, `IA5String`, `BMPString` |
+| Typed extensions, STIR/SHAKEN (RFC 8226, RFC 9118) | `oid/ext_stir.go` | `TNAuthList`, `TNEntry`, `TNRange`, `JWTClaimConstraints`, `EnhancedJWTClaimConstraints` |
+| Typed extensions, CT, TLS feature, QC, S/MIME, Microsoft, Netscape | `oid/ext_pkix.go`, `oid/ext_vendor.go` | `SCTList`, `TLSFeatures`, `QCStatements`, `SMIMECapabilities`, `MSCertificateTemplate`, `NetscapeCertType` |
+| GeneralName, distinguished name strings (RFC 4514) | `oid/generalname.go`, `oid/dn.go` | `GeneralName`, `GeneralNames`, `OtherName`; `parseDN`, `formatDN`, `dnValueTag` |
+| Typed extensions in profiles and requests (`content`), extension names as OIDs | `csr/extension.go`, `csr/types.go` | `X509Extension.UnmarshalJSON/UnmarshalYAML`, `checkContent`, `NewExtension`, `resolveOID`, `OID.MarshalYAML` |
+| Extension printing (profile syntax) | `x/print/extensions.go` | `Extensions`, `extensionNode` |
 | ASCII armor decoding                       | `armor/armor.go`                                                                             | `Decode`, `Block`                                                                                                                                                                                                                                                                                                                                             |
 | Metrics descriptors                        | `metricskey/metricskey.go`                                                                   | `PerfCryptoOperation`, `PerfCAOperation`, `PerfCASignRequest`, `Metrics`                                                                                                                                                                                                                                                                                      |
 | Build version                              | `internal/version/*.go`                                                                      | `Current`, `Info`, `PopulateFromBuild`                                                                                                                                                                                                                                                                                                                        |
@@ -946,7 +955,8 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
 | `san.go`     | `SAN`, `ParseSAN`, `ApplySAN`; DNS and IDNA validation                                                                                                                              |
 | `csrprov.go` | `Provider` over one `cryptoprov.Provider`: `GenerateKeyAndRequest`, `CreateRequestAndExportKey`, `SignRequest`, `DefaultSigAlgo`, `SignatureAlgorithmer`                            |
 | `keyreq.go`  | `KeyRequest` (RSA 2048–4096, ECDSA 256/384/521, ML-DSA 44/65/87, `KeyPurpose`), `Generate`, `SigAlgo`, `NewKeyRequest`, `AlgoRSA/ECDSA/MLDSA`, `IsPostQuantumAlgo`                  |
-| `types.go`   | `OID`, `Duration` (JSON number = seconds, string = Go duration; YAML string only), `BasicConstraints`, policy qualifier constants                                                   |
+| `extension.go` | Typed `X509Extension.Content`: `UnmarshalJSON`, `UnmarshalYAML` (two passes, by the type registered for `id`), `checkContent`, `NewExtension`, `resolveOID` |
+| `types.go`   | `OID` (dotted decimals or a registered name; written as dotted decimals), `Duration` (JSON number = seconds, string = Go duration; YAML string only), `BasicConstraints`, policy qualifier constants                                                   |
 
 ### Invariants
 
@@ -1007,7 +1017,24 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
   `KeyUsage` bitmask. `KeyRequest.Validate` makes its checks
   without a provider or a key.
 - `ParseObjectIdentifier` requires the whole string to be dotted decimals
-  (`^\d+(\.\d+)*$`).
+  (`^\d+(\.\d+)*$`). `OID.UnmarshalJSON`/`UnmarshalYAML` (`resolveOID`) also
+  take a name registered in `oid` (`subject alt name`, `tnAuthList`);
+  `MarshalJSON`/`MarshalYAML` write dotted decimals.
+- `X509Extension` has a raw `Value` (`hex:`, `base64:` or bare) or a typed
+  `Content` (`oid.ExtensionValue`), never both; `GetValue` returns the DER of
+  either and rejects both set, and content whose Go type is not the one
+  registered for the identifier or is a nil pointer (`checkContent`; an
+  identifier without a registered type takes any `ExtensionValue` in code),
+  and an extension with neither (an empty extnValue is not DER). Decoding `content`
+  needs a registered type ("content needs a registered extension type, use
+  value"); `content: null` is no content. `UnmarshalYAML` is the
+  `func(any) error` form, so `csr` imports no YAML package and works under
+  `go.yaml.in/yaml/v3`, `gopkg.in/yaml.v3` and `yaml.v2`; it decodes twice
+  (identifier and presence, then the content into its type) and both shadow
+  structs list every key, so a strict decoder still rejects unknown keys.
+  JSON content is decoded with `DisallowUnknownFields`. A failed decode
+  leaves the extension unchanged. `Value` is `omitempty` in JSON and YAML.
+  Design: [extensions](./design/extensions.md).
 - `Signer` and `KeyRequestGen` interfaces are unused.
 
 Tests: only `csrprov_test.go` (`TestGenerateKeyAndRequest`,
@@ -1023,6 +1050,10 @@ No `testdata/`.
 `csr/parsing_coverage_test.go` covers signed CSR BasicConstraints, tampered
 signatures, GeneralName ASN.1 variants, invalid provider requests, and YAML
 conversion errors with generated keys.
+`csr/extension_test.go` tables the profile syntax of an extension in YAML
+(strict and not) and JSON with the DER each gives, the rejected forms,
+`NewExtension`, names as `OID`, and builds a request from
+`authority/testdata/csrprofiles/shaken_sp.yaml` with `inmemcrypto`.
 
 ## Package authority
 
@@ -1052,9 +1083,13 @@ XPKI-057). `expiry`/`backdate` are `csr.Duration`; `usages` names come
 from `oid.KeyUsage`/`oid.ExtKeyUsage`; `allowed_extensions` empty allows every
 `SignRequest` extension but no CSR extension (`IsAllowedExtention` vs.
 `allowsCSRExtension`, XPKI-049); `allowed_fields` nil means copy the subject and
-all SAN fields from the CSR (never its extensions); `extensions` values accept
-`hex:`, `base64:` or bare, and `Validate` rejects repeated OIDs and OIDs that
-collide with `policies`/`ocsp_no_check` (XPKI-050). `allowed_key_algorithms`
+all SAN fields from the CSR (never its extensions); an `extensions` entry has a
+raw `value` (`hex:`, `base64:` or bare) or typed `content`, and its `id` (as
+every `allowed_extensions` entry) is dotted decimals or a name registered in
+`oid`; `Validate` rejects repeated OIDs, OIDs that
+collide with `policies`/`ocsp_no_check` (XPKI-050), and an extension whose
+`GetValue` fails (a value that does not decode, content that does not
+encode), so `LoadConfig` fails on it. `allowed_key_algorithms`
 (`rsa`, `ecdsa`, `ed25519`, `ml-dsa`, case-insensitive, `mldsa` accepted)
 restricts the CSR public key algorithm; empty keeps every key x509 can
 certify, and `Validate` rejects unknown names (v1.1, D7). `IssuerConfig.Type` is the
@@ -1179,7 +1214,11 @@ used.
 `testdata/invalid_*.json` drive validation errors; `testdata/csrprofiles/*.yaml`
 are used by `cmd/hsm-tool` tests (lowercase `names` keys, see csr invariants);
 `csrprofiles/mldsa_server.yaml` is the ML-DSA request sample (`algo: ML-DSA`,
-`size: 65`).
+`size: 65`); `csrprofiles/shaken_sp.yaml` has a typed `tn auth list`
+extension. `testdata/ca-config.extensions.yaml` and `.json` are the profile
+sample with typed extensions; `extensions_typed_test.go` loads them, issues
+with the profile, checks load-time rejection of invalid extensions, and
+decodes the policies the issuer writes with `oid.CertificatePolicies`.
 `ocsp_coverage_test.go` verifies direct responses and cached delegated responders
 with fresh `testca` certificates. `ocsp_responder_test.go` covers fresh
 delegated creation (with a deadline), renewal, renewal failure with and without
@@ -1706,6 +1745,103 @@ context, and an `httptest` challenge and retry. The non-parallel
 context cancellation, preservation of caller-owned form values, and registry
 conflicts/overrides; it makes no network requests.
 
+## Package oid
+
+Names of object identifiers, and Go types for the values of X.509
+extensions with their JSON/YAML form. Design:
+[extensions](./design/extensions.md). Imports no package of the module.
+
+### Files
+
+| File             | Role |
+| ---------------- | ---- |
+| `oidinfo.go`     | `KeyUsage`/`KeyUsageName`, `ExtKeyUsage`/`ExtKeyUsageName` maps (the `usages` of a profile), `KeyUsages`, `ExtKeyUsages`, `Strings`, `Extension*`/`Name*` identifier variables, deprecated `DisplayName` |
+| `registry.go`    | Registry: `Register`, `RegisterExtension`, `Name`, `Lookup`, `Parse`, `LookupExtension`, `Extensions`, `NewExtensionValue`, `DecodeExtension`; `ExtensionValue`, `ExtensionInfo`, `ID`, `ErrNotRegistered`; `normalizeName`, `parseDotted` |
+| `builtin.go`     | More `Extension*` identifier variables; `builtinExtensions` (name, aliases, constructor) and `builtinNames` (key purposes, access methods, qualifiers, QC statements, otherName types, S/MIME algorithms) |
+| `der.go`         | `cryptobyte` helpers (`buildDER`, `readSequence`, tags), string types (`decodeString`), `namedBits`, `HexBytes`, `Base64Bytes`, `parseBytes` |
+| `generalname.go` | `GeneralName`, `GeneralNames`, `OtherName`, IP addresses and prefixes |
+| `dn.go`          | Distinguished names as RFC 4514 strings: `parseDN`, `formatDN`, `dnValueTag`, attribute short names |
+| `ext_basic.go`   | `OctetString`, `Integer`, `Null`, `IA5String`, `BMPString` |
+| `ext_rfc5280.go` | `KeyUsageBits`, `ExtendedKeyUsage`, `BasicConstraints`, `NameConstraints`, `DistributionPoint`/`CRLDistributionPoints`, `CertificatePolicies`, `PolicyMappings`, `AuthorityKeyID`, `PolicyConstraints`, `InfoAccess`; `QualifierCPS`, `QualifierUserNotice` |
+| `ext_pkix.go`    | `TLSFeature(s)`, `QCStatements`, `SMIMECapabilities`, `SCT`, `SCTList`, `SCTAlgorithm` |
+| `ext_stir.go`    | `TNAuthList`, `JWTClaimConstraints`, `EnhancedJWTClaimConstraints` |
+| `ext_vendor.go`  | `NetscapeCertType`, `MSCertificateTemplate` |
+
+### Invariants
+
+- The `KeyUsage*`/`ExtKeyUsage*` maps are process-global and must not be
+  mutated; `KeyUsages` returns canonical names in RFC 5280 bit order, each
+  bit once.
+- The registry is process-global (`global`), guarded by a `sync.RWMutex`,
+  never shrinks, and is filled from the built-in tables when the package is
+  initialized (their consistency is a test, `TestBuiltinExtensions`, not a
+  panic). Names are one namespace for every kind of identifier and are
+  compared by letters and digits, lowercased (`normalizeName`); a name of
+  digits and dots only is rejected. An identifier has one display name and
+  any number of aliases. Registering the same identifier and name again is
+  allowed; a name of another identifier, or another display name for an
+  identifier, is an error and adds nothing. `RegisterExtension` with `New`
+  sets the type of the identifier, replacing one it had (an application may
+  replace a built-in type); without `New` the identifier keeps its type. `Extensions` returns
+  copies, sorted by identifier.
+- `Parse` reads dotted decimals of at least two arcs, or a name; its error
+  wraps `ErrNotRegistered`, as do `NewExtensionValue` and `DecodeExtension`
+  for an identifier without a type (`errors.Is`).
+- An `ExtensionValue` type has a value-receiver `MarshalDER` and a
+  pointer-receiver `UnmarshalDER`; the registry constructor returns a
+  pointer that is not nil (`isNilValue`: a constructor that returns nil is
+  an error of `RegisterExtension`, and of `NewExtensionValue` and
+  `DecodeExtension` when it does so later). Decoders are strict (trailing data, unknown named bits, padding
+  bits that are set, wrong tags and forbidden structures are errors), never panic on input, and
+  leave the receiver unchanged on error. A decoder ends with `checkEncodes`:
+  a value `MarshalDER` rejects is a decoding error too, so what decodes
+  always encodes. Encoders write DER and reject a
+  value the extension does not allow (empty `SIZE (1..MAX)` lists, text
+  that is not IA5, telephone numbers that are not digits, an IP prefix
+  outside name constraints or a plain address inside, an IP with a zone);
+  a part given as DER must be exactly one element (`isDERElement`). A
+  multi-valued RDN is written sorted by encoding (`addRDN`).
+- What a type does not model is kept as DER and written back unchanged:
+  `GeneralName.Raw` (x400Address, ediPartyName, a form whose value does not
+  decode or would not be written from its text, such as an IP range
+  outside name constraints), `OtherName.Value` (not a UTF8String), a policy qualifier with
+  `Type` in dotted decimals and `Value` in hex (a user notice with a
+  `noticeRef`, an unknown qualifier).
+- Text forms: `ID` is the registered name or dotted decimals; `HexBytes`
+  and `OctetString` are hex, `Base64Bytes` base64 (both read `hex:` and
+  `base64:` prefixes); named bit lists are lists of names; a distinguished
+  name is an RFC 4514 string, encoded as UTF8String except PrintableString
+  for C, SERIALNUMBER and DNQ and IA5String for DC and EMAILADDRESS, with
+  `#hex` for a value of another type (reading a name, or the explicit text
+  of a user notice, takes any string type, so such a value does not
+  re-encode byte for byte; `decodeString` checks the alphabet of
+  PrintableString, with `*` and `&` tolerated, NumericString, VisibleString
+  and IA5String, and text out of it stays DER); an IP in name constraints is a CIDR prefix. JSON and YAML keys are the same. The package imports no YAML
+  package: types use struct tags, `encoding.TextMarshaler`,
+  `MarshalYAML() (any, error)` and `UnmarshalYAML(func(any) error)`.
+- `SCTList` reads and writes version 1 SCTs only, with a timestamp up to
+  the year 9999 (`sctMaxTimestamp`), the range of RFC 3339 text.
+
+### Test layout
+
+No fixtures. `registry_test.go` covers names, registration conflicts, a
+constructor that returns nil and
+`TestRegisterConcurrent` (registration racing with lookups; run with
+`-race`); tests and examples register only under the arcs `1.3.9999` and
+`1.3.6.1.4.1.99999` (`testArcs`). `extension_test.go` decodes every
+extension of `testdata/openssl_extensions.pem` (issued by OpenSSL 3.5 from
+`openssl_extensions.cnf`; `crypto/x509` rejects its relative distribution
+point name, so the test reads the extensions with `encoding/asn1`) into
+`testdata/openssl_extensions.yaml` and back to the same bytes through DER,
+YAML and JSON (`go test ./oid -update` rewrites the golden file), has
+vectors for what OpenSSL does not write, compares with what `crypto/x509`
+encodes, and `TestExtensionVectorsCoverTypes` fails for a built-in type
+without a vector. `extension_errors_test.go` tables rejected values, DER
+and text; `generalname_test.go` covers distinguished names, raw name forms,
+IP addresses and the authority key identifier serial number;
+`example_test.go` compiles the samples of `doc.go`.
+
+
 ## Helper packages
 
 - **armor**: `Decode` only. The CRC24 checksum line is optional (RFC 9580
@@ -1719,8 +1855,8 @@ conflicts/overrides; it makes no network requests.
   next block; it never panics. `testdata/` holds GPG keys including a
   `nocrc` variant and the corrupted variants, each classified in
   `Test_ArmorDecode_Corrupted`.
-- **oid**: exported maps are process-global; `KeyUsages` returns canonical names in RFC 5280 bit order, each bit once.
-- **x/print**: writes to an `io.Writer`, ignores write errors, local time; a zero `NextUpdate` prints `Expires: not set`; `Certificate` and `CertificateRequest` print `Public Key Algorithm:` and `Signature Algorithm:` lines when the algorithms are known (v1.1, so ML-DSA is visible); `JSON` swallows marshal errors by design. Tests in `certutil_test.go` load `testdata/*.pem` and append synthetic `*x509.Certificate` values to cover SAN, AIA, CRL, and extension formatting, and print an ML-DSA chain from `testca`.
+- **oid**: see [Package oid](#package-oid).
+- **x/print**: writes to an `io.Writer`, ignores write errors, local time; a zero `NextUpdate` prints `Expires: not set`; `Certificate` and `CertificateRequest` print `Public Key Algorithm:` and `Signature Algorithm:` lines when the algorithms are known (v1.1, so ML-DSA is visible); `JSON` swallows marshal errors by design. `Extensions` (`extensions.go`) prints `[]pkix.Extension` as a YAML list in the syntax of a profile (`id` in dotted decimals with the registered name as a comment, `critical`, then `content` decoded by `oid.DecodeExtension`, or `value: hex:…` for an extension without a type or with a value that does not decode, with the error as a comment (`cannot decode: …`, or `cannot print the content: …` for text YAML cannot hold); content that encodes to other bytes is marked `encodes differently, the value is hex:…`); `Certificate` with `verboseExtensions` and `CertificateRequest` print it under `Extensions:`, CRL and OCSP printing do not. It never fails on a certificate. Uses `go.yaml.in/yaml/v3` (`yaml.Node` for the comments). Tests in `certutil_test.go` load `testdata/*.pem` and append synthetic `*x509.Certificate` values to cover SAN, AIA, CRL, and extension formatting, and print an ML-DSA chain from `testca`; `extensions_test.go` asserts the exact output and that it reads back as `[]csr.X509Extension` with the bytes of the certificate.
 - **metricskey**: descriptors only; registered by consumers.
 - **internal/version**: `build` is set by the linker (`make build` passes `-X ...internal/version.build=$(GIT_VERSION)`); otherwise `buildVersion` reads the module version from `debug.ReadBuildInfo`, else `devel-<revision>[-dirty]`, else `devel` (XPKI-097). `PopulateFromBuild` strips a leading `v`.
 - **internal/testenv**: test-only; imports `testing`. `SoftHSMConfig` is the

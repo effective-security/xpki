@@ -41,13 +41,14 @@ func (oid OID) String() string {
 	return asn1.ObjectIdentifier(oid).String()
 }
 
-// UnmarshalJSON unmarshals a JSON string into an OID.
+// UnmarshalJSON unmarshals a JSON string into an OID: dotted decimals, or
+// a name registered in the oid package.
 func (oid *OID) UnmarshalJSON(data []byte) (err error) {
 	last := len(data) - 1
 	if data[0] != '"' || data[last] != '"' {
 		return errors.New("OID JSON string not wrapped in quotes: " + string(data))
 	}
-	parsedOid, err := ParseObjectIdentifier(string(data[1:last]))
+	parsedOid, err := resolveOID(string(data[1:last]))
 	if err != nil {
 		return err
 	}
@@ -55,7 +56,8 @@ func (oid *OID) UnmarshalJSON(data []byte) (err error) {
 	return
 }
 
-// UnmarshalYAML unmarshals a YAML string into an OID.
+// UnmarshalYAML unmarshals a YAML string into an OID: dotted decimals, or
+// a name registered in the oid package.
 func (oid *OID) UnmarshalYAML(unmarshal func(any) error) error {
 	var buf string
 	err := unmarshal(&buf)
@@ -63,12 +65,17 @@ func (oid *OID) UnmarshalYAML(unmarshal func(any) error) error {
 		return err
 	}
 
-	parsedOid, err := ParseObjectIdentifier(buf)
+	parsedOid, err := resolveOID(buf)
 	if err != nil {
 		return err
 	}
 	*oid = OID(parsedOid)
 	return err
+}
+
+// MarshalYAML marshals an oid into a YAML string of dotted decimals.
+func (oid OID) MarshalYAML() (any, error) {
+	return oid.String(), nil
 }
 
 // MarshalJSON marshals an oid into a JSON string.

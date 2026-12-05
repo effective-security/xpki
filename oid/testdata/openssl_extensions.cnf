@@ -1,0 +1,122 @@
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = Vector CA
+O = Example
+C = US
+
+[v_ca]
+basicConstraints = critical, CA:TRUE, pathlen:1
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always, issuer:always
+policyMappings = 1.2.3.4:1.2.3.5, 2.23.140.1.2.1:1.2.3.6
+policyConstraints = requireExplicitPolicy:3, inhibitPolicyMapping:0
+inhibitAnyPolicy = 2
+nameConstraints = critical, permitted;DNS:example.com, permitted;IP:192.168.0.0/255.255.0.0, permitted;dirName:nc_dn, excluded;email:.example.org, excluded;URI:.bad.example.com
+certificatePolicies = @pol1, 1.2.3.4, @pol2
+issuerAltName = email:ca@example.com, URI:http://ca.example.com
+subjectAltName = DNS:ca.example.com, otherName:1.3.6.1.4.1.311.20.2.3;UTF8:admin@corp.example.com, RID:1.2.3.4.5, dirName:san_dn, otherName:1.3.6.1.5.5.7.8.7;IA5STRING:_xmpp-client.example.com, IP:2001:db8::1
+subjectInfoAccess = caRepository;URI:http://repo.example.com/
+authorityInfoAccess = OCSP;URI:http://ocsp.example.com, caIssuers;URI:http://ca.example.com/ca.crt
+crlDistributionPoints = cdp1, cdp2, cdp3
+freshestCRL = URI:http://crl.example.com/delta.crl
+tlsfeature = status_request, status_request_v2
+noCheck = ignored
+nsCertType = server, client, sslCA
+nsComment = "Generated for test vectors"
+extendedKeyUsage = serverAuth, clientAuth, codeSigning, emailProtection, timeStamping, OCSPSigning, 1.3.6.1.5.5.7.3.36, msSmartcardLogin, anyExtendedKeyUsage
+1.3.6.1.4.1.311.21.7 = ASN1:SEQUENCE:ms_tmpl
+1.3.6.1.4.1.311.20.2 = ASN1:BMPSTRING:SubCA
+1.3.6.1.4.1.311.21.1 = ASN1:INTEGER:65537
+1.2.840.113549.1.9.15 = ASN1:SEQUENCE:smime_caps
+1.3.6.1.5.5.7.1.3 = ASN1:SEQUENCE:qc_statements
+1.3.6.1.4.1.311.21.10 = ASN1:SEQUENCE:app_policies
+
+[nc_dn]
+C = US
+O = Example
+
+[san_dn]
+C = US
+O = Example, Inc.
+OU = R+D
+CN = Jo\\hn
+
+[pol1]
+policyIdentifier = 2.23.140.1.2.1
+CPS.1 = "https://example.com/cps"
+CPS.2 = "https://example.com/cps2"
+userNotice.1 = @notice1
+
+[notice1]
+explicitText = "UTF8:Notice text"
+
+[pol2]
+policyIdentifier = 1.2.3.9
+userNotice.1 = @notice2
+
+[notice2]
+explicitText = "Explicit Text Here"
+organization = "Example Org"
+noticeNumbers = 1, 2
+
+[cdp1]
+fullname = URI:http://crl.example.com/ca.crl, URI:ldap://ldap.example.com/cn=ca
+
+[cdp2]
+fullname = URI:http://crl.example.com/indirect.crl
+CRLissuer = dirName:crl_issuer
+reasons = keyCompromise, CACompromise, superseded
+
+[cdp3]
+relativename = cdp_rdn
+
+[cdp_rdn]
+CN = CRL1
+
+[crl_issuer]
+C = US
+O = STI-PA
+CN = STI-PA CRL
+
+[ms_tmpl]
+id = OID:1.3.6.1.4.1.311.21.8.1.2.3
+major = INTEGER:100
+minor = INTEGER:5
+
+[smime_caps]
+c1 = SEQUENCE:cap_aes
+c2 = SEQUENCE:cap_rc2
+
+[cap_aes]
+id = OID:2.16.840.1.101.3.4.1.42
+
+[cap_rc2]
+id = OID:1.2.840.113549.3.2
+param = INTEGER:128
+
+[qc_statements]
+q1 = SEQUENCE:qc_compliance
+q2 = SEQUENCE:qc_type
+
+[qc_compliance]
+id = OID:0.4.0.1862.1.1
+
+[qc_type]
+id = OID:0.4.0.1862.1.6
+info = SEQUENCE:qc_type_info
+
+[qc_type_info]
+t = OID:0.4.0.1862.1.6.3
+
+[app_policies]
+p1 = SEQUENCE:app_p1
+p2 = SEQUENCE:app_p2
+
+[app_p1]
+id = OID:1.3.6.1.5.5.7.3.2
+
+[app_p2]
+id = OID:1.3.6.1.4.1.311.20.2.2

@@ -28,8 +28,8 @@ The module is `github.com/effective-security/xpki/v2` and targets Go 1.27.
 | `jwt/oauth2client`        | OAuth2 client for token endpoints                                                                                                                                             |
 | `dataprotection`          | Symmetric AEAD protection of small payloads and JSON objects                                                                                                                  |
 | `armor`                   | Armored (PEM-like) block decoding                                                                                                                                             |
-| `oid`                     | Human-readable names for key usages and object identifiers                                                                                                                    |
-| `x/print`                 | Pretty printers for certificates, CSRs, CRLs and OCSP responses                                                                                                               |
+| `oid`                     | Names of object identifiers; registry and Go types for X.509 extensions (RFC 5280, STIR/SHAKEN, CT and others) |
+| `x/print`                 | Pretty printers for certificates (with decoded extensions), CSRs, CRLs and OCSP responses |
 | `testca`                  | Test-only CA and certificate generator                                                                                                                                        |
 
 See [`Documentation/codemap.md`](Documentation/codemap.md) for entry points
@@ -126,7 +126,18 @@ profiles:
     usages: [signing, key encipherment, server auth]
     allowed_extensions:
       - 1.3.6.1.5.5.7.1.1 # AIA
-      - 2.5.29.17 # SAN
+      - subject alt name # a registered name, or 2.5.29.17
+
+  shaken:
+    expiry: 8760h
+    usages: [signing]
+    extensions:
+      - id: tn auth list # 1.3.6.1.5.5.7.1.26
+        content:
+          - spc: "1234"
+      - id: 1.2.3.4.5 # an extension without a Go type: its DER
+        critical: true
+        value: hex:0500
 ```
 
 A profile controls validity, key usages, allowed extensions, name and SAN
@@ -142,6 +153,14 @@ only when the issuer does not generate one. Explicit `NotBefore`/`NotAfter`
 must fit the profile: lifetime no longer than `expiry`, `NotBefore` no earlier
 than now minus `backdate`. A populated `allowed_profiles` on an issuer limits it
 to the listed profiles, issuer-specific and `issuer_label: "*"` alike.
+
+A profile adds `extensions` to every certificate. An extension is named by
+dotted decimals or by a name registered in `oid`, and has either `content`,
+the decoded value of an extension `oid` has a Go type for, or `value`, its
+DER in hex or base64. `LoadConfig` rejects a profile whose extension does
+not encode. `xpki-tool cert info --extensions` prints the extensions of a
+certificate in the same syntax. The types and their YAML form are in
+[`Documentation/design/extensions.md`](Documentation/design/extensions.md).
 
 ### JWT provider
 
