@@ -95,7 +95,10 @@ var (
 	NamePostal       = asn1.ObjectIdentifier{2, 5, 4, 17}
 )
 
-// DisplayName provides OID name
+// DisplayName provides the names of a few identifiers by their dotted
+// decimals.
+//
+// Deprecated: use Name, which knows every registered identifier.
 var DisplayName = map[string]string{
 	"2.5.29.14":            "Subject KeyID",
 	"2.5.29.15":            "Key Usage",

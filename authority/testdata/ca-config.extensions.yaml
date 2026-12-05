@@ -1,0 +1,44 @@
+---
+# A profile with typed extensions: "content" is the decoded form of the
+# value of an extension the oid package has a type for, and "id" takes the
+# registered name of an extension as well as its dotted decimals.
+profiles:
+  SHAKEN:
+    expiry: 8760h
+    backdate: 30m
+    usages:
+      - signing
+    allowed_extensions:
+      - subject alt name
+      - 1.2.3.4.5
+    extensions:
+      - id: tn auth list
+        content:
+          - spc: "0123"
+          - range:
+              start: "12025550100"
+              count: 100
+          - one: "12025550199"
+      - id: enhanced jwt claim constraints
+        critical: true
+        content:
+          must_include:
+            - rcd
+          permitted_values:
+            - claim: attest
+              values:
+                - '"A"'
+          must_exclude:
+            - div
+      - id: 2.5.29.31 # CRL Distribution Points
+        content:
+          - full_name:
+              - uri: https://authenticate-api.iconectiv.com/download/v1/crl
+            crl_issuer:
+              - dirname: O=STI-PA,C=US,CN=STI-PA CRL,ST=NJ,L=Bridgewater
+      - id: tlsfeature
+        content:
+          - status_request
+      # an extension without a type takes the DER of its value
+      - id: 1.2.3.4
+        value: hex:0500

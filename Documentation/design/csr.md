@@ -17,10 +17,10 @@ and `Duration` types. It depends on `cryptoprov` and `oid` only; `authority`,
 
 | Abstraction                 | File         | Role                                                                                                                                       |
 | --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CertificateRequest`        | `csr.go`     | What to put in a CSR: common name, `Names` (C/ST/L/O/OU/email, lowercase keys), serial, `SAN` strings, `KeyRequest`, raw `Extensions`.      |
+| `CertificateRequest`        | `csr.go`     | What to put in a CSR: common name, `Names` (C/ST/L/O/OU/email, lowercase keys), serial, `SAN` strings, `KeyRequest`, `Extensions` (raw DER or typed content, see [extensions](extensions.md)).      |
 | `KeyRequest`                | `keyreq.go`  | `label`, `algo` (`RSA`/`ECDSA`, case-insensitive), `size` (bits or curve size), `purpose` (signing/encryption). Carries an unexported provider; `Generate()` dispatches to `GenerateRSAKey`/`GenerateECDSAKey` after validating the size. |
 | `Provider`                  | `csrprov.go` | Thin wrapper over one `cryptoprov.Provider`: `GenerateKeyAndRequest`, `CreateRequestAndExportKey`, `SignRequest`, `NewKeyRequest`.          |
-| `SignRequest`               | `csr.go`     | RA → issuer: PEM CSR, profile name, optional subject override, SAN list (nil = keep CSR names), raw extensions, optional validity.          |
+| `SignRequest`               | `csr.go`     | RA → issuer: PEM CSR, profile name, optional subject override, SAN list (nil = keep CSR names), extensions (raw DER or typed content), optional validity.          |
 | `Parse` / `ParsePEM`        | `csr.go`     | Verify the CSR signature and build an `x509.Certificate` template with subject, SANs, public key and every extension except BasicConstraints in `ExtraExtensions`, leaving policy to the issuer. |
 | `SAN`, `ParseSAN`, `ApplySAN` | `san.go`   | Classify strings into DNS/IP/email/URI, validate (IDNA, label rules, wildcards), dedupe; strict since XPKI-059.                              |
 | `SigAlgo`, `DefaultSigAlgo`, `SignatureAlgorithmer` | `keyreq.go`, `csrprov.go` | Choose the X.509 signature algorithm from the key: RSA 2048/3072 → SHA-256, ≥4096 → SHA-512, ECDSA by curve; a signer may dictate it (`SignatureAlgorithmer`, used by GCP KMS). |

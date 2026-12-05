@@ -386,7 +386,7 @@ type CAConfig struct {
 ```
 
 <a name="CAConstraint"></a>
-## type [CAConstraint](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L276-L279>)
+## type [CAConstraint](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L280-L283>)
 
 CAConstraint specifies various CA constraints on the signed certificate. CAConstraint would verify against \(and override\) the CA extensions in the given CSR.
 
@@ -398,7 +398,7 @@ type CAConstraint struct {
 ```
 
 <a name="CertProfile"></a>
-## type [CertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L196-L271>)
+## type [CertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L196-L275>)
 
 CertProfile provides certificate profile
 
@@ -420,9 +420,13 @@ type CertProfile struct {
 
     // Extensions are added to every certificate issued with the profile.
     // They take precedence over request and CSR extensions with the same OID.
+    // An extension has a raw value, or the content of an extension the oid
+    // package has a type for; its id is dotted decimals or a registered
+    // name, such as "tn auth list".
     Extensions []csr.X509Extension `json:"extensions" yaml:"extensions"`
 
-    // AllowedExtensions lists extension OIDs that a request may supply.
+    // AllowedExtensions lists the extensions that a request may supply, by
+    // dotted decimals or registered name.
     // For SignRequest.Extensions (trusted RA) an empty list allows all.
     // For CSR extensions (untrusted) an empty list allows none, and key
     // usages, SAN, basic constraints, key identifiers and OCSP no-check
@@ -482,7 +486,7 @@ type CertProfile struct {
 ```
 
 <a name="CertProfile.AllowedExtensionsStrings"></a>
-### func \(\*CertProfile\) [AllowedExtensionsStrings](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L289>)
+### func \(\*CertProfile\) [AllowedExtensionsStrings](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L293>)
 
 ```go
 func (p *CertProfile) AllowedExtensionsStrings() []string
@@ -491,7 +495,7 @@ func (p *CertProfile) AllowedExtensionsStrings() []string
 AllowedExtensionsStrings returns slice of strings
 
 <a name="CertProfile.Copy"></a>
-### func \(\*CertProfile\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L282>)
+### func \(\*CertProfile\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L286>)
 
 ```go
 func (p *CertProfile) Copy() *CertProfile
@@ -500,7 +504,7 @@ func (p *CertProfile) Copy() *CertProfile
 Copy returns new copy
 
 <a name="CertProfile.FindExtension"></a>
-### func \(\*CertProfile\) [FindExtension](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L552>)
+### func \(\*CertProfile\) [FindExtension](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L562>)
 
 ```go
 func (p *CertProfile) FindExtension(oid asn1.ObjectIdentifier) *csr.X509Extension
@@ -509,7 +513,7 @@ func (p *CertProfile) FindExtension(oid asn1.ObjectIdentifier) *csr.X509Extensio
 FindExtension returns extension, or nil
 
 <a name="CertProfile.IsAllowed"></a>
-### func \(\*CertProfile\) [IsAllowed](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L298>)
+### func \(\*CertProfile\) [IsAllowed](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L302>)
 
 ```go
 func (p *CertProfile) IsAllowed(role string) bool
@@ -518,7 +522,7 @@ func (p *CertProfile) IsAllowed(role string) bool
 IsAllowed returns true, if a role is allowed to request this profile
 
 <a name="CertProfile.IsAllowedExtention"></a>
-### func \(\*CertProfile\) [IsAllowedExtention](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L472>)
+### func \(\*CertProfile\) [IsAllowedExtention](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L482>)
 
 ```go
 func (p *CertProfile) IsAllowedExtention(oid csr.OID) bool
@@ -527,7 +531,7 @@ func (p *CertProfile) IsAllowedExtention(oid csr.OID) bool
 IsAllowedExtention returns true if a SignRequest may supply the extension. An empty AllowedExtensions allows every extension from the trusted RA.
 
 <a name="CertProfile.Usages"></a>
-### func \(\*CertProfile\) [Usages](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L597>)
+### func \(\*CertProfile\) [Usages](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L607>)
 
 ```go
 func (p *CertProfile) Usages() (ku x509.KeyUsage, eku []x509.ExtKeyUsage, unk []string)
@@ -536,7 +540,7 @@ func (p *CertProfile) Usages() (ku x509.KeyUsage, eku []x509.ExtKeyUsage, unk []
 Usages parses the list of key uses in the profile, translating them to a list of X.509 key usages and extended key usages. The unknown uses are collected into a slice that is also returned.
 
 <a name="CertProfile.Validate"></a>
-### func \(\*CertProfile\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L387>)
+### func \(\*CertProfile\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L391>)
 
 ```go
 func (p *CertProfile) Validate() error
@@ -557,7 +561,7 @@ type Config struct {
 ```
 
 <a name="LoadConfig"></a>
-### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L311>)
+### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L315>)
 
 ```go
 func LoadConfig(path string) (*Config, error)
@@ -575,7 +579,7 @@ func (c *Config) Copy() *Config
 Copy returns new copy
 
 <a name="Config.DefaultCertProfile"></a>
-### func \(\*Config\) [DefaultCertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L382>)
+### func \(\*Config\) [DefaultCertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L386>)
 
 ```go
 func (c *Config) DefaultCertProfile() *CertProfile
@@ -584,7 +588,7 @@ func (c *Config) DefaultCertProfile() *CertProfile
 DefaultCertProfile returns default CertProfile
 
 <a name="Config.Validate"></a>
-### func \(\*Config\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L563>)
+### func \(\*Config\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L573>)
 
 ```go
 func (c *Config) Validate() error

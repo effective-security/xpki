@@ -210,9 +210,13 @@ type CertProfile struct {
 
 	// Extensions are added to every certificate issued with the profile.
 	// They take precedence over request and CSR extensions with the same OID.
+	// An extension has a raw value, or the content of an extension the oid
+	// package has a type for; its id is dotted decimals or a registered
+	// name, such as "tn auth list".
 	Extensions []csr.X509Extension `json:"extensions" yaml:"extensions"`
 
-	// AllowedExtensions lists extension OIDs that a request may supply.
+	// AllowedExtensions lists the extensions that a request may supply, by
+	// dotted decimals or registered name.
 	// For SignRequest.Extensions (trusted RA) an empty list allows all.
 	// For CSR extensions (untrusted) an empty list allows none, and key
 	// usages, SAN, basic constraints, key identifiers and OCSP no-check
@@ -448,13 +452,19 @@ func (p *CertProfile) Validate() error {
 }
 
 // validateExtensions rejects profiles that define an extension OID twice,
-// which would produce a certificate that does not parse (XPKI-050).
+// which would produce a certificate that does not parse (XPKI-050), and
+// an extension whose value does not decode or whose content does not
+// encode, so that a wrong profile fails when it is loaded and not on the
+// first request.
 func (p *CertProfile) validateExtensions() error {
 	for i, ext := range p.Extensions {
 		for _, prev := range p.Extensions[:i] {
 			if prev.ID.Equal(ext.ID) {
 				return errors.Errorf("duplicate extension: %s", ext.ID.String())
 			}
+		}
+		if _, err := ext.GetValue(); err != nil {
+			return errors.WithMessagef(err, "invalid extension %s", ext.ID.String())
 		}
 		id := asn1.ObjectIdentifier(ext.ID)
 		if len(p.Policies) > 0 && id.Equal(oid.ExtensionCertificatePolicies) {

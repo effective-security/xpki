@@ -102,6 +102,11 @@ sequenceDiagram
 - **New profile fields** go in `CertProfile` with `Validate` rules and a
   row in the README extension table; new template fields are set in
   `fillTemplate`.
+- **Extensions without a profile field** go in the `extensions` of a
+  profile, as DER (`value`) or, for an extension the `oid` package has a Go
+  type for, as typed `content`; `Validate` encodes each one. A new
+  extension type is registered in `oid` and needs no change here
+  ([extensions](extensions.md)).
 - **Revocation.** The package signs OCSP responses and carries CRL
   expiry/renewal settings and URLs; CRL generation itself is the
   consumer's (`x509.CreateRevocationList` with `Issuer.Signer()`).

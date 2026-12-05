@@ -1,0 +1,15 @@
+---
+# A STIR/SHAKEN service provider request. The extension is given by its
+# registered name and its content; see Documentation/design/extensions.md.
+common_name: SHAKEN 1234
+key:
+  algo: ecdsa
+  size: 256
+names:
+  - c: US
+    o: Example Telecom, Inc.
+extensions:
+  - id: tn auth list
+    critical: false
+    content:
+      - spc: "1234"
