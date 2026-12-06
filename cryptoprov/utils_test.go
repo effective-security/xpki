@@ -87,34 +87,6 @@ func Test_LoadSigner(t *testing.T) {
 	})
 }
 
-func Test_LoadSigner_P11(t *testing.T) {
-	prov := loadP11Provider(t)
-	cp, err := cryptoprov.New(prov, nil)
-	require.NoError(t, err)
-
-	pvk, err := prov.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
-		Label: "",
-		Type:  certutil.KeyTypeRSA,
-		Size:  1024,
-	})
-	require.NoError(t, err)
-
-	keyID, _, err := prov.IdentifyKey(t.Context(), pvk)
-	require.NoError(t, err)
-
-	uri, _, err := prov.ExportKey(t.Context(), keyID)
-	require.NoError(t, err)
-
-	loadedProv, loaded, err := cp.LoadPrivateKey(t.Context(), []byte(uri))
-	require.NoError(t, err)
-	assert.Same(t, prov, loadedProv)
-	signSHA1(t, loaded)
-
-	_, _, err = cp.LoadPrivateKey(t.Context(), []byte("pkcs11:manufacturer=SoftHSM;model="+prov.Model()+";id=123;type=private;serial=123"))
-	require.Error(t, err)
-	assert.True(t, strings.HasPrefix(err.Error(), "unable to get key: 123"), err.Error())
-}
-
 // signSHA1 checks that pvk is a crypto.Signer that signs.
 func signSHA1(t *testing.T, pvk crypto.PrivateKey) {
 	t.Helper()

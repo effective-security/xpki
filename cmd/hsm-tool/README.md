@@ -6,6 +6,23 @@
 go install github.com/effective-security/xpki/v2/cmd/hsm-tool@latest
 ```
 
+The tool is built with every provider: PKCS#11, AWS KMS and Google Cloud
+KMS. The PKCS#11 provider needs cgo, so install it with a C compiler
+present. Go turns cgo off when it finds no C compiler and when it
+cross-compiles, and the tool is then built without PKCS#11: every command
+on a PKCS#11 token config fails with
+`SoftHSM: built without cgo: provider is excluded from this build`.
+`go version -m $(command -v hsm-tool) | grep CGO_ENABLED` shows how an
+installed tool was built.
+
+A smaller tool for one backend is built from a checkout with the provider
+build tags (see
+[Choosing the providers of a build](../../README.md#choosing-the-providers-of-a-build)):
+
+```sh
+make build BUILD_FLAGS="-tags xpki_without_gcp"
+```
+
 ## Usage
 
 ```sh

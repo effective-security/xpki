@@ -40,6 +40,23 @@
 // interrupted, and Sign and Decrypt, which have no context, wait without a
 // deadline.
 //
+// # Builds without PKCS#11
+//
+// The package needs cgo. A build with the tag xpki_without_pkcs11, and a
+// build without cgo (CGO_ENABLED=0, which is also the default of a
+// cross-compilation), compile a stub in its place that links neither
+// github.com/miekg/pkcs11 nor cgo:
+//
+//	go build -tags xpki_without_pkcs11 ./...
+//	CGO_ENABLED=0 go build ./...
+//
+// The stub has LoadProvider and nothing else. It is registered for the
+// "SoftHSM" manufacturer as in a full build, so loading the configuration
+// of a PKCS#11 token fails with an error that is
+// cryptoprov.ErrProviderExcluded and says whether the tag or cgo left the
+// provider out. Code that uses any other name of this package does not
+// compile in such a build.
+//
 // This package is based on github.com/ThalesIgnite/crypto11 with
 // modifications for integration with the xpki ecosystem.
 package crypto11

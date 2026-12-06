@@ -25,4 +25,17 @@
 // again on the returned keys. The state of an asymmetric key is the state of
 // a version, which costs a request per key, so a listing reads it only for
 // cryptoprov.KeyFieldState or a filter on states.
+//
+// # Builds without Cloud KMS
+//
+// The build tag xpki_without_gcp replaces the package with a stub that
+// imports neither the Cloud KMS client nor gRPC, for a binary that never
+// runs on Google Cloud:
+//
+//	go build -tags xpki_without_gcp ./...
+//
+// The stub has ProviderName and KmsLoader and nothing else. The loader stays
+// registered, so loading a "GCPKMS" token config fails with an error that
+// is cryptoprov.ErrProviderExcluded and names the tag. Code that uses any
+// other name of this package does not compile with the tag.
 package gcpkmscrypto

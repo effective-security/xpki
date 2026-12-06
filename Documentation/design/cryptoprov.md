@@ -14,7 +14,10 @@ backends live in sibling packages (`crypto11`, `cryptoprov/awskmscrypto`,
 The dependency direction is one way and enforced by review: `cryptoprov`
 never imports a backend. Backends import `cryptoprov` and register
 themselves from `init()`; consumers blank-import the backends they want
-available (see [`codemap.md`](../codemap.md#package-cryptoprov)).
+available (see [`codemap.md`](../codemap.md#package-cryptoprov)). What that
+import costs an application that runs on one backend, and how the build of
+a binary chooses its backends, is in
+[Provider selection at build time](#provider-selection-at-build-time).
 
 ```mermaid
 flowchart LR
@@ -146,16 +149,20 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
   implement `crypto.Signer`, implement `IdentifyKey` for the keys it
   returns, and have `ExportKey` return either PEM bytes (exportable keys)
   or a `pkcs11:` URI (non-exportable keys).
-- **A new key algorithm** has no entry point today: `KeyGenerator` names
-  RSA and ECDSA explicitly. Adding one means either widening the interface
-  (a breaking change for external implementers) or adding an optional
-  interface that consumers type-assert. See [pqc.md](pqc.md), decision D1.
+- **A new key algorithm** is a new `Type` of `GenerateKeyRequest` (v2):
+  `GenerateKeyRequest.Validate` learns the type and its sizes, and each
+  provider implements it or answers a wrapped `ErrNotSupported`. No
+  interface changes; v1 needed a generator method per algorithm (see
+  [pqc.md](pqc.md), decision D1).
 
 ## Testing
 
 Unit tests are fixture-free with `inmemcrypto` and `testprov`; four tests
 need the SoftHSM token and are gated with `internal/testenv.RequireFile`
-(XPKI-100). `crypto_concurrency_test.go` races `Add` against lookups.
+(XPKI-100). `crypto_concurrency_test.go` races `Add` against lookups. The
+tests that need a provider are in files with that provider's build
+constraint, and `make test-tags` runs the rest in the builds without a
+provider and without cgo.
 
 ## Post-quantum readiness
 
@@ -178,3 +185,459 @@ Implemented in v1.1 (see [pqc.md](pqc.md) for the cross-cutting design):
 
 Every `Provider` method takes a `context.Context` (v2.0), and so does the
 signing path through `ContextSigner` (ROADMAP item 1, done in v2.0).
+
+## Provider selection at build time
+
+### Status
+
+[ROADMAP](../../ROADMAP.md#14-provider-selection-at-build-time) item 14,
+proposed on 2026-12-06.
+
+- **Stage 1, build tags: implemented in v2.0.** The decisions S1 to S4 were
+  approved on 2026-12-06 and items 14.1 to 14.3 are done. [Stage 1](#stage-1-build-tags)
+  describes the module as it is; the day-to-day rules are in the
+  [code map](../codemap.md#providers-of-a-build).
+- **Stage 2, provider modules: proposed, not approved, nothing
+  implemented.** The decisions S5 and S6 are open. The question raised at
+  the approval of stage 1, whether `hsm-tool` needs a module of its own, is
+  answered in
+  [Why `hsm-tool` cannot stay in the root module](#why-hsm-tool-cannot-stay-in-the-root-module).
+
+"Problem" and "Verified baseline" describe the module before stage 1.
+
+### Problem
+
+An application normally runs on one backend: AWS KMS when it is deployed to
+AWS, Cloud KMS on Google Cloud, a PKCS#11 HSM on premises. The module
+supports all three, and an application built on it carries all three, in
+three ways:
+
+- **In the binary.** The library itself is clean: `cryptoprov`, `csr`,
+  `authority`, `certutil`, `jwt` and `dataprotection` import no backend but
+  `inmemcrypto` (in `authority`), so a provider is linked only when
+  something imports its package. But that import is written once per source
+  tree, not once per deployment. The four client applications checked
+  (`kubeca`, `trustyca`, `trusty`, `promptviser`) blank-import both KMS
+  providers in one file, three of them next to `crypto11`, and build the
+  same source for every environment. `cmd/hsm-tool` does the same. Every
+  such binary links both cloud SDKs.
+- **Through cgo.** `crypto11` needs cgo. A build with `CGO_ENABLED=0`, which
+  is also the default of a cross-compilation, did not compile a program
+  that imports it (`undefined: pkcs11.Ctx`). An application that is deployed
+  to a cloud only still needed a C toolchain and could not be a static
+  binary. Stage 1 removed this one.
+- **In the module graph.** One `go.mod` requires every SDK: 77 modules, 16
+  of them AWS modules and 16 Google modules. A client lists in its own
+  `go.mod` only what it imports, but the requirements of this module are in
+  the client's module graph whatever it imports. They are the minimum
+  version of every module the client shares with them, they are in its
+  `go.sum`, and tools that read the module graph report them.
+
+### Verified baseline (2026-12-06, Go 1.27.4, linux/amd64)
+
+One program that calls `cryptoprov.Load`, `authority.NewAuthority` and
+`jwt.LoadProvider`, built from this checkout with `-trimpath`, once for each
+set of imported providers:
+
+| Imported providers                  | Binary   | With `-s -w` | Modules linked | Packages |
+| ----------------------------------- | -------- | ------------ | -------------- | -------- |
+| none (`inmemcrypto` only)           | 18.5 MiB | 12.7 MiB     | 25             | 323      |
+| `crypto11`                          | 18.6 MiB | 13.1 MiB     | 26             | 325      |
+| `awskmscrypto`                      | 26.2 MiB | 18.1 MiB     | 41             | 434      |
+| `gcpkmscrypto`                      | 31.1 MiB | 21.3 MiB     | 54             | 596      |
+| all three (the clients, `hsm-tool`) | 38.1 MiB | 26.8 MiB     | 71             | 709      |
+
+- The two cloud SDKs double the binary: AWS adds 7.7 MiB and 16 modules,
+  Google Cloud 12.5 MiB and 29 modules. PKCS#11 adds almost nothing, but it
+  is the one that needs cgo: the first row also builds with `CGO_ENABLED=0`,
+  as a static binary, and the second does not compile that way.
+- A scratch client module (a `replace` to this checkout) that imports
+  `cryptoprov`, `authority` and `jwt` only has 25 requirements in its
+  `go.mod`, none of AWS or Google. Its module graph (`go list -m all`) has
+  128 modules, 17 of AWS and 19 of Google, and 68 of the 201 lines of its
+  `go.sum` are theirs. The same client with an import of
+  `google.golang.org/grpc/codes` is given `google.golang.org/grpc v1.85.0`
+  by `go mod tidy`: the version this module requires for `gcpkmscrypto` is
+  the floor of every client.
+- Without the two KMS providers and `hsm-tool`, the packages of the module
+  need 30 modules instead of 74 (non-test code).
+
+### Goals
+
+1. A binary holds the code of the providers its build selects, and nothing
+   of the others.
+2. An existing application works as it is: the same source, the same build
+   command and the same configuration give the same providers.
+3. The build of the final binary chooses, not the package that has the
+   import, so that one source tree builds for AWS, for Google Cloud and for
+   an HSM.
+4. A build without cgo works when PKCS#11 is not selected.
+5. A configuration that names a provider the binary does not have fails
+   when it is loaded, with an error that says so.
+6. The module graph of a client holds the SDKs of the providers it imports,
+   and no other.
+
+Not goals: loading a provider that was not compiled into the binary, and
+any change of the `Provider` contract, of the token configuration or of the
+key URIs.
+
+### Options considered
+
+| Option                                                                                                                   | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Go `plugin`: a shared object for each provider, opened at run time                                                       | Rejected (S1). The standard library states the limits: Linux, FreeBSD and macOS only; cgo is required, so no static binary (against goal 4); the application and every plugin must be built with the same toolchain, build tags and flags, and from the same source of every package they share, here `cryptoprov` and all it imports, which in practice means building them together; a plugin is never unloaded. A process with access to keys would load code from a file path. The `plugin` documentation recommends blank imports and a static executable for this case. |
+| A provider in its own process: an executable for each provider, RPC over a local socket                                  | Rejected for this goal (S1). It takes the SDKs and cgo out of the application, for the price of a process boundary on every `Sign`, a wire protocol for the whole contract (`Provider`, `KeyManager`, `TokenManager`, `ContextSigner`, `ContextDecrypter`, the ML-DSA options, page tokens, the sentinels), a socket that gives access to every key and needs its own authentication, and one more binary to deploy and supervise (against goal 2). Should isolation of a vendor PKCS#11 library be wanted, such a provider is one more package that registers a loader.      |
+| Compile-time registration, as it is today                                                                                | Kept (S1). It is the plugin architecture of a Go library, the one of the `database/sql` drivers: the loader registry is the plug point and an import is the selection. It gives goal 1 to an application that imports one provider, and nothing for goals 3 to 6.                                                                                                                                                                                                                                                                                                             |
+| An aggregate package (`cryptoprov/all`) whose files are selected by tags                                                 | Rejected. The clients import the provider packages themselves, so they would gain nothing without a source change, and after a module split the package could not stay in the root module.                                                                                                                                                                                                                                                                                                                                                                                    |
+| Opt-in tags (`xpki_with_aws`)                                                                                            | Rejected: an existing build has no tag and would lose its providers (goal 2).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Opt-out tags in the provider packages (`xpki_without_aws`, `xpki_without_gcp`, `xpki_without_pkcs11`)                    | Stage 1 (S2 to S4), implemented. Goals 1 to 5.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| A Go module for each provider with a large SDK, at its present import path                                               | Proposed as stage 2 (S5, S6). Goal 6, which tags cannot give: `go mod tidy` reads every file whatever its build constraints.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Provider modules at new import paths (`…/xpki/cryptoprov/awskmscrypto/v2`, the usual nested module), or new repositories | Rejected for v2: existing source stops compiling, and forwarding packages at the old paths would keep every SDK in the root `go.mod`. It is the fallback of S5 at the next major version.                                                                                                                                                                                                                                                                                                                                                                                     |
+
+### Stage 1: build tags
+
+Implemented in v2.0. Three opt-out tags, each of which replaces one provider
+package by a stub that imports no SDK. A build with no tag has the providers
+it had before.
+
+| Tag                                           | Package                   | Constraint on its files       | Left in the stub            | Not linked any more                                 |
+| --------------------------------------------- | ------------------------- | ----------------------------- | --------------------------- | --------------------------------------------------- |
+| `xpki_without_aws`                            | `cryptoprov/awskmscrypto` | `!xpki_without_aws`           | `ProviderName`, `KmsLoader` | the AWS SDK                                         |
+| `xpki_without_gcp`                            | `cryptoprov/gcpkmscrypto` | `!xpki_without_gcp`           | `ProviderName`, `KmsLoader` | the Cloud KMS client, gRPC, protobuf, OpenTelemetry |
+| `xpki_without_pkcs11`, or a build without cgo | `crypto11`                | `cgo && !xpki_without_pkcs11` | `LoadProvider`              | `miekg/pkcs11`, cgo                                 |
+
+`inmemcrypto` and `testprov` have no tag: they have no dependency to save.
+
+- **Files.** Every file of a provider package, tests included, has the
+  `//go:build` line of the table: 66 files, with `unix` and `!unix` added in
+  `module_dl_unix.go` and `module_dl_other.go`. `doc.go` and `name.go`, which
+  holds the manufacturer name, are compiled in every build. `excluded.go`
+  has the opposite constraint and holds the stub; in `crypto11` two more
+  files, `excluded_tag.go` and `excluded_nocgo.go`, hold the reason.
+- **The stub keeps the loader.** The stub registers the same manufacturer
+  name from `init()`, with a loader that returns a wrapped
+  `cryptoprov.ErrProviderExcluded`, a sentinel in `loader.go`. The message
+  names the provider and the reason:
+  `AWSKMS: build tag xpki_without_aws: provider is excluded from this build`,
+  or `SoftHSM: built without cgo: provider is excluded from this build`.
+  This is goal 5: without the stub the error would be
+  `provider not registered: AWSKMS`, the same as for a forgotten import.
+  `cryptoprov.Registered` lists the name of a stub, since it is registered.
+  The stub of `crypto11` names the manufacturer of the token configuration,
+  not its own, because of the next point.
+- **Why these names stay.** Three clients pass `crypto11.LoadProvider` to
+  `cryptoprov.Register`, to load a PKCS#11 module under more manufacturer
+  names; blank imports are their only other use of the three provider
+  packages (checked on 2026-12-06). With the loader functions in the stub,
+  their source compiles under every combination of the tags.
+- **What goes.** Everything else a provider package exports
+  (`crypto11.PKCS11Lib`, `awskmscrypto.Init`, `KmsClientFactory`, …) does
+  not exist under its tag. Code that uses it does not compile with the tag,
+  which is the right answer to a build that excludes a provider the code
+  needs. In this module only tests used it, and they are now in files with
+  the constraint of their provider.
+- **Without cgo.** `crypto11` is its stub when cgo is off. This is the one
+  change of behavior of stage 1 (S3): a build that failed to compile now
+  succeeds, and a PKCS#11 configuration fails when it is loaded. It makes a
+  cross-compilation and a static binary possible with no tag at all. The
+  other side of it: Go also turns cgo off when it finds no C compiler, so
+  `go install …/cmd/hsm-tool@latest` on such a machine now installs a tool
+  without PKCS#11 where it used to fail; the error of the tool says so, and
+  its README tells how to check a binary.
+- **`hsm-tool`** needed no change: it blank-imports the three packages, so
+  a default build has every provider, and
+  `make build BUILD_FLAGS="-tags xpki_without_gcp"` gives a tool without
+  Cloud KMS.
+- **A new backend** with a large SDK or with cgo follows the same
+  convention: a tag `xpki_without_<name>` and a stub with its loader.
+- **Checked, not only reviewed.** `make test-tags` vets every package with
+  each tag and runs the tests with the three tags and without cgo, with no
+  fixture. `scripts/check-provider-deps.sh`, in `make lint`, fails when a
+  package other than the three providers and `hsm-tool` depends on a
+  provider package or an SDK, when a reduced build still depends on the
+  SDK it leaves out, and when `go list` fails or lists nothing, so a graph
+  that could not be read is never taken for a graph without the SDK. CI
+  runs both.
+
+What a build looks like (run on `cmd/hsm-tool` in place of `cmd/app`):
+
+```sh
+# AWS: no Cloud KMS, and without cgo no PKCS#11 either; a static binary
+CGO_ENABLED=0 go build -tags xpki_without_gcp -o app ./cmd/app
+# on premises with an HSM
+go build -tags xpki_without_aws,xpki_without_gcp -o app ./cmd/app
+# what a binary was built with
+go version -m app | grep -e '-tags' -e CGO_ENABLED
+```
+
+`hsm-tool`, which imports the three providers, measured after stage 1 (Go
+1.27.4, linux/amd64, not stripped):
+
+| Build of `hsm-tool`                                      | Binary   |
+| -------------------------------------------------------- | -------- |
+| no tag                                                   | 38.5 MiB |
+| `-tags xpki_without_gcp`                                 | 26.6 MiB |
+| `CGO_ENABLED=0` (static, no PKCS#11)                     | 38.7 MiB |
+| `CGO_ENABLED=0 -tags xpki_without_gcp,xpki_without_aws`  | 18.9 MiB |
+
+The tags do not change a `go.mod`, neither this module's nor a client's:
+`go mod tidy` reads the constrained files too. The module graph is stage 2.
+
+### Stage 2: provider modules
+
+Proposed; not approved, and nothing of it is implemented. The two KMS
+providers and `hsm-tool` become Go modules of their own in this repository,
+at the import paths they have now.
+
+```
+go.mod                             module github.com/effective-security/xpki/v2
+cryptoprov/ crypto11/ csr/ ...     the root module, where it is; tags v2.x.y
+v2/cryptoprov/awskmscrypto/go.mod  module github.com/effective-security/xpki/v2/cryptoprov/awskmscrypto
+v2/cryptoprov/gcpkmscrypto/go.mod  module github.com/effective-security/xpki/v2/cryptoprov/gcpkmscrypto
+v2/cmd/hsm-tool/go.mod             module github.com/effective-security/xpki/v2/cmd/hsm-tool
+go.work                            use the four modules, for work in the repository
+```
+
+- **Why a `v2/` directory.** The directory of a module in its repository is
+  its path after the repository root, `github.com/effective-security/xpki`,
+  and only a `/vN` at the _end_ of a module path is a major version suffix.
+  The root module, `…/xpki/v2`, ends with one and stays at the repository
+  root. `…/xpki/v2/cryptoprov/awskmscrypto` does not end with one: it is a
+  module of major version 1 whose directory is `v2/cryptoprov/awskmscrypto`
+  and whose tags are `v2/cryptoprov/awskmscrypto/v1.x.y`. The `v2/`
+  directory holds nested modules only, and a directory with a `go.mod` is
+  not part of the module around it. The usual nested module of a v2
+  repository has the suffix at the end (`…/xpki/cryptoprov/awskmscrypto/v2`)
+  and so a new import path, which is the option rejected above.
+- **`crypto11` stays in the root module.** Its only dependency is
+  `miekg/pkcs11`, one module with no requirements; its cost is cgo, which
+  stage 1 removes.
+- **`hsm-tool` has to move.** It imports every provider; left in the root
+  module it puts both provider modules and their SDKs back into the root
+  `go.mod`, which is all that stage 2 removes. The next section has the
+  reasoning and what was observed. `xpki-tool` imports none and stays. For
+  the same reason the tests of root packages that use a KMS provider move
+  into the provider modules: `TestNewRoot` of `authority`,
+  `Test_SignPrivateKMS` of `jwt`, `TestKeyInfoKMS` of `certutil` and
+  `TestLoad_KMSProviders` of `cryptoprov`, which stage 1 already put in
+  files of their own (`*_kms_test.go`). They may import any root package,
+  `internal/provtest` and `internal/testenv` included: the `internal` rule
+  goes by import path, not by module.
+- **The root `go.mod`** loses every AWS and Google requirement: 77
+  requirements become about 30.
+- **Versions.** A provider module requires the root module at the version
+  of the split or later, which is what keeps an older root, one that still
+  has the package, out of the same build. It is tagged with the root, with
+  the root's minor and patch numbers under major version 1 (S6), and its
+  `go.mod` names a _released_ root version: a provider change that needs a
+  new root API waits for the root tag. CI builds each provider module
+  twice, in the workspace against the root at `HEAD`, and with `GOWORK=off`
+  against the root version it requires, which is what a client compiles.
+  The split release needs a tag that is chosen in advance (`.VERSION` moves
+  to `v2.1`, the release is `v2.1.0`) instead of one counted from the
+  commits: the provider modules name it in the commit that creates it. A
+  provider module tagged while it still requires an older root would be
+  ambiguous with that root in every client.
+- **The tags of stage 1** move with the packages and work as before.
+
+#### Why `hsm-tool` cannot stay in the root module
+
+The question, asked when stage 1 was approved: `hsm-tool` is a binary, it is
+installed with `go install`, it needs no tag and it is built with every
+provider. Does it need a module of its own, or a move under `v2/`?
+
+How the tool is built is not the reason, and stage 2 changes nothing of it:
+`go install github.com/effective-security/xpki/v2/cmd/hsm-tool@latest` stays
+the command, with no tag, and gives a tool with every provider. The reason
+is `go.mod`. A `go.mod` lists what every package of its module needs,
+commands included. `hsm-tool` imports both KMS providers, so the module that
+holds it requires both provider modules and, as indirect requirements,
+their SDKs. If that module is the root module, every client of `cryptoprov`
+has them in its module graph again, which is the only thing stage 2 is for.
+
+Observed on the scratch repository (2026-12-06, `GOPROXY=direct`; the
+provider module was given a dependency on a second scratch module that
+stands for an SDK):
+
+| Root module                                                  | Root `go.mod` requires                                       | `go list -m all` of a client that imports the core package only |
+| ------------------------------------------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------- |
+| after the split, no command that imports the provider        | nothing                                                      | the root module                                                 |
+| with a command in it that imports the provider module        | the provider module, and the SDK module as `// indirect`     | the root module, the provider module and the SDK module         |
+
+`go build ./...` in the root module fails until its `go.mod` has the
+requirement (`no required module provides package …`), and `go mod tidy`
+adds both lines. The binary of the client and the `require` lines of its own
+`go.mod` are the same in both rows: only the module graph differs, with the
+minimum versions it sets and what tools report from it. The root module and
+the provider module also require each other in the second row.
+
+So the choices are three, and keeping the tool where it is while splitting
+the providers is not one of them:
+
+1. **A module of its own at `v2/cmd/hsm-tool`** (the proposal, S5). The
+   install command, the import path and the providers of the tool do not
+   change; the cost is a third nested module to tag and to build in CI.
+2. **Keep `hsm-tool` in the root module and do not split** (stage 1 only).
+   Nothing more to release or maintain; goal 6 is dropped, and the binaries
+   are already as small as stage 2 would make them.
+3. **Split the providers and keep the tool in the root.** Has the release
+   cost of the split and gives no client anything: the root `go.mod`
+   requires every SDK as it does today.
+
+The `v2/` directory is not a choice either. The directory of a module is
+its path after the repository root, so the module
+`github.com/effective-security/xpki/v2/cmd/hsm-tool` is the directory
+`v2/cmd/hsm-tool`. Observed: with the `go.mod` of such a module in
+`cmd/tool2/` and tags of both spellings, `go install …/v2/cmd/tool2@latest`
+fails (`module …/v2@latest found, but does not contain package
+…/v2/cmd/tool2`), a version query fails (`missing …/v2/cmd/tool2/go.mod at
+revision v2/cmd/tool2/v1.0.0`), and the path the directory gives,
+`…/cmd/tool2` without `v2`, is rejected because the module declares the
+other path. A `go.mod` in `cmd/hsm-tool/` would therefore need the module
+path `github.com/effective-security/xpki/cmd/hsm-tool`, a new install
+command, in the path space of the v1 module.
+
+Whether stage 2 is worth it is the decision that is open, more than where
+the tool lives. Stage 1 already gives a deployment its small binary and its
+build without cgo. Stage 2 adds only the module graph of clients: the 17
+AWS and 19 Google modules of the baseline leave `go list -m all` with their
+lines in `go.sum`, and an SDK the client does not use no longer sets its
+minimum versions, for the price of three more modules to release with every
+version.
+
+### What an existing application sees
+
+| Step                | Source    | Build command                 | `go.mod`                                                        | Result                             |
+| ------------------- | --------- | ----------------------------- | --------------------------------------------------------------- | ---------------------------------- |
+| Stage 1, no tag     | unchanged | unchanged                     | the new version                                                 | the same providers, the same files |
+| Stage 1, with a tag | unchanged | `-tags …`, or `CGO_ENABLED=0` | the new version                                                 | the providers the build selects    |
+| Stage 2             | unchanged | unchanged                     | `go mod tidy` adds the provider modules the application imports | the same providers                 |
+
+Stage 2 on a scratch repository (see [Testing](#testing-of-the-proposal)):
+
+- A client that moves the root module to the split version and does nothing
+  else does not build: `no required module provides package
+  …/cryptoprov/awskmscrypto; to add it: go get …`. `go mod tidy`, `go get
+  ./...` and `go get -u ./...` each add the provider module, with no source
+  change.
+- `go get` of a provider module in a client with an older root lifts the
+  root to the split version.
+- A `go.mod` edited by hand to an older root next to a provider module
+  fails: `go mod tidy` reports `ambiguous import: found package … in
+  multiple modules`. `go get` of the root module at the split version or
+  later, then `go mod tidy`, repairs it.
+- A client that imports no KMS provider has nothing of them in `go.mod` and
+  `go.sum`.
+- `go install …/xpki/v2/cmd/hsm-tool@latest` finds the command in its new
+  module.
+
+### Decisions
+
+S1 to S4 were approved on 2026-12-06 and are implemented (stage 1). S5 and
+S6 are proposed and not approved.
+
+| #   | Question                                        | Proposal                                                                                                                                                                                            | Alternative                                                                                                                      |
+| --- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | Is a provider a run-time plugin?                | No. Providers stay compiled in and registered from `init()`.                                                                                                                                        | Go `plugin` or a provider process; both rejected above.                                                                          |
+| S2  | How does a build leave a provider out?          | Opt-out tags `xpki_without_aws`, `xpki_without_gcp`, `xpki_without_pkcs11` in the provider packages. No tag means every provider.                                                                   | Opt-in tags, or an aggregate package; both rejected above.                                                                       |
+| S3  | What is `crypto11` in a build without cgo?      | Its stub: the build succeeds, and a PKCS#11 configuration fails at load with `ErrProviderExcluded`.                                                                                                 | Keep the compile error; then a build without cgo needs `xpki_without_pkcs11` as well.                                            |
+| S4  | What does an excluded provider leave behind?    | Its loader function and manufacturer name, registered, returning a wrapped `ErrProviderExcluded`.                                                                                                   | Nothing: the error is `provider not registered`, and a client that names `crypto11.LoadProvider` does not compile under the tag. |
+| S5  | Do the KMS providers become modules, and where? | Yes, with `hsm-tool`, under a `v2/` directory at their present import paths; `crypto11` stays in the root module.                                                                                   | Not at all (stage 1 only, goal 6 dropped); or new import paths at the next major version.                                        |
+| S6  | How is a provider module versioned?             | `v1.<minor>.<patch>` of the root version it is tagged with, by the tag workflow. A breaking change of a provider waits for the next major version of the root, so that no path gets a second `/vN`. | Versions of its own, released when the SDK changes.                                                                              |
+
+### Risks and constraints
+
+- **The `v2/` layout is unusual.** It follows from the documented path
+  rules and worked on a scratch repository, but only with a direct fetch
+  from git. `proxy.golang.org`, pkg.go.dev and Dependabot have not seen such
+  a repository. Item 14.4 repeats the experiment through the proxy before
+  anything moves here; if it fails, stage 2 stops and S5 falls back to new
+  import paths at the next major version.
+- **Stage 2 changes the release.** Four modules mean four tags for each
+  release, a root tag before a provider can require it, Makefile targets and
+  coverage over all modules, a Dependabot entry for each `go.mod`, and
+  `make docs` for each module. This is the cost of goal 6; stage 1 has none
+  of it.
+- **A stub can drift.** A new file in a provider package without the
+  constraint breaks the tagged build and nothing else. `make test-tags` and
+  the dependency check of `make lint` run in CI for that reason.
+- **A test in the wrong file is lost in a reduced build.** A test that
+  needs no provider but sits in a `*_kms_test.go` or `*_pkcs11_test.go`
+  file is not compiled there. The default build, and so the coverage gate,
+  still runs it.
+- **A tag removes API.** Under its tag a provider package has its loader
+  only. This is documented in the `doc.go` of each package and in the
+  README.
+- **A tag is not a `go.mod` change.** After stage 2 a client that imports a
+  provider and excludes it with a tag still requires the provider module:
+  the SDK is out of the binary, not out of the module graph. Removing the
+  import removes both.
+- **`internal` across modules.** The provider modules use the root's
+  `internal/provtest` and `internal/testenv` in tests only, so a client
+  never compiles them, but those tests follow the root at `HEAD`. The
+  `GOWORK=off` build of a provider module therefore covers its non-test
+  code only.
+
+### Testing of the proposal
+
+What was run on 2026-12-06 with Go 1.27.4 on linux/amd64, before stage 1:
+
+- The binary sizes and module counts of the baseline, with five programs
+  built from this checkout through `go build -overlay`, the checkout itself
+  unchanged.
+- `CGO_ENABLED=0 go build ./crypto11`: failed with `undefined: pkcs11.Ctx`
+  and further errors of the kind.
+- The module graph of a client, with scratch modules that `replace` this
+  module by the checkout.
+- Stage 2, on a scratch git repository that stood for a GitHub one
+  (`GOPROXY=direct`, a private module cache): a root module `…/v2` at the
+  repository root, tagged `v2.0.0` with a provider package inside and
+  `v2.1.0` without it; the package as a nested module under `v2/`, tagged
+  `v2/…/v1.0.0`, importing a package and an `internal` package of the root;
+  a command as a third module. Every statement of
+  [What an existing application sees](#what-an-existing-application-sees)
+  about stage 2 is an observed result, and so is a workspace build of the
+  three modules.
+
+With stage 1, the same day, SoftHSM 2.6.1 and both `local-kms` 3.11.7
+containers:
+
+- `make test-tags`: `go vet` with each tag, the tests with the three tags,
+  and vet and the tests with `CGO_ENABLED=0`. It passed with the fixtures
+  present, and again with the emulator stopped and no SoftHSM configuration
+  in the home directory, which is how CI runs it.
+- The stub tests (`TestExcluded` in the three packages) under each tag
+  alone, under the three together, and for `crypto11` without cgo with and
+  without the tag: the registered name, the exact error text, `errors.Is`
+  with `ErrProviderExcluded` through `LoadProvider` and `Load`.
+- `scripts/check-provider-deps.sh` passes, and fails as it should on two
+  planted mistakes (through `go build -overlay`, the checkout unchanged): a
+  blank import of `awskmscrypto` in `csr`, and a file without a constraint
+  in `awskmscrypto` and in `crypto11`. It also fails when a `go list` it
+  runs fails or lists nothing: a file planted with an import that no module
+  provides, under `xpki_without_aws`, and a `go` on the `PATH` that fails
+  the listing of the default build after part of its output, the listing
+  with `xpki_without_gcp` and the one without cgo, and prints nothing for
+  `xpki_without_pkcs11`. The first version of the script printed `ok` in
+  each of these five cases (review of pull request 591).
+- `hsm-tool` in four builds (the sizes above): `go version -m` shows the
+  tags and `CGO_ENABLED`; the build without cgo is statically linked; the
+  build without Cloud KMS lists the keys of `local-kms` and answers a Cloud
+  KMS configuration with `GCPKMS: build tag xpki_without_gcp: provider is
+  excluded from this build`; the build without cgo answers the SoftHSM
+  configuration with `SoftHSM: built without cgo: provider is excluded from
+  this build`.
+- A cross-compilation with no tag, where cgo is off by default:
+  `go build ./...` and `go vet ./...` pass for linux/arm64, darwin/arm64
+  and windows/amd64, and `hsm-tool` links for each. On the commit before
+  stage 1 the first of them fails in `crypto11` (`undefined: pkcs11.Ctx`).
+  The binaries were not run.
+- `make lint` and `make covtest` with no tag: see the validation in the
+  [release notes](../RELEASE_NOTES_2.0.md#validation).
+- The two `hsm-tool` experiments of
+  [Why `hsm-tool` cannot stay in the root module](#why-hsm-tool-cannot-stay-in-the-root-module),
+  on the scratch repository.
+
+Not run: anything through `proxy.golang.org`, pkg.go.dev or Dependabot
+(item 14.4); no client application was built in a reduced form; and the
+tests of the reduced builds ran on linux/amd64 only.

@@ -103,6 +103,45 @@ and can be used anywhere a PEM key is accepted (issuer config, JWT config):
 pkcs11:manufacturer=AWSKMS;id=c98c624e-3609-4d8f-a615-9031b3a811d4;serial=arn:aws:kms:eu-west-2:111122223333:key/c98c624e-3609-4d8f-a615-9031b3a811d4;type=private
 ```
 
+### Choosing the providers of a build
+
+A binary links every provider package that its source imports, and each
+cloud SDK is large: `hsm-tool`, which imports all three, is about 38 MiB,
+27 MiB without Cloud KMS, and 19 MiB with neither KMS provider nor PKCS#11
+(linux/amd64). An application that runs on one backend can leave the others
+out when it is built, with no change of its source or configuration:
+
+| Build                                           | Leaves out                                    |
+| ----------------------------------------------- | --------------------------------------------- |
+| `-tags xpki_without_aws`                        | `awskmscrypto` and the AWS SDK                |
+| `-tags xpki_without_gcp`                        | `gcpkmscrypto`, the Cloud KMS client and gRPC |
+| `-tags xpki_without_pkcs11`, or `CGO_ENABLED=0` | `crypto11`, `miekg/pkcs11` and cgo            |
+
+```sh
+# for AWS: no Cloud KMS, and without cgo no PKCS#11 either; a static binary
+CGO_ENABLED=0 go build -tags xpki_without_gcp -o app ./cmd/app
+# on premises with an HSM
+go build -tags xpki_without_aws,xpki_without_gcp -o app ./cmd/app
+# what a binary was built with
+go version -m app | grep -e '-tags' -e CGO_ENABLED
+```
+
+- A build with no tag has every provider the source imports, as before.
+- A provider that is left out keeps its registered name. Loading a token
+  config that names it fails with an error that is
+  `cryptoprov.ErrProviderExcluded` and says why, for example
+  `GCPKMS: build tag xpki_without_gcp: provider is excluded from this build`.
+- Under its tag a provider package has its loader only:
+  `crypto11.LoadProvider`, and `ProviderName` and `KmsLoader` of the KMS
+  packages. Code that uses anything else of the package does not compile
+  with that tag.
+- `crypto11` needs cgo. A build without cgo, which is also what a
+  cross-compilation is by default, used to fail to compile; it now builds
+  without the PKCS#11 provider, and a PKCS#11 token config fails when it is
+  loaded (`SoftHSM: built without cgo: provider is excluded from this build`).
+- The tags decide what is linked, not what `go.mod` requires: the module
+  graph of an application is the same with and without them.
+
 ### Certificate Authority
 
 ```yaml
@@ -403,9 +442,10 @@ make tools            # golangci-lint, cov-report, govulncheck, gomarkdoc (pinne
 make hsmconfig        # create the SoftHSM token and ~/.xpki/softhsm_unittest.json
 make start-local-kms  # start two local-kms containers on :14555 and :14556
 make test             # full test suite (needs the two steps above)
+make test-tags        # vet and test the builds without a provider and without cgo (no fixture needed)
 make test RACE=true   # under the race detector
 make covtest coverage # coverage report
-make lint             # fmt-check, go vet, govulncheck, golangci-lint (read-only)
+make lint             # fmt-check, go vet, govulncheck, provider dependency check, golangci-lint (read-only)
 make build            # builds bin/hsm-tool and bin/xpki-tool
 make docs             # regenerate Documentation/*.md (gomarkdoc) and CLI help dumps
 make all              # clean, tools, generate, hsmconfig, start-local-kms, covtest
@@ -419,8 +459,9 @@ export AWS_SECRET_ACCESS_KEY=notusedbyemulator
 export AWS_DEFAULT_REGION=us-west-2
 ```
 
-CI (`.github/workflows/unittest.yml`) runs `make lint` and `make covtest`
-with SoftHSM and local-kms and requires more than 90% total coverage;
+CI (`.github/workflows/unittest.yml`) runs `make lint`, `make test-tags`,
+and `make covtest` with SoftHSM and local-kms, and requires more than 90%
+total coverage;
 documentation-only pull requests skip the job. Merges to `main` are tagged
 from `.VERSION` plus the commit count.
 

@@ -86,6 +86,13 @@ jobs:
       - name: Lint
         run: make lint
 
+      # Reduced builds (roadmap 14): go vet with each provider build tag,
+      # the tests with all of them and without cgo. A test that needs a
+      # provider the build leaves out is not compiled, and the others skip
+      # a missing fixture, so this runs before the fixtures exist.
+      - name: Reduced builds
+        run: make test-tags
+
       - name: Install softhsm2
         run: sudo apt-get install softhsm2
 

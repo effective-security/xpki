@@ -20,6 +20,8 @@ The package handles key generation, signing, encryption, and key management oper
 
 Configuration is a small JSON or YAML token config whose Manufacturer field selects a loader registered with Register; provider packages register themselves in init\(\), so import them for side effects before calling Load.
 
+The build of a binary may leave out a provider that its source imports: the tags xpki\_without\_pkcs11 \(crypto11, which a build without cgo leaves out too\), xpki\_without\_aws \(awskmscrypto\) and xpki\_without\_gcp \(gcpkmscrypto\) replace the package with a stub that links nothing of its SDK. The stub keeps the loader registered, so a token config that names the provider fails in Load with ErrProviderExcluded and the reason. A build with no tag has every imported provider.
+
 A Provider creates and loads keys \(KeyGenerator\). A provider that is also a KeyManager lists its keys by page and filter, describes one with the fields a mask selects and destroys it; every provider of this module is one. A listing never returns a public key: KeyInfo does, on request.
 
 A key of these providers is also a ContextSigner, whose SignContext a KMS request or a PKCS\#11 session wait honours. SignContext signs with any crypto.Signer under a context, and BindContext hands one to an API that only calls Sign:
@@ -205,6 +207,12 @@ var ErrNilProvider = errors.New("nil provider")
 var ErrNotSupported = errors.New("not supported by the provider")
 ```
 
+<a name="ErrProviderExcluded"></a>ErrProviderExcluded is the cause of the error a ProviderLoader returns for a provider that the build left out: crypto11, awskmscrypto and gcpkmscrypto are replaced by a stub when the binary is built with xpki\_without\_pkcs11, xpki\_without\_aws or xpki\_without\_gcp, and crypto11 also in a build without cgo. The stub keeps the loader of the package and registers it under the same manufacturer name, so a token configuration that names the provider fails in LoadProvider with this error, which says why the provider is missing, and not as a provider that was never registered.
+
+```go
+var ErrProviderExcluded = errors.New("provider is excluded from this build")
+```
+
 <a name="AllKeys"></a>
 ## func [AllKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L522>)
 
@@ -365,7 +373,7 @@ func ParsePrivateKeyPEMWithPassword(keyPEM []byte, password []byte) (key crypto.
 ParsePrivateKeyPEMWithPassword parses and returns a PEM\-encoded private key. The private key may be an unencrypted PKCS\#8, PKCS\#1, or SEC1 key, or a legacy PEM block encrypted per RFC 1423 \(Proc\-Type: 4,ENCRYPTED\); encrypted PKCS\#8 \(ENCRYPTED PRIVATE KEY\) is not supported. The key may be RSA, ECDSA, Ed25519 or ML\-DSA \(the last two PKCS\#8 only\).
 
 <a name="Register"></a>
-## func [Register](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L19>)
+## func [Register](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L30>)
 
 ```go
 func Register(manufacturer string, loader ProviderLoader) error
@@ -374,7 +382,7 @@ func Register(manufacturer string, loader ProviderLoader) error
 Register provider loader by manufacturer
 
 <a name="Registered"></a>
-## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L46>)
+## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L57>)
 
 ```go
 func Registered() []string
@@ -431,7 +439,7 @@ type Crypto struct {
 ```
 
 <a name="Load"></a>
-### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L84>)
+### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L95>)
 
 ```go
 func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error)
@@ -1003,7 +1011,7 @@ type Provider interface {
 ```
 
 <a name="LoadProvider"></a>
-### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L58>)
+### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L69>)
 
 ```go
 func LoadProvider(configLocation string) (Provider, error)
@@ -1012,7 +1020,7 @@ func LoadProvider(configLocation string) (Provider, error)
 LoadProvider load a single provider
 
 <a name="ProviderLoader"></a>
-## type [ProviderLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L11>)
+## type [ProviderLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L22>)
 
 ProviderLoader is interface for loading provider by manufacturer
 
@@ -1021,7 +1029,7 @@ type ProviderLoader func(cfg TokenConfig) (Provider, error)
 ```
 
 <a name="Unregister"></a>
-### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L33>)
+### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L44>)
 
 ```go
 func Unregister(manufacturer string) (ProviderLoader, error)

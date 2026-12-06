@@ -260,6 +260,46 @@ func TestLoad_ClosesOnError(t *testing.T) {
 	})
 }
 
+const excludedManufacturer = "cryptoprov-test-excluded"
+
+// TestLoad_ExcludedProvider registers a loader that fails as the stub of a
+// provider package does in a build without the provider: Load and
+// LoadProvider return its error unchanged, so the caller finds
+// ErrProviderExcluded, and Load closes the provider it had loaded.
+func TestLoad_ExcludedProvider(t *testing.T) {
+	const excludedError = excludedManufacturer + ": build tag xpki_without_test: provider is excluded from this build"
+
+	closed := registerCloserLoader(t)
+	require.NoError(t, cryptoprov.Register(excludedManufacturer, func(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
+		return nil, errors.Wrapf(cryptoprov.ErrProviderExcluded, "%s: build tag xpki_without_test", tc.Manufacturer())
+	}))
+	t.Cleanup(func() {
+		_, err := cryptoprov.Unregister(excludedManufacturer)
+		assert.NoError(t, err)
+	})
+	assert.Contains(t, cryptoprov.Registered(), excludedManufacturer)
+
+	cfg := writeTokenConfig(t, closerManufacturer, "a")
+	excluded := writeTokenConfig(t, excludedManufacturer, "x")
+
+	prov, err := cryptoprov.LoadProvider(excluded)
+	assertIs(t, err, cryptoprov.ErrProviderExcluded)
+	assert.EqualError(t, err, excludedError)
+	assert.Nil(t, prov)
+
+	cp, err := cryptoprov.Load(excluded, []string{cfg})
+	assertIs(t, err, cryptoprov.ErrProviderExcluded)
+	assert.EqualError(t, err, excludedError)
+	assert.Nil(t, cp)
+	assert.Zero(t, closed.Load())
+
+	cp, err = cryptoprov.Load(cfg, []string{excluded})
+	assertIs(t, err, cryptoprov.ErrProviderExcluded)
+	assert.EqualError(t, err, excludedError)
+	assert.Nil(t, cp)
+	assert.EqualValues(t, 1, closed.Load())
+}
+
 const valueManufacturer = "cryptoprov-test-value"
 
 // TestLoad_NonComparableDefault loads a default provider whose dynamic value

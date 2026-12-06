@@ -10,7 +10,7 @@ updates the design document and the code map in the same change.
 
 | Document                               | Package(s)                                                                                                                                                                          |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [cryptoprov.md](cryptoprov.md)         | `cryptoprov` and the provider contract its backends implement                                                                                                                       |
+| [cryptoprov.md](cryptoprov.md)         | `cryptoprov` and the provider contract its backends implement; provider selection at build time: build tags (v2.0), provider modules (proposed, roadmap item 14)                    |
 | [crypto11.md](crypto11.md)             | `crypto11` (PKCS#11 provider)                                                                                                                                                       |
 | [csr.md](csr.md)                       | `csr` (requests, key requests, CSR create and parse)                                                                                                                                |
 | [authority.md](authority.md)           | `authority` (in-process CA)                                                                                                                                                         |

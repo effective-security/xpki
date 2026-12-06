@@ -6,10 +6,7 @@ import (
 	"encoding/pem"
 	"testing"
 
-	"uuid"
-
 	"github.com/effective-security/xpki/v2/authority"
-	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/cryptoprov/inmemcrypto"
 	"github.com/effective-security/xpki/v2/csr"
 	"github.com/stretchr/testify/assert"
@@ -27,30 +24,6 @@ var rootCfg = &authority.Config{
 			},
 		},
 	},
-}
-
-func (s *testSuite) TestNewRoot() {
-	s.requireKMS()
-	crypto := s.crypto.Default()
-	kr := csr.NewKeyRequest(crypto, "TestNewRoot"+uuid.NewV7().String(), "ECDSA", 384, csr.SigningKey)
-	req := csr.CertificateRequest{
-		CommonName: "[TEST] Trusty Root CA",
-		KeyRequest: kr,
-	}
-
-	certPEM, _, key, err := authority.NewRoot(s.T().Context(), "ROOT", rootCfg, crypto, &req)
-	s.Require().NoError(err)
-
-	crt, err := certutil.ParseFromPEM(certPEM)
-	s.Require().NoError(err)
-	s.Equal(req.CommonName, crt.Subject.CommonName)
-	s.Equal(req.CommonName, crt.Issuer.CommonName)
-	s.True(crt.IsCA)
-	s.True(crt.BasicConstraintsValid)
-	s.Equal(-1, crt.MaxPathLen)
-
-	_, err = s.crypto.NewSignerFromPEM(s.T().Context(), key)
-	s.Require().NoError(err)
 }
 
 func TestNewRootEx(t *testing.T) {

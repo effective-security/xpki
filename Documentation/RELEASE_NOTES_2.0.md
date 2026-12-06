@@ -20,7 +20,10 @@ across the instances of a server through a store they share, and issues and
 checks server nonces (roadmap item 4). `oid` gives the common X.509
 extensions Go types and names: a certificate profile writes an extension as
 its decoded content, and `print.Certificate` shows what the extensions say
-([design](design/extensions.md)).
+([design](design/extensions.md)). The build of a binary can leave out the
+key providers it does not run on, with the tags `xpki_without_aws`,
+`xpki_without_gcp` and `xpki_without_pkcs11`, and a program that imports
+`crypto11` builds without cgo (roadmap items 14.1 to 14.3).
 
 It is a **breaking** release for every client: the module path is
 `github.com/effective-security/xpki/v2`. v1 continues on the `release-v1`
@@ -265,6 +268,33 @@ not available: the service does not offer it for HSM keys, see "Constraints".
 
 ## New
 
+- **Providers of a build** (roadmap items 14.1 to 14.3,
+  [design](design/cryptoprov.md#provider-selection-at-build-time)). A binary
+  links every provider package its source imports, and an application
+  usually imports all three and runs on one. The build of a binary can now
+  leave a provider out, with no change of source or configuration:
+
+  | Build                                           | Leaves out                                    |
+  | ----------------------------------------------- | --------------------------------------------- |
+  | `-tags xpki_without_aws`                        | `awskmscrypto` and the AWS SDK                |
+  | `-tags xpki_without_gcp`                        | `gcpkmscrypto`, the Cloud KMS client and gRPC |
+  | `-tags xpki_without_pkcs11`, or `CGO_ENABLED=0` | `crypto11`, `miekg/pkcs11` and cgo            |
+
+  The package of a provider that is left out is a stub. It keeps the loader
+  (`crypto11.LoadProvider`; `ProviderName` and `KmsLoader` of the KMS
+  packages) and registers it for the same manufacturer name, so a token
+  config that names the provider fails when it is loaded, with an error
+  that is the new `cryptoprov.ErrProviderExcluded` and says why:
+  `AWSKMS: build tag xpki_without_aws: provider is excluded from this build`.
+  `hsm-tool`, which imports the three, is 38.5 MiB with no tag, 26.6 MiB
+  without Cloud KMS, and 18.9 MiB with neither KMS provider nor PKCS#11
+  (linux/amd64). A build with no tag has the providers it had.
+- **Builds without cgo.** `crypto11` is its stub when cgo is off, so a
+  program that imports it builds with `CGO_ENABLED=0` and in a
+  cross-compilation, as a static binary without the PKCS#11 provider. A
+  PKCS#11 token config then fails when it is loaded, with
+  `SoftHSM: built without cgo: provider is excluded from this build`. Such
+  a build used to fail to compile (`undefined: pkcs11.Ctx`).
 - **Certificate extensions as Go types**
   ([design](design/extensions.md)). `oid` has a registry of identifier,
   name and Go type, and types for the extensions of RFC 5280 (key usage,
@@ -574,6 +604,21 @@ their acceptance is the request and attribute-read counts their tests assert.
 
 ## Constraints
 
+- **A build tag removes the API of its provider.** With
+  `xpki_without_pkcs11` or without cgo, `crypto11` has `LoadProvider` only;
+  with `xpki_without_aws` or `xpki_without_gcp` the KMS package has
+  `ProviderName` and `KmsLoader` only. Code that names anything else of the
+  package (`crypto11.PKCS11Lib`, `awskmscrypto.Init`, `KmsClientFactory`)
+  does not compile in that build.
+- **A build tag does not change `go.mod`.** `go mod tidy` reads the files a
+  tag excludes, so the module graph of a client, its `go.sum` and the
+  minimum versions the SDKs set are the same with and without the tags.
+  Provider modules that would change this are roadmap items 14.4 and 14.5,
+  which are not approved.
+- **`hsm-tool` without cgo has no PKCS#11.** Go turns cgo off when it finds
+  no C compiler and in a cross-compilation. `go install` of the tool then
+  succeeds, where it failed before, and the tool answers a PKCS#11 token
+  config with the excluded-provider error.
 - **One major version per process for PKCS#11.** v1 and v2 have separate
   `crypto11` module registries: the second to open a module treats it as
   owned by someone else, and the first finalizes it on its last `Close`.
@@ -698,6 +743,17 @@ v1 path; check the diff for one outside an import block.
   `jwks_client.max_cache_ttl` and `stale_if_error`, or configures a static
   `jwks`. A service that builds a parser per request should build it once:
   each parser has its own key cache.
+
+- Providers of a build: nothing to change; a build with no tag has the
+  providers it had. To take a provider out of a binary, add its tag to the
+  build of that binary, for example
+  `CGO_ENABLED=0 go build -tags xpki_without_gcp` for a deployment to AWS.
+  Code that uses a provider package beyond its loader must stay out of a
+  build that excludes the provider, behind the same constraint
+  (`//go:build !xpki_without_aws`). A pipeline that builds with
+  `CGO_ENABLED=0`, or on an image without a C compiler, and needs PKCS#11
+  no longer gets a compile error: it gets a binary without the provider.
+  `go version -m <binary>` shows `CGO_ENABLED` and the tags.
 
 - Certificate extensions: nothing to change for a profile that uses
   `value`. A configuration with a profile extension whose `value` is not
@@ -886,3 +942,33 @@ the race detector. A throwaway test changed every byte of every test vector
 and of every extension of the OpenSSL certificate to each of its 256
 values: of the 354,324 values that decode, each encodes, decodes again and
 encodes to the same bytes.
+
+Providers of a build (roadmap items 14.1 to 14.3), run on 2026-12-06 with Go
+1.27.4 on linux/amd64, SoftHSM 2.6.1 and both `local-kms` 3.11.7 containers:
+`make lint` (0 issues with and without the provider tags, no
+vulnerabilities, the provider dependency check) and `make covtest` (every
+package passes, 94.1% total, 9741 of 10348 statements) pass with no tag, and
+so does `make test RACE=true`. The build with no tag lists the tests of the
+previous commit and one more, `TestLoad_ExcludedProvider` (704 against 703
+in `go test -list`). `make test-tags` passes: `go vet` with each tag, the
+tests with the three tags, and vet and the tests with `CGO_ENABLED=0`; it
+passed again with the emulator stopped and without a SoftHSM configuration,
+as CI runs it. `TestExcluded` asserts the registered name and the exact
+error of each stub, for `crypto11` in the build with the tag and in the
+build without cgo. `scripts/check-provider-deps.sh` fails, as it should, on
+a provider import planted in `csr` and on a provider file planted without
+its constraint, and when a `go list` it runs fails or lists nothing (a file
+planted with an import that no module provides, and a `go` that fails or
+prints nothing for one listing). `hsm-tool` was built with no tag, without
+Cloud KMS, without cgo, and with neither KMS provider nor cgo:
+`go version -m` shows the tags and `CGO_ENABLED`, the tool without Cloud
+KMS lists the keys of `local-kms` and refuses a Cloud KMS configuration
+with the error above, and the tool without cgo is statically linked and
+refuses the SoftHSM configuration.
+`go build ./...` and `go vet ./...` pass with no tag for linux/arm64,
+darwin/arm64 and windows/amd64, where cgo is off by default; on the previous
+commit the first fails in `crypto11`. Every command of the changed samples
+was run. Not run: the tests of a reduced build on a platform other than
+linux/amd64, the cross-compiled binaries, a client application (kubeca,
+trustyca, trusty, promptviser) built with a tag, and the new CI step on
+GitHub.

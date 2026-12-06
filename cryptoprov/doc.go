@@ -18,6 +18,14 @@
 // selects a loader registered with Register; provider packages register
 // themselves in init(), so import them for side effects before calling Load.
 //
+// The build of a binary may leave out a provider that its source imports:
+// the tags xpki_without_pkcs11 (crypto11, which a build without cgo leaves
+// out too), xpki_without_aws (awskmscrypto) and xpki_without_gcp
+// (gcpkmscrypto) replace the package with a stub that links nothing of its
+// SDK. The stub keeps the loader registered, so a token config that names
+// the provider fails in Load with ErrProviderExcluded and the reason. A
+// build with no tag has every imported provider.
+//
 // A Provider creates and loads keys (KeyGenerator). A provider that is also
 // a KeyManager lists its keys by page and filter, describes one with the
 // fields a mask selects and destroys it; every provider of this module is

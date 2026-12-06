@@ -1,3 +1,5 @@
+//go:build !xpki_without_gcp
+
 package gcpkmscrypto_test
 
 import (

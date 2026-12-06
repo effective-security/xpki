@@ -1,3 +1,5 @@
+//go:build !xpki_without_aws
+
 package awskmscrypto
 
 import (
@@ -27,9 +29,6 @@ import (
 )
 
 var logger = xlog.NewPackageLogger("github.com/effective-security/xpki", "awskmscrypto")
-
-// ProviderName specifies a provider name
-const ProviderName = "AWSKMS"
 
 // The token config Attributes of the provider, "Name=value" pairs separated
 // by commas.
