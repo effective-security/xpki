@@ -1,3 +1,5 @@
+//go:build cgo && !xpki_without_pkcs11
+
 package cryptoprov_test
 
 import (

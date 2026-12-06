@@ -14,6 +14,16 @@ GenerateKey creates HSM keys only. An algorithm that Cloud KMS does not offer at
 
 The label of a key is its "label" label and its tags are its labels. ListKeys is one ListCryptoKeys request for a full page: label and tag conditions are sent to KMS as a filter and every condition is checked again on the returned keys. The state of an asymmetric key is the state of a version, which costs a request per key, so a listing reads it only for cryptoprov.KeyFieldState or a filter on states.
 
+### Builds without Cloud KMS
+
+The build tag xpki\_without\_gcp replaces the package with a stub that imports neither the Cloud KMS client nor gRPC, for a binary that never runs on Google Cloud:
+
+```
+go build -tags xpki_without_gcp ./...
+```
+
+The stub has ProviderName and KmsLoader and nothing else. The loader stays registered, so loading a "GCPKMS" token config fails with an error that is cryptoprov.ErrProviderExcluded and names the tag. Code that uses any other name of this package does not compile with the tag.
+
 ## Index
 
 - [Constants](<#constants>)
@@ -48,7 +58,7 @@ The label of a key is its "label" label and its tags are its labels. ListKeys is
 
 ## Constants
 
-<a name="ProviderName"></a>ProviderName specifies a provider name
+<a name="ProviderName"></a>ProviderName is the manufacturer name the package registers its loader under: a token config with this Manufacturer selects the provider. A build with the xpki\_without\_gcp tag registers the name too, with a loader that fails with cryptoprov.ErrProviderExcluded.
 
 ```go
 const ProviderName = "GCPKMS"
@@ -71,7 +81,7 @@ var KmsClientFactory = func(endpoint string) (KmsClient, error) {
 ```
 
 <a name="Crc32c"></a>
-## func [Crc32c](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L354>)
+## func [Crc32c](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L356>)
 
 ```go
 func Crc32c(data []byte) uint32
@@ -80,7 +90,7 @@ func Crc32c(data []byte) uint32
 Crc32c computes digest's CRC32C.
 
 <a name="KeyLabelAndID"></a>
-## func [KeyLabelAndID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1340>)
+## func [KeyLabelAndID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1339>)
 
 ```go
 func KeyLabelAndID(val string) (label string, id string)
@@ -89,7 +99,7 @@ func KeyLabelAndID(val string) (label string, id string)
 KeyLabelAndID returns the KMS label and CryptoKey id for a requested key name. A trailing "\*" is dropped. The label is the name lower\-cased, with every character outside \[a\-z0\-9\_\-\] replaced by "\-" and cut to 63 characters, which KMS accepts as a label value. The id is the label cut to 54 characters, "\-" and 8 random characters from crypto/rand \(40 bits\), so it is at most 63 characters and always keeps its random suffix \(XPKI\-022\). For an empty name the id is the suffix alone.
 
 <a name="KmsLoader"></a>
-## func [KmsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1325>)
+## func [KmsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1324>)
 
 ```go
 func KmsLoader(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error)
@@ -98,7 +108,7 @@ func KmsLoader(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error)
 KmsLoader provides loader for KMS provider
 
 <a name="NewSigner"></a>
-## func [NewSigner](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L112>)
+## func [NewSigner](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L114>)
 
 ```go
 func NewSigner(keyID string, label string, publicKey crypto.PublicKey, algorithm kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm, prov *Provider) crypto.Signer
@@ -107,7 +117,7 @@ func NewSigner(keyID string, label string, publicKey crypto.PublicKey, algorithm
 NewSigner creates a signer for the key version keyID, "K/cryptoKeyVersions/N", whose KMS algorithm is algorithm; Sign accepts only options that match it. A keyID that names no version makes every Sign fail.
 
 <a name="KmsClient"></a>
-## type [KmsClient](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L118-L128>)
+## type [KmsClient](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L117-L127>)
 
 KmsClient is the subset of the KMS client the provider uses.
 
@@ -126,7 +136,7 @@ type KmsClient interface {
 ```
 
 <a name="Provider"></a>
-## type [Provider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L179-L199>)
+## type [Provider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L178-L198>)
 
 Provider implements Provider interface for KMS.
 
@@ -142,7 +152,7 @@ type Provider struct {
 ```
 
 <a name="Init"></a>
-### func [Init](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L203>)
+### func [Init](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L202>)
 
 ```go
 func Init(tc cryptoprov.TokenConfig) (*Provider, error)
@@ -151,7 +161,7 @@ func Init(tc cryptoprov.TokenConfig) (*Provider, error)
 Init configures the KMS provider from the token config. The Keyring attribute is required \(XPKI\-120\); Endpoint is optional.
 
 <a name="Provider.Close"></a>
-### func \(\*Provider\) [Close](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1294>)
+### func \(\*Provider\) [Close](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1293>)
 
 ```go
 func (p *Provider) Close() error
@@ -160,7 +170,7 @@ func (p *Provider) Close() error
 Close rejects new operations with ErrClosed, ends any wait for key generation, waits for the operations in flight, then closes the client and returns its error. Later and concurrent calls wait for the first one and return nil. The KmsClient field is kept \(XPKI\-018\).
 
 <a name="Provider.DestroyKey"></a>
-### func \(\*Provider\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1041>)
+### func \(\*Provider\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1040>)
 
 ```go
 func (p *Provider) DestroyKey(ctx context.Context, keyID string) error
@@ -169,7 +179,7 @@ func (p *Provider) DestroyKey(ctx context.Context, keyID string) error
 DestroyKey schedules key material for destruction. A version id, "K/cryptoKeyVersions/N", destroys that version only; a bare "K" destroys every ENABLED or DISABLED version of the key, newest first, so the key can no longer sign \(XPKI\-020, XPKI\-116\). A key with no such version is an error. The first failure stops the loop. A key or version KMS does not have is a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.ExportKey"></a>
-### func \(\*Provider\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1275>)
+### func \(\*Provider\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1274>)
 
 ```go
 func (p *Provider) ExportKey(_ context.Context, keyID string) (string, []byte, error)
@@ -178,7 +188,7 @@ func (p *Provider) ExportKey(_ context.Context, keyID string) (string, []byte, e
 ExportKey returns the PKCS\#11 URI of the key ID, without key bytes and without an RPC. The id attribute is keyID as given: a signer's key ID \(from IdentifyKey\) names its version, so the URI pins it; a bare id is resolved again when the URI is loaded \(XPKI\-020\). serial is always 1.
 
 <a name="Provider.GenerateKey"></a>
-### func \(\*Provider\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L323>)
+### func \(\*Provider\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L322>)
 
 ```go
 func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyRequest) (crypto.PrivateKey, error)
@@ -189,7 +199,7 @@ GenerateKey creates an HSM signing key as req describes it and returns its signe
 req.Label becomes the "label" label and the prefix of the key id \(KeyLabelAndID\), and req.Tags the other labels of the key; "label" is not a valid tag name. This provider has no decrypter, so cryptoprov.KeyUsageEncrypt is a wrapped cryptoprov.ErrNotSupported before any RPC \(XPKI\-019\), as is a size KMS does not offer, such as P\-521. An algorithm KMS refuses at the HSM protection level is cryptoprov.ErrNotSupported too, with the KMS error kept: on 2026\-11\-12 that was every ML\-DSA algorithm.
 
 <a name="Provider.GetKey"></a>
-### func \(\*Provider\) [GetKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L629>)
+### func \(\*Provider\) [GetKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L628>)
 
 ```go
 func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey, error)
@@ -198,7 +208,7 @@ func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey,
 GetKey returns the signer of the version that keyID names, "K" for the newest enabled version or "K/cryptoKeyVersions/N" \(XPKI\-020\). The version must be ENABLED with a supported signing algorithm. A key or version KMS does not have is a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.IdentifyKey"></a>
-### func \(\*Provider\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L617>)
+### func \(\*Provider\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L616>)
 
 ```go
 func (p *Provider) IdentifyKey(_ context.Context, priv crypto.PrivateKey) (keyID, label string, err error)
@@ -207,7 +217,7 @@ func (p *Provider) IdentifyKey(_ context.Context, priv crypto.PrivateKey) (keyID
 IdentifyKey returns key id and label for the given private key. It makes no RPC.
 
 <a name="Provider.KeyInfo"></a>
-### func \(\*Provider\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1113>)
+### func \(\*Provider\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1112>)
 
 ```go
 func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error)
@@ -216,7 +226,7 @@ func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.
 KeyInfo describes the key keyID with one GetCryptoKey, which supplies the Metadata and Tags groups. A version is read only when the call needs one: keyID names it \("K/cryptoKeyVersions/N", one GetCryptoKeyVersion\), or fields has cryptoprov.KeyFieldState or cryptoprov.KeyFieldPublicKey and keyID is a bare id, which costs a version listing to find the newest ENABLED version, else the newest one not DESTROYED \(XPKI\-020, XPKI\-117\). That version supplies State, CurrentVersionID, the algorithm \(Type, Size and the "algo" and "protection" Meta\) and the public key. A key with no such version is described without version fields, and the public key is then an error. ID is keyID's CryptoKey id, with the version when keyID names one. A key or version KMS does not have is a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.ListKeys"></a>
-### func \(\*Provider\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L692>)
+### func \(\*Provider\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L691>)
 
 ```go
 func (p *Provider) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error)
@@ -229,7 +239,7 @@ A filter on the label matches the "label" label, which GenerateKey derives from 
 The state of an asymmetric key is the state of a version, which costs a ListCryptoKeyVersions per key: it is read only for cryptoprov.KeyFieldState or a States filter, and describes the version KeyInfo would. Without it State is set for a key with a primary version only, which symmetric keys have.
 
 <a name="Provider.Manufacturer"></a>
-### func \(\*Provider\) [Manufacturer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L246>)
+### func \(\*Provider\) [Manufacturer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L245>)
 
 ```go
 func (p *Provider) Manufacturer() string
@@ -238,7 +248,7 @@ func (p *Provider) Manufacturer() string
 Manufacturer returns manufacturer for the provider
 
 <a name="Provider.Model"></a>
-### func \(\*Provider\) [Model](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L251>)
+### func \(\*Provider\) [Model](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L250>)
 
 ```go
 func (p *Provider) Model() string
@@ -247,7 +257,7 @@ func (p *Provider) Model() string
 Model returns model for the provider
 
 <a name="Signer"></a>
-## type [Signer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L97-L107>)
+## type [Signer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L99-L109>)
 
 Signer implements crypto.Signer interface
 
@@ -258,7 +268,7 @@ type Signer struct {
 ```
 
 <a name="Signer.Algorithm"></a>
-### func \(\*Signer\) [Algorithm](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L144>)
+### func \(\*Signer\) [Algorithm](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L146>)
 
 ```go
 func (s *Signer) Algorithm() kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm
@@ -267,7 +277,7 @@ func (s *Signer) Algorithm() kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm
 Algorithm returns the KMS algorithm of the signer's key version.
 
 <a name="Signer.KeyID"></a>
-### func \(\*Signer\) [KeyID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L134>)
+### func \(\*Signer\) [KeyID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L136>)
 
 ```go
 func (s *Signer) KeyID() string
@@ -276,7 +286,7 @@ func (s *Signer) KeyID() string
 KeyID returns the key ID of the signer, which names its version.
 
 <a name="Signer.Label"></a>
-### func \(\*Signer\) [Label](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L139>)
+### func \(\*Signer\) [Label](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L141>)
 
 ```go
 func (s *Signer) Label() string
@@ -285,7 +295,7 @@ func (s *Signer) Label() string
 Label returns key label of the signer
 
 <a name="Signer.Public"></a>
-### func \(\*Signer\) [Public](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L160>)
+### func \(\*Signer\) [Public](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L162>)
 
 ```go
 func (s *Signer) Public() crypto.PublicKey
@@ -294,7 +304,7 @@ func (s *Signer) Public() crypto.PublicKey
 Public returns public key for the signer
 
 <a name="Signer.Sign"></a>
-### func \(\*Signer\) [Sign](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L190>)
+### func \(\*Signer\) [Sign](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L192>)
 
 ```go
 func (s *Signer) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) (signature []byte, err error)
@@ -307,7 +317,7 @@ An ML\-DSA key signs the message: digest is the message with nil, a zero hash or
 Invalid options fail before any RPC. The response is accepted only when KMS verified the checksum of what was sent and the signature matches its checksum \(XPKI\-023\). After the provider is closed, Sign returns ErrClosed. Sign is SignContext with context.Background\(\).
 
 <a name="Signer.SignContext"></a>
-### func \(\*Signer\) [SignContext](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L196>)
+### func \(\*Signer\) [SignContext](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L198>)
 
 ```go
 func (s *Signer) SignContext(ctx context.Context, _ io.Reader, digest []byte, opts crypto.SignerOpts) (signature []byte, err error)
@@ -316,7 +326,7 @@ func (s *Signer) SignContext(ctx context.Context, _ io.Reader, digest []byte, op
 SignContext is Sign with the KMS request bounded by ctx \(cryptoprov.ContextSigner\); invalid options still fail before any RPC.
 
 <a name="Signer.SignatureAlgorithm"></a>
-### func \(\*Signer\) [SignatureAlgorithm](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L155>)
+### func \(\*Signer\) [SignatureAlgorithm](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L157>)
 
 ```go
 func (s *Signer) SignatureAlgorithm() x509.SignatureAlgorithm
@@ -325,7 +335,7 @@ func (s *Signer) SignatureAlgorithm() x509.SignatureAlgorithm
 SignatureAlgorithm returns the X.509 signature algorithm the key version's KMS algorithm produces, or x509.UnknownSignatureAlgorithm for an algorithm Sign does not support. It implements csr.SignatureAlgorithmer, so csr.DefaultSigAlgo signs CSRs and certificates with the hash and padding KMS accepts for the key, for example SHA\-256 for a 3072\-bit key and SHA\-256 or SHA\-512 for a 4096\-bit key as its algorithm says \(XPKI\-114\).
 
 <a name="Signer.String"></a>
-### func \(\*Signer\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L164>)
+### func \(\*Signer\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/signer.go#L166>)
 
 ```go
 func (s *Signer) String() string

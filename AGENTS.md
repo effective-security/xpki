@@ -109,6 +109,13 @@ Do not start by grepping the tree.
   `make covtest` and CI fail instead. A reachable fixture always runs the
   test. Keep unit tests fixture-free (`inmemcrypto`, `testca`) rather than
   gating them.
+- A build can leave a provider out (`Documentation/codemap.md`, "Providers
+  of a build"). Every file of `crypto11`, `awskmscrypto` and `gcpkmscrypto`
+  but `doc.go` and `name.go` carries the build constraint of its package,
+  and a test of another package that needs one of them goes in a file with
+  that constraint (`*_pkcs11_test.go`, `*_kms_test.go`). Keep tests that
+  need no provider out of those files, and run `make test-tags` after a
+  change to a provider package or to such a test.
 - `testca` generates throwaway keys and certificates; use it instead of
   checking new PEM fixtures into `testdata` unless a specific encoding is
   under test.
@@ -133,13 +140,18 @@ Do not start by grepping the tree.
 - `make fmt` : apply go fmt
 - `make fmt-check` : fail on unformatted files without changing them
 - `make test` : test entire project
-- `make lint` : `fmt-check`, go vet, govulncheck, golangci-lint (never
-  modifies the checkout; CI runs it)
+- `make test-tags` : vet and test the builds without a provider
+  (`xpki_without_aws`, `xpki_without_gcp`, `xpki_without_pkcs11`) and
+  without cgo; needs no fixture; CI runs it
+- `make lint` : `fmt-check`, go vet, govulncheck, `check-provider-deps`,
+  golangci-lint with and without the provider tags (never modifies the
+  checkout; CI runs it)
 - `make covtest coverage` : coverage run and report
 - `make docs` : regenerate gomarkdoc API docs in `Documentation/` and CLI help dumps (needs `make build` first)
 - `make all` : clean, tools, generate, hsmconfig, start-local-kms, covtest
 
-CI (`.github/workflows/unittest.yml`) runs `make lint`, then `make covtest`
+CI (`.github/workflows/unittest.yml`) runs `make lint`, `make test-tags`,
+then `make covtest`
 with SoftHSM and local-kms, checks that the build left the checkout unchanged
 (`git diff --exit-code`), and requires more than **90%** total coverage
 (`MIN_TESTCOV`). A pull request that changes only documentation (or repeats

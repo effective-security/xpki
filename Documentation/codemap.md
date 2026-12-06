@@ -10,6 +10,7 @@ grep for something that belongs in this map, add the row in the same change
 - Larger planned work: [ROADMAP.md](../ROADMAP.md)
 - High-level design per package (why it is built this way, extension points, post-quantum readiness): [design](./design/README.md)
 - The v2 key management contract (`KeyManager`, `KeyGenerator`, listing rules, what each provider does for a listing, decisions K1 to K12): [design/keymanager.md](./design/keymanager.md)
+- Choosing the providers of a build: the build tags `xpki_without_*` and the stubs are implemented ([Providers of a build](#providers-of-a-build)); provider modules are proposed and not approved (roadmap items 14.4 and 14.5). Design: [design/cryptoprov.md](./design/cryptoprov.md#provider-selection-at-build-time)
 - What changed from v1 and how a client migrates: [RELEASE_NOTES_2.0.md](./RELEASE_NOTES_2.0.md)
 - Generated API reference (`make docs`, gomarkdoc, do not edit): [api](./api)
 
@@ -66,6 +67,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Provider conformance suite                 | `internal/provtest/testsuite.go`                                                             | `Run`, `Config`; run by `inmemcrypto` (through `internal/provtest`), `testprov`, `crypto11`, `awskmscrypto`, `gcpkmscrypto`                                                                                                                                                                                                                                   |
 | ML-DSA signer contract, μ, parameter sets  | `cryptoprov/mldsa.go`                                                                        | `MLDSAParameters`, `MLDSASize`, `MLDSASignerOptions`, `MLDSAMu`, `MLDSA44/65/87`, `MetaParameterSet`, `MLDSAMuSize`                                                                                                                                                                                                                                           |
 | Provider registry / loading                | `cryptoprov/loader.go`                                                                       | `Register`, `LoadProvider`, `Load`, `Registered`                                                                                                                                                                                                                                                                                                              |
+| Providers of a build (build tags, stubs)   | `cryptoprov/loader.go`, `crypto11/excluded*.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/excluded.go`, `name.go` of the three packages, `scripts/check-provider-deps.sh` | `ErrProviderExcluded`; tags `xpki_without_pkcs11`, `xpki_without_aws`, `xpki_without_gcp`; stub `LoadProvider`/`KmsLoader`; `make test-tags`, `make check-provider-deps`, `make lint-tags` |
 | Multi-provider registry                    | `cryptoprov/provider.go`, `crypto_concurrency_test.go`                                       | `Crypto`, `New`, `Add`, `ByManufacturer`, `Default`, `ErrNilProvider`, `ErrDuplicateProvider`                                                                                                                                                                                                                                                                 |
 | Token config file (JSON/YAML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
 | PKCS#11 key URI                            | `cryptoprov/uri.go`                                                                          | `ParseTokenURI`, `ParsePrivateKeyURI`, `PrivateKeyURI`                                                                                                                                                                                                                                                                                                        |
@@ -157,7 +159,7 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 | `provider.go` | Interfaces (`Provider`, `KeyGenerator`, `KeyManager`, `TokenManager`), `Crypto` (`New`, `Add`, `ByManufacturer`), `ErrNilProvider`, `ErrDuplicateProvider`                                                                                                                                             |
 | `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
 | `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity                                                                                                                                                                                                                                      |
-| `loader.go`   | `loaders` map + `lockLoaders`; `Register`, `Unregister`, `Registered`, `LoadProvider`, `Load` (closes loaded providers on error)                                                                                                                                                                       |
+| `loader.go`   | `loaders` map + `lockLoaders`; `Register`, `Unregister`, `Registered`, `LoadProvider`, `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                                                                            |
 | `config.go`   | `TokenConfig` interface, JSON/YAML struct, `LoadTokenConfig` with `file:` PIN resolution (absolute, cwd, config dir)                                                                                                                                                                                   |
 | `uri.go`      | RFC 7512 parser (`parsePKCS11URI`), `ParseTokenURI`, `ParsePrivateKeyURI`, `pin-value` redaction                                                                                                                                                                                                       |
 | `utils.go`    | `Crypto.LoadPrivateKey` (PEM or `pkcs11:` URI), `ParsePrivateKeyPEM*`, `ParsePrivateKeyDER`, `LoadTLSKeyPair`, `TLSKeyPair`                                                                                                                                                                            |
@@ -170,7 +172,9 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 
 - Providers self-register in `init()`: `crypto11`→`SoftHSM`, `awskmscrypto`→`AWSKMS`,
   `gcpkmscrypto`→`GCPKMS`, `inmemcrypto`→`inmem`. `testprov` does not. Blank-import
-  the provider packages before `Load`.
+  the provider packages before `Load`. The first three register a stub
+  instead when the build leaves them out; see
+  [Providers of a build](#providers-of-a-build).
 - Config location `""` or `"inmem"` maps to manufacturer `inmem`; `.json` suffix
   selects JSON, otherwise YAML. JSON keys: `Manufacturer, Model, Path, TokenSerial,
 TokenLabel, Pin, Attributes`; YAML keys are snake_case.
@@ -290,17 +294,80 @@ TokenLabel, Pin, Attributes`; YAML keys are snake_case.
   packages have the same method sets.
 - Errors are `cockroachdb/errors`; sentinels `ErrInvalidURI`, `ErrInvalidPrivateKeyURI`.
 
+### Providers of a build
+
+A build with no tag has every provider its source imports, as before. A
+build tag, and for `crypto11` also a build without cgo, replaces one provider
+package by a stub that imports no SDK (v2.0, roadmap 14.1 to 14.3; the
+reasons are in
+[design/cryptoprov.md](./design/cryptoprov.md#provider-selection-at-build-time)).
+
+| Package                   | Left out by                               | `//go:build` of its files     | Stub files                                                         | The stub exports            |
+| ------------------------- | ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------ | --------------------------- |
+| `crypto11`                | `xpki_without_pkcs11`, or `CGO_ENABLED=0` | `cgo && !xpki_without_pkcs11` | `excluded.go`, `excluded_tag.go`, `excluded_nocgo.go` (the reason) | `LoadProvider`              |
+| `cryptoprov/awskmscrypto` | `xpki_without_aws`                        | `!xpki_without_aws`           | `excluded.go`                                                      | `ProviderName`, `KmsLoader` |
+| `cryptoprov/gcpkmscrypto` | `xpki_without_gcp`                        | `!xpki_without_gcp`           | `excluded.go`                                                      | `ProviderName`, `KmsLoader` |
+
+- Every `.go` file of the three packages, tests included, has the constraint
+  of the table (`module_dl_unix.go` and `module_dl_other.go` add `unix` and
+  `!unix` to it). The exceptions are `doc.go` and `name.go`, which every
+  build compiles: `name.go` holds the manufacturer name (`ProviderName`;
+  `registeredManufacturer` in `crypto11`). A new file in one of these
+  packages needs the constraint, or `make lint` fails
+  (`check-provider-deps`).
+- The stub registers its loader for the same manufacturer name from
+  `init()`, so `Registered` lists the name, and the loader returns
+  `errors.Wrapf(cryptoprov.ErrProviderExcluded, "%s: %s", manufacturer, reason)`.
+  For AWS the text is
+  `AWSKMS: build tag xpki_without_aws: provider is excluded from this build`.
+  The reason of `crypto11` is `build tag xpki_without_pkcs11`, or
+  `built without cgo` when only cgo is missing, and its manufacturer is the
+  one of the token config, since an application may register
+  `crypto11.LoadProvider` for other names. `LoadProvider` and `Load` return
+  the error unchanged; test it with
+  `errors.Is(err, cryptoprov.ErrProviderExcluded)`.
+- Nothing else of a provider package exists in a build without it: code
+  that names `crypto11.PKCS11Lib` or `awskmscrypto.Init` does not compile
+  there. In this module only tests do, so a test that needs a provider is
+  in a file with that provider's constraint (`*_pkcs11_test.go`,
+  `*_kms_test.go`; see the test layouts), and the stub tests
+  (`excluded_test.go`) have the opposite one.
+- `inmemcrypto` and `testprov` have no tag. `cmd/hsm-tool` imports the three
+  packages and needs no change: a default build has every provider, and a
+  reduced one (`make build BUILD_FLAGS="-tags xpki_without_gcp"`, or
+  `CGO_ENABLED=0`) fails with the error above when a configuration names
+  the missing provider.
+- The tags do not change `go.mod`: `go mod tidy` reads constrained files
+  too. Taking the SDKs out of the module graph is roadmap 14.4 and 14.5,
+  which are not approved.
+- Checks: `make test-tags` runs `go vet` with each tag, the tests with the
+  three tags, then vet and the tests with `CGO_ENABLED=0`, and needs no
+  fixture. `scripts/check-provider-deps.sh` (`make check-provider-deps`,
+  part of `make lint`) reads the package graph with `go list`: no package
+  other than the three providers and `cmd/hsm-tool` depends on a provider
+  package or on an SDK, and no package or test of a reduced build depends
+  on the SDK that build leaves out. A `go list` that fails or lists nothing
+  fails the check, so a graph that could not be read never counts as a
+  graph without the SDK.
+
 ### Test layout
 
 Only `Test_LoadConfig`, `Test_Load`, `Test_P11` and `Test_LoadSigner_P11`
 need SoftHSM at `testenv.SoftHSMConfig`, `~/.xpki/softhsm_unittest.json` (`make hsmconfig`); they
 call `requireSoftHSM` (`testenv.RequireFile`, XPKI-100), and
-`loadP11Provider` closes the library at cleanup. Everything else is
+`loadP11Provider` closes the library at cleanup. The last three use
+`crypto11`, so `loader_test.go` and `provider_pkcs11_test.go` have its
+constraint (`cgo && !xpki_without_pkcs11`). Everything else is
 fixture-free with `inmemcrypto`/`testprov`. `crypto_test.go` covers the
 `Crypto` nil/duplicate contract, and registers a throwaway loader
 (`cryptoprov-test-closer`, unregistered at cleanup) for `LoadProvider` and
 `Load` close-on-error tests; no test unregisters a built-in loader.
-`TestLoad_KMSProviders` loads the self-registered AWS (lazy client) and GCP
+`TestLoad_ExcludedProvider` registers a loader that fails as a stub does and
+asserts that `LoadProvider` and `Load` return its error unchanged and close
+what they had loaded. `TestRegistered` (`provider_test.go`) expects the four
+manufacturer names in every build, since a stub registers too.
+`TestLoad_KMSProviders` (`provider_kms_test.go`, built with neither
+`xpki_without_aws` nor `xpki_without_gcp`) loads the self-registered AWS (lazy client) and GCP
 (stubbed `KmsClientFactory`, restored at cleanup) loaders without KMS
 (XPKI-099). `crypto_concurrency_test.go` has the Add/lookup race test and
 `BenchmarkByManufacturer`/`BenchmarkByManufacturerWithAdd`. `mldsa_test.go`
@@ -366,13 +433,17 @@ KMS: alias index, `TagSearch`, `LabelSearch=scan`) and `gcpkmscrypto`
 PKCS#11 wrapper over `github.com/miekg/pkcs11` exposing HSM-resident RSA,
 ECDSA and (PKCS#11 v3.2) ML-DSA keys as `crypto.Signer`/`crypto.Decrypter`, with a per-slot session pool,
 key generation/lookup/destroy, token enumeration and HSM randomness. Requires a
-C toolchain (cgo) and dlopens the module named in the config.
+C toolchain (cgo) and dlopens the module named in the config. A build with
+`xpki_without_pkcs11` or without cgo compiles the stub of
+[Providers of a build](#providers-of-a-build) instead: `LoadProvider` only.
 
 ### Files
 
 | File                                      | Role                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `doc.go`                                  | Package comment                                                                                                                                                                                                                                                                                                                                                |
+| `name.go`                                 | `registeredManufacturer` (`SoftHSM`), compiled in every build                                                                                                                                                                                                                                                                                                  |
+| `excluded.go`, `excluded_*.go`            | The stub (`!cgo \|\| xpki_without_pkcs11`): `init()` registration and a `LoadProvider` that returns `cryptoprov.ErrProviderExcluded` with the manufacturer of the config; `excludedReason` is `build tag xpki_without_pkcs11` in `excluded_tag.go` and `built without cgo` in `excluded_nocgo.go`                                                              |
 | `crypto11.go`                             | Sentinel errors (`errClosed` after Close), `PKCS11Lib`, `PKCS11Object`, `PKCS11PrivateKey`, `Close() error`                                                                                                                                                                                                                                                    |
 | `config.go`                               | `TokenConfig`, `Init` (module ref, `selectToken` by every configured serial/label, login session, unwind on error), `Option`/`WithMaxSessions`, `ConfigureFromFile`, `LoadTokenConfig`                                                                                                                                                                         |
 | `module.go`                               | Process-wide module registry matched by loader handle, else `moduleID`: `openModule`, `module.release` (last ref finalizes and unloads)                                                                                                                                                                                                                        |
@@ -599,7 +670,13 @@ the parameter-set codec, public key decoding and `Sign` option validation;
 `TestGenerateMLDSAKeyOnSoftHSM` (gated by `requireP11`) asserts the
 `pkcs11.Error` and that no orphan key remains; `TestMLDSAOnPKCS11v32Token`
 is opt-in through `XPKI_PKCS11_V32_CONFIG` (skips otherwise, whatever
-`XPKI_INTEGRATION` says, since CI has no v3.2 token).
+`XPKI_INTEGRATION` says, since CI has no v3.2 token). Every test file above
+has the package constraint (`cgo && !xpki_without_pkcs11`). The stub has its
+own: `excluded_test.go` (`TestExcluded`: the registered name, the exact
+error from `LoadProvider`, `cryptoprov.LoadProvider` and `Load`, and the
+manufacturer of a config when the loader is registered for another name),
+with the expected reason in `excluded_tag_test.go` and
+`excluded_nocgo_test.go`; `make test-tags` runs it in both builds.
 
 ## Packages cryptoprov/awskmscrypto, gcpkmscrypto, inmemcrypto, testprov
 
@@ -609,6 +686,15 @@ is opt-in through `XPKI_PKCS11_V32_CONFIG` (skips otherwise, whatever
 | `gcpkmscrypto` | `GCPKMS`     | Cloud KMS HSM-level RSA 2048/3072/4096, P-256/384 and ML-DSA-44/65/87 (`PQ_SIGN_ML_DSA_*[_EXTERNAL_MU]`) signing keys | `pkcs11:` URI (`id` = `K/cryptoKeyVersions/N`, serial = 1) | `Keyring=projects/P/locations/L/keyRings/R` (required), `Endpoint=host:port` (optional) |
 | `inmemcrypto`  | `inmem`      | In-process RSA/ECDSA/ML-DSA                         | PKCS#1 / SEC1 / PKCS#8 PEM bytes   | none                                                                                 |
 | `testprov`     | `testprov`   | In-process RSA/ECDSA/ML-DSA, implements `crypto.Decrypter` | `pkcs11:` URI with `token=<label>` | none                                                                                 |
+
+Builds: `awskmscrypto` and `gcpkmscrypto` are stubs with `xpki_without_aws`
+and `xpki_without_gcp` ([Providers of a build](#providers-of-a-build)).
+In each, `name.go` (`ProviderName`) and `doc.go` are compiled in every
+build, `excluded.go` is the stub (`init()` registration and a `KmsLoader`
+that returns `cryptoprov.ErrProviderExcluded`), and `excluded_test.go`
+(`TestExcluded`, run by `make test-tags`) asserts the registered name and
+the exact error from `KmsLoader`, `cryptoprov.LoadProvider` and `Load`.
+Every other file, tests included, has the opposite constraint.
 
 Invariants: the KMS providers pass the caller's `ctx` to every SDK request of
 `GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo` and `DestroyKey`
@@ -1037,9 +1123,11 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
   Design: [extensions](./design/extensions.md).
 - `Signer` and `KeyRequestGen` interfaces are unused.
 
-Tests: only `csrprov_test.go` (`TestGenerateKeyAndRequest`,
+Tests: only `csrprov_pkcs11_test.go` (`TestGenerateKeyAndRequest`,
 `TestCreateRequestAndExportKey`) needs SoftHSM, gated by
-`testenv.RequireFile` in `loadProvider` (XPKI-100); `TestCSR` and every other
+`testenv.RequireFile` in `loadProvider` (XPKI-100); the file has the
+`crypto11` constraint (`cgo && !xpki_without_pkcs11`). `csrprov_test.go`
+(`TestSignRequestCancelled`), `TestCSR` and every other
 test use `inmemcrypto`. `san_test.go` and `sigalgo_test.go` table the SAN
 rules and the hash defaults (including stub signers advertising an
 algorithm, and ML-DSA keys). `mldsa_test.go` is the PQ1 end-to-end check:
@@ -1205,11 +1293,13 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
 - Metrics: `metricskey.PerfCAOperation`, `PerfCASignRequest`.
 
 Tests: `authority_test.go` (suite) generates a 3-level chain with `testca`
-into `/tmp/xpki/certs/*` referenced by `testdata/ca-config.dev.yaml`, and
-loads the local-kms provider (loading does not connect). Only
-`TestNewRoot` generates a key in local-kms and is gated by `requireKMS`
-(`internal/testenv`); `TestShakenRoot`/`TestIssuerSign` use `inmemcrypto`,
-so the rest of the package runs without fixtures (XPKI-100). SoftHSM is not
+into `/tmp/xpki/certs/*` referenced by `testdata/ca-config.dev.yaml`; its
+providers are in memory (`cryptoprov.New(inmemcrypto.NewProvider(), nil)`),
+since the suite loads its keys from PEM. Only `TestNewRoot`
+(`root_kms_test.go`, `!xpki_without_aws`) generates a key in local-kms: it
+loads the AWS KMS provider itself and is gated by `testenv.RequireTCP`;
+`TestShakenRoot`/`TestIssuerSign` use `inmemcrypto`, so the rest of the
+package runs without fixtures and in every build (XPKI-100). SoftHSM is not
 used.
 `testdata/invalid_*.json` drive validation errors; `testdata/csrprofiles/*.yaml`
 are used by `cmd/hsm-tool` tests (lowercase `names` keys, see csr invariants);
@@ -1393,7 +1483,8 @@ name with another key, CertIDs naming another name or key, every CertID
 hash), plus the input errors on re-signed response data; the OpenSSL vectors
 and the `authority` OCSP tests (`parseDelegated`, `mldsa_test.go`,
 `ocsp_coverage_test.go`) pass it too.
-`TestKeyInfoKMS` is the only fixture test: it is gated with
+`TestKeyInfoKMS` (`keyinfo_kms_test.go`, `!xpki_without_aws`) is the only
+fixture test: it is gated with
 `testenv.RequireTCP` on local-kms `:14556`; `TestKeyInfoOpaqueKeys` covers
 opaque signers without KMS. `bundle_input_test.go` covers the nil/empty
 input contracts of `Bundle`, `BuildBundle`, `SortBundlesByExpiration` and
@@ -1561,7 +1652,8 @@ ML-DSA-44/65/87 (RFC 9964).
 - go-jose v4 is used only for `JSONWebKey`/`JSONWebKeySet` types.
 
 Tests: `testdata/jwtprov*`, `oidc_parser*` (Google/Cognito JWKS snapshots),
-embedded real ID tokens; `Test_SignPrivateKMS` needs local-kms on `:14555`
+embedded real ID tokens; `Test_SignPrivateKMS` (`jwt_kms_test.go`,
+`!xpki_without_aws`) needs local-kms on `:14555`
 (`kmsConfig`, `localKMSAddr`) and is gated by `testenv.RequireTCP`; every
 other jwt test is fixture-free. `parser_coverage_test.go` covers
 configuration files, malformed tokens, real symmetric/asymmetric signing, the
@@ -1933,7 +2025,7 @@ IP addresses and the authority key identifier serial number;
 - Tests: `cmd/hsm-tool/cli` uses testify mocks for providers, plus `csr_test.go`
   (`TestCsrSuite`) which needs local-kms on `:14555` (the `:14556` provider
   is loaded lazily and never called) and `authority/testdata` and is gated
-  by `testenv.RequireTCP` (XPKI-100);
+  by `testenv.RequireTCP` (XPKI-100); the file is `!xpki_without_aws`;
   `hsm_cli_test.go` `TestParse` builds a fresh kong parser and destination
   per case, since a reused parser keeps flags from earlier `Parse` calls
   (XPKI-101). `cmd/xpki-tool/cli` uses `x/print/testdata`,
@@ -1944,7 +2036,7 @@ IP addresses and the authority key identifier serial number;
 
 | Fixture                                                                                          | Provided by                                    | Needed by                                                                                             |
 | ------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`), token `xpki_unittest`, PIN `~/softhsm2/xpki_pin_unittest.txt` | `make hsmconfig` (`scripts/config-softhsm.sh`) | `crypto11`, `cryptoprov` (four gated tests), `csr` (`csrprov_test.go`, gated)                         |
+| `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`), token `xpki_unittest`, PIN `~/softhsm2/xpki_pin_unittest.txt` | `make hsmconfig` (`scripts/config-softhsm.sh`) | `crypto11`, `cryptoprov` (four gated tests), `csr` (`csrprov_pkcs11_test.go`, gated)                         |
 | `local-kms` on `:14555` and `:14556`                                                             | `make start-local-kms` (`docker-compose.yml`)  | `awskmscrypto` (`Test_KmsProvider` and `TestKmsProviderMLDSA`, gated; the latter skips when the emulator rejects ML-DSA key specs, as 3.11.7 does), `authority` (`TestNewRoot` only), `jwt` (`Test_SignPrivateKMS` only), `certutil` (`TestKeyInfoKMS` only, gated), `cmd/hsm-tool/cli` (`TestCsrSuite`, gated) |
 | `XPKI_PKCS11_V32_CONFIG=<token config>` and `KRYOPTIC_CONF` of a PKCS#11 v3.2 module with ML-DSA | `make kryoptic-config` (`scripts/config-kryoptic.sh`); opt-in | `crypto11` (`TestMLDSAOnPKCS11v32Token`, skipped unless set; `make test-kryoptic`)                    |
 | `XPKI_LIVE_AWS_KMS_REGION` (and `XPKI_LIVE_AWS_KMS_TAGSEARCH=true`), `XPKI_LIVE_GCP_KMS_KEYRING`; real credentials | the operator; opt-in, billable keys            | `awskmscrypto`, `gcpkmscrypto` (`TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign`, skipped unless set) |
@@ -1966,6 +2058,19 @@ hard when a fixture is missing unless `XPKI_INTEGRATION=required`
 (`TestLiveKMSFlowOnFake` for ML-DSA, `TestLiveKMSListKeysOnFake`, and
 `TestLiveKMSSignOnFake` on GCP), so that a mistake in the test shows up
 before it creates billable keys.
+
+Reduced builds ([Providers of a build](#providers-of-a-build)): a test that
+needs a provider is in a file with that provider's build constraint, so it
+is not compiled where the provider is a stub: `*_pkcs11_test.go` and
+`cryptoprov/loader_test.go` (`cgo && !xpki_without_pkcs11`),
+`*_kms_test.go` and `cmd/hsm-tool/cli/csr_test.go` (`!xpki_without_aws`;
+`cryptoprov/provider_kms_test.go` also `!xpki_without_gcp`), and every test
+file of the three provider packages. Keep a test that needs no provider out
+of these files, or the reduced builds lose it. `make test-tags` runs what is
+left, plus the `TestExcluded` stub tests, with `XPKI_INTEGRATION` cleared: it
+needs neither SoftHSM nor local-kms, and a fixture test that is still
+compiled (a build without cgo keeps the AWS and GCP tests) skips when its
+fixture is missing.
 
 `cmd/xpki-tool/cli/coverage_test.go` uses generated certificates and local HTTP
 servers to cover certificate filters, trust validation, concurrent revocation
@@ -2052,9 +2157,15 @@ and log output paths.
   fmt-check` lists and diffs the files `make fmt` would change and fails
   without writing, and also fails when gofmt cannot parse a file. `make
   lint` =
-  `fmt-check` + vet + `vulns` (govulncheck) + `golangci-lint run`, and
+  `fmt-check` + vet + `vulns` (govulncheck) + `check-provider-deps`
+  (`scripts/check-provider-deps.sh`) + `lint-tags` (golangci-lint with
+  `--build-tags` and the three `xpki_without_*` tags, for the files only a
+  reduced build compiles) + `golangci-lint run`, and
   `covtest`/`testint` depend on `fmt-check`, so none of the CI targets
-  modifies the checkout (XPKI-095).
+  modifies the checkout (XPKI-095). `make test-tags` vets and tests the
+  reduced builds ([Providers of a build](#providers-of-a-build)); the
+  `Makefile` adds these targets and the two `lint` prerequisites,
+  `.project/gomod-project.mk` is unchanged.
   `make version` prints `GIT_VERSION`, which `make build` and `make hsmconfig`
   link into the CLIs through `LDFLAGS` (XPKI-097). `make docs` runs gomarkdoc for `crypto11`, `cryptoprov`,
   `testca` into `Documentation/` and dumps `bin/*-tool --help` into
@@ -2075,7 +2186,8 @@ and log output paths.
   a PR whose changes all match `paths_ignore` (Markdown, images,
   `Documentation/`) or that duplicates an already successful run; pushes,
   schedules and releases never skip. The `UnitTest` job runs only when
-  `should_skip != 'true'` (XPKI-094): `make tools`, `make lint`, `apt-get
+  `should_skip != 'true'` (XPKI-094): `make tools`, `make lint`,
+  `make test-tags` (the reduced builds, before any fixture exists), `apt-get
   install softhsm2`, `make vars generate hsmconfig start-local-kms`, `make
   covtest`, `git diff --exit-code` (the build must leave the checkout
   unchanged), then the PR status "code cov" (success when total coverage is

@@ -73,6 +73,42 @@ test-scripts:
 	bash scripts/config-softhsm_test.sh
 	bash scripts/config-kryoptic_test.sh
 
+# Reduced builds (roadmap 14). A build tag leaves one provider out of a
+# binary, and a build without cgo leaves out crypto11. test-tags vets every
+# package with each tag alone, runs the tests with the three tags, then vets
+# and runs the tests without cgo. XPKI_INTEGRATION is cleared for it: the
+# tests that need an excluded provider are not in these builds, and a test
+# that needs a fixture skips when the fixture is missing, so the target
+# needs neither SoftHSM nor local-kms.
+PROVIDER_TAGS := xpki_without_aws,xpki_without_gcp,xpki_without_pkcs11
+comma := ,
+
+test-tags:
+	echo "*** Running tests of the reduced builds"
+	for tag in $(subst ${comma}, ,${PROVIDER_TAGS}); do \
+		echo "vet -tags $$tag" ; \
+		go vet -tags $$tag ./... || exit 1 ; \
+	done
+	echo "test -tags ${PROVIDER_TAGS}"
+	XPKI_INTEGRATION= go test -tags ${PROVIDER_TAGS} ./...
+	echo "vet and test with CGO_ENABLED=0"
+	CGO_ENABLED=0 go vet ./...
+	XPKI_INTEGRATION= CGO_ENABLED=0 go test ./...
+
+# check-provider-deps fails when a library package links a key backend SDK,
+# when a reduced build still links the SDK it leaves out, and when `go list`
+# cannot read a package graph. lint-tags lints the files that only a reduced
+# build compiles. Both are part of `make lint`.
+check-provider-deps:
+	echo "Running check-provider-deps"
+	bash scripts/check-provider-deps.sh
+
+lint-tags:
+	echo "Running lint of the reduced builds"
+	golangci-lint run --timeout 20m0s --build-tags ${PROVIDER_TAGS} ./...
+
+lint: check-provider-deps lint-tags
+
 # Per-user locations, not the shared /tmp: these fixtures name a PKCS#11 module
 # that gets loaded. SOFTHSM_CONFIG is the path of testenv.SoftHSMConfig.
 XPKI_USER_DIR := ${HOME}/.xpki

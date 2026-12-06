@@ -1,3 +1,5 @@
+//go:build !xpki_without_aws
+
 package cli
 
 import (

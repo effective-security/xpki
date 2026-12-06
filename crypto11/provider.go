@@ -1,3 +1,5 @@
+//go:build cgo && !xpki_without_pkcs11
+
 package crypto11
 
 import (
@@ -18,7 +20,7 @@ import (
 const metaKeyType = "key_type"
 
 func init() {
-	_ = cryptoprov.Register("SoftHSM", LoadProvider)
+	_ = cryptoprov.Register(registeredManufacturer, LoadProvider)
 }
 
 // LoadProvider provides loader for crypto11 provider

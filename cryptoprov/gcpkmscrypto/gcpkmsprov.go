@@ -1,3 +1,5 @@
+//go:build !xpki_without_gcp
+
 package gcpkmscrypto
 
 import (
@@ -33,9 +35,6 @@ import (
 )
 
 var logger = xlog.NewPackageLogger("github.com/effective-security/xpki/cryptoprov", "gcpkms")
-
-// ProviderName specifies a provider name
-const ProviderName = "GCPKMS"
 
 const (
 	// attribute names in TokenConfig.Attributes

@@ -7,6 +7,17 @@ import (
 	"github.com/effective-security/xlog"
 )
 
+// ErrProviderExcluded is the cause of the error a ProviderLoader returns for
+// a provider that the build left out: crypto11, awskmscrypto and
+// gcpkmscrypto are replaced by a stub when the binary is built with
+// xpki_without_pkcs11, xpki_without_aws or xpki_without_gcp, and crypto11
+// also in a build without cgo. The stub keeps the loader of the package and
+// registers it under the same manufacturer name, so a token configuration
+// that names the provider fails in LoadProvider with this error, which says
+// why the provider is missing, and not as a provider that was never
+// registered.
+var ErrProviderExcluded = errors.New("provider is excluded from this build")
+
 // ProviderLoader is interface for loading provider by manufacturer
 type ProviderLoader func(cfg TokenConfig) (Provider, error)
 

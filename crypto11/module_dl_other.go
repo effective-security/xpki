@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !unix && cgo && !xpki_without_pkcs11
 
 package crypto11
 

@@ -41,4 +41,16 @@
 //		}
 //		fmt.Println(key.ID, key.Label, key.Type, key.Size)
 //	}
+//
+// # Builds without AWS KMS
+//
+// The build tag xpki_without_aws replaces the package with a stub that does
+// not import the AWS SDK, for a binary that never runs on AWS:
+//
+//	go build -tags xpki_without_aws ./...
+//
+// The stub has ProviderName and KmsLoader and nothing else. The loader stays
+// registered, so loading an "AWSKMS" token config fails with an error that
+// is cryptoprov.ErrProviderExcluded and names the tag. Code that uses any
+// other name of this package does not compile with the tag.
 package awskmscrypto

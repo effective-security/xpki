@@ -43,6 +43,12 @@ is deliberately not started, `Done` shipped in the named version.
 | 11   | OCSP responder authorization                                                                           | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
 | 12   | [Key management interfaces (v2)](#12-key-management-interfaces-keymanager-and-keygenerator-v2)         | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md)); live runs in PLAN.md |
 | 13   | [Typed extensions: remaining types and uses](#13-typed-extensions-remaining-types-and-uses)            | Open                                                                                   |
+| 14   | [Provider selection at build time](#14-provider-selection-at-build-time)                               | See 14.4 and 14.5; stage 1 (14.1 to 14.3) is done                                      |
+| 14.1 | Build tags for the KMS providers                                                                       | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
+| 14.2 | `crypto11` under a build tag and without cgo                                                           | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
+| 14.3 | Tagged builds in CI, dependency check                                                                  | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
+| 14.4 | Provider modules: check through the module proxy                                                       | Blocked: approval of decisions S5 and S6                                               |
+| 14.5 | Provider modules for the KMS providers and `hsm-tool`                                                  | Blocked: 14.4                                                                          |
 
 ## 2. KMS encryption keys
 
@@ -140,3 +146,65 @@ v2.0 gave the common certificate extensions Go types in `oid`, typed
   `authority/README.md` and needs a compatibility decision.
 - A profile-level check of typed content against the issuer, for example a
   `tn auth list` that must stay within the list of the CA certificate.
+
+## 14. Provider selection at build time
+
+An application runs on one key backend and links all of them. The client
+applications import `crypto11` and both KMS providers in one file and build
+the same source for every environment, and the module has one `go.mod`.
+
+Stage 1 (14.1 to 14.3, decisions S1 to S4 approved on 2026-12-06) is done in
+v2.0: the build of a binary leaves a provider out with
+`-tags xpki_without_aws,xpki_without_gcp,xpki_without_pkcs11` or by building
+without cgo, and a build with no tag has the providers it had. See the
+[release notes](Documentation/RELEASE_NOTES_2.0.md) and
+[Providers of a build](Documentation/codemap.md#providers-of-a-build). The
+client applications can now build for each deployment; that is a change of
+their build files, tracked with them, and no source change.
+
+What the tags cannot change is the module graph, since `go mod tidy` reads
+every file whatever its build constraints: the one `go.mod` requires both
+cloud SDKs, and a client that imports no provider has 17 AWS and 19 Google
+modules in its module graph (measured on 2026-12-06, Go 1.27.4). That is
+stage 2. Its design is in
+[`Documentation/design/cryptoprov.md`](Documentation/design/cryptoprov.md#stage-2-provider-modules),
+with the decisions S5 and S6, which are **not approved**: the open question
+is whether the module graph is worth a second release process, and it
+includes where `hsm-tool` lives (see
+[Why `hsm-tool` cannot stay in the root module](Documentation/design/cryptoprov.md#why-hsm-tool-cannot-stay-in-the-root-module)).
+
+One rule holds for every step: a build with no tag and an unchanged build
+command has the providers it has today. Each step updates the code map, the
+`doc.go` of the packages it touches, the status in the design and the
+release notes in the same change.
+
+**Stage 2: provider modules.** Changes the release process; its own
+release.
+
+- **14.4 Provider modules: check through the module proxy.** The layout of
+  decision S5 (a root module `…/v2` at the repository root, nested modules
+  under a `v2/` directory at the present import paths) worked on a scratch
+  repository with a direct fetch from git. Repeat it on a throwaway public
+  repository through `proxy.golang.org`, look at the module pages on
+  pkg.go.dev, and run Dependabot on it; record the result in the design. If
+  it fails, 14.5 is dropped and the split waits for the next major version,
+  with new import paths.
+- **14.5 Provider modules for the KMS providers and `hsm-tool`.** `git mv`
+  of `cryptoprov/awskmscrypto`, `cryptoprov/gcpkmscrypto` and
+  `cmd/hsm-tool` under `v2/`, each with a `go.mod` that requires the root
+  module at the split release. That release has a tag chosen in advance
+  (`.VERSION` moves to `v2.1`, the release is `v2.1.0`), because the
+  provider modules name it in the commit that creates it. The KMS tests of
+  `authority`, `jwt`, `certutil` and `cryptoprov` move into the provider
+  modules. A `go.work` for the four modules; the Makefile targets (`build`,
+  `test`, `covtest` with one merged report for `MIN_TESTCOV`, `lint`,
+  `vulns`, `docs`, `hsmconfig`) cover all of them; CI adds `GOWORK=off go
+  build ./...` in each provider module; `settag.yml` and the tag step of
+  `unittest.yml` create the tags of the three modules
+  (`v2/cryptoprov/awskmscrypto/v1.<minor>.<patch>` and so on) with each
+  root tag; Dependabot gets an entry for each `go.mod`. Done when the root
+  `go.mod` requires nothing of `github.com/aws/`, `cloud.google.com/` or
+  `google.golang.org/` (77 requirements become about 30), a scratch client
+  written for the previous release builds after `go mod tidy` with no
+  source change, and `go install github.com/effective-security/xpki/v2/cmd/hsm-tool@latest`
+  installs the tool. The release notes tell a client to run `go mod tidy`.

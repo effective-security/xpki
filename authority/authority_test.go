@@ -18,14 +18,9 @@ import (
 	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/effective-security/xpki/v2/cryptoprov/inmemcrypto"
 	"github.com/effective-security/xpki/v2/csr"
-	"github.com/effective-security/xpki/v2/internal/testenv"
 	"github.com/effective-security/xpki/v2/oid"
 	"github.com/effective-security/xpki/v2/testca"
 	"github.com/stretchr/testify/suite"
-
-	// register providers
-	_ "github.com/effective-security/xpki/v2/crypto11"
-	_ "github.com/effective-security/xpki/v2/cryptoprov/awskmscrypto"
 )
 
 var (
@@ -37,20 +32,15 @@ var (
 	rootBundleFile = "/tmp/xpki/certs/root_ca.pem"
 )
 
-const (
-	// kmsConfig and localKMSAddr are the local-kms fixture (make start-local-kms).
-	kmsConfig    = "../cryptoprov/awskmscrypto/testdata/aws-dev-kms.yaml"
-	localKMSAddr = "localhost:14556"
-)
-
 var (
 	//falseVal = false
 	trueVal = true
 )
 
-// testSuite shares the generated CA chain in /tmp/xpki/certs. Loading the
-// local-kms provider does not connect; only tests that generate keys with
-// s.crypto.Default() need the emulator and call requireKMS (XPKI-100).
+// testSuite shares the generated CA chain in /tmp/xpki/certs. Its providers
+// are in memory: the suite loads its keys from PEM, so it runs in every
+// build. TestNewRoot generates a key in local-kms and loads that provider
+// itself (root_kms_test.go, XPKI-100).
 type testSuite struct {
 	suite.Suite
 	crypto *cryptoprov.Crypto
@@ -58,7 +48,7 @@ type testSuite struct {
 
 func (s *testSuite) SetupSuite() {
 	var err error
-	s.crypto, err = cryptoprov.Load(kmsConfig, nil)
+	s.crypto, err = cryptoprov.New(inmemcrypto.NewProvider(), nil)
 	s.Require().NoError(err)
 
 	rootCA := testca.NewEntity(
@@ -104,11 +94,6 @@ func (s *testSuite) SetupSuite() {
 }
 
 func (s *testSuite) TearDownSuite() {
-}
-
-// requireKMS gates a test that generates keys in local-kms.
-func (s *testSuite) requireKMS() {
-	testenv.RequireTCP(s.T(), "local-kms", localKMSAddr)
 }
 
 func TestAuthority(t *testing.T) {
