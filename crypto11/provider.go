@@ -320,6 +320,8 @@ func (lib *PKCS11Lib) listKeysOnSession(ctx context.Context, sh pkcs11.SessionHa
 		}
 		key, err := lib.keyInfoOfObject(sh, handle, details)
 		if err != nil {
+			// XPKI-133: also when another application destroyed or changed
+			// this one key after the search found it
 			return nil, err
 		}
 		examined++

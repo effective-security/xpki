@@ -3,6 +3,9 @@
 package cli
 
 import (
+	"crypto/x509"
+	"encoding/pem"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -112,6 +115,55 @@ func (s *csrSuite) TestSignCert() {
 	cmd.Output = ""
 	err = cmd.Run(s.ctl)
 	s.Require().NoError(err)
+}
+
+// TestMLDSA creates a request with an ML-DSA key in KMS, from the sample
+// profile, and has the ECDSA root sign it: a profile with key encipherment is
+// refused for the key (RFC 9881), one without it issues the certificate.
+func (s *csrSuite) TestMLDSA() {
+	s.createRootCA()
+
+	createCSR := CsrCreateCmd{
+		CsrProfile: "../../../authority/testdata/csrprofiles/mldsa_server.yaml",
+		KeyLabel:   "mldsa" + uuid.NewV7().String(),
+		Output:     filepath.Join(s.tmpdir, "mldsa"+uuid.NewV7().String()),
+	}
+	err := createCSR.Run(s.ctl)
+	s.Require().NoError(err)
+
+	reqFile := createCSR.Output + ".csr"
+	s.HasTextInFile(createCSR.Output+".key", "private")
+	reqPEM, err := os.ReadFile(reqFile)
+	s.Require().NoError(err)
+	block, _ := pem.Decode(reqPEM)
+	s.Require().NotNil(block, "no PEM block in %s", reqFile)
+	req, err := x509.ParseCertificateRequest(block.Bytes)
+	s.Require().NoError(err)
+	s.Equal(x509.MLDSA65, req.SignatureAlgorithm)
+	s.Equal(x509.MLDSA, req.PublicKeyAlgorithm)
+	s.Require().NoError(req.CheckSignature(), "signed by the key in KMS")
+
+	cmd := CsrSignCmd{
+		CACert:   s.rootCert,
+		CAKey:    s.rootKey,
+		CAConfig: "../../../authority/testdata/ca-config.dev.yaml",
+		Csr:      reqFile,
+		Profile:  "server",
+		Output:   createCSR.Output,
+	}
+	err = cmd.Run(s.ctl)
+	s.Require().ErrorContains(err, "key usage not allowed for an ML-DSA key: key encipherment")
+
+	cmd.Profile = "timestamp"
+	err = cmd.Run(s.ctl)
+	s.Require().NoError(err)
+
+	crt, err := certutil.LoadFromPEM(cmd.Output + ".pem")
+	s.Require().NoError(err)
+	s.Equal(x509.MLDSA, crt.PublicKeyAlgorithm)
+	s.Equal(x509.ECDSAWithSHA256, crt.SignatureAlgorithm, "the root key is ECDSA P-256")
+	s.True(certutil.IsPostQuantumCertificate(crt))
+	s.Equal(req.PublicKey, crt.PublicKey)
 }
 
 func (s *testSuite) createRootCA() {

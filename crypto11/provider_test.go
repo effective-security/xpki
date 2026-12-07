@@ -43,6 +43,7 @@ func TestConformance(t *testing.T) {
 			return p11lib
 		},
 		Encrypt:        true,
+		MLDSA:          true,
 		DestroyRemoves: true,
 		PagingByLabel:  true,
 	})

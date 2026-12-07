@@ -89,21 +89,25 @@ Do not start by grepping the tree.
 - Use `package foo_test` for black-box tests and `package foo` only when a
   test needs unexported seams.
 - External fixtures: PKCS#11 tests need the SoftHSM token described by
-  `testenv.SoftHSMConfig`, `~/.xpki/softhsm_unittest.json` (`make hsmconfig`); the AWS KMS
+  `testenv.SoftHSMConfig`, `~/.xpki/softhsm_unittest.json` (`make hsmconfig`).
+  It is softhsm2pqc (SoftHSM 2.7 with ML-DSA), installed with its own
+  `softhsm2.conf` under `~/.xpki/softhsm2pqc`, so ML-DSA tests of `crypto11`
+  run on it; gate with `testenv.RequireSoftHSM`, which also has the module
+  read that `softhsm2.conf`. The AWS KMS
   integration tests need the `local-kms` containers on `:14555` and
   `:14556` (`make start-local-kms`) and the dummy `AWS_*` variables exported
   by the Makefile; the AWS and GCP KMS unit tests use in-process fake KMS
   clients.
   Do not hard-code other paths; reuse the constants the packages define.
 - Opt-in fixtures skip whatever `XPKI_INTEGRATION` says, because CI does not
-  provision them: a PKCS#11 v3.2 token (`XPKI_PKCS11_V32_CONFIG`) and the real
+  provision them: a second PKCS#11 v3.2 token (`XPKI_PKCS11_V32_CONFIG`) and the real
   AWS and GCP KMS (`XPKI_LIVE_AWS_KMS_REGION`, `XPKI_LIVE_GCP_KMS_KEYRING`;
   the `TestLiveKMS*` tests create billable keys, so run them only when asked
   to, and keep each live flow running on the fake in a `TestLiveKMS*OnFake`
   test).
 - Gate only the tests that need a fixture, with
   `internal/testenv` (for example `testenv.RequireTCP(t, "local-kms",
-"localhost:14556")`, or `testenv.RequireFile` for the SoftHSM config, as
+"localhost:14556")`, or `testenv.RequireSoftHSM` for the SoftHSM config, as
   `crypto11`'s `requireP11` does). An unreachable fixture skips the test unless
   `XPKI_INTEGRATION=required`, which the Makefile exports so `make test`,
   `make covtest` and CI fail instead. A reachable fixture always runs the
@@ -132,10 +136,13 @@ Do not start by grepping the tree.
 - `make tools` : install golangci-lint, cov-report, govulncheck and gomarkdoc
   at the versions pinned in `Makefile` (`*_VERSION` variables); bump a pin
   deliberately and rerun `make tools lint covtest docs`
-- `make hsmconfig` : create the SoftHSM token and test config
-- `make kryoptic-config test-kryoptic` : build Kryoptic (PKCS#11 v3.2 token with
-  ML-DSA; Rust, libclang, OpenSSL 3.5 and SQLite headers) and run the `crypto11` ML-DSA test
-  on it; opt-in, not part of `make all` or CI
+- `make hsmconfig` : install SoftHSM with the post-quantum algorithms from the
+  softhsm2pqc image pinned in `docker-compose.yml` (needs Docker, x86-64 Linux
+  and glibc 2.38 or newer; no installed SoftHSM) into `~/.xpki/softhsm2pqc`,
+  create the token and the test config
+- `make kryoptic-config test-kryoptic` : build Kryoptic (a second PKCS#11 v3.2
+  token with ML-DSA; Rust, libclang, OpenSSL 3.5 and SQLite headers) and run the
+  `crypto11` ML-DSA test on it; opt-in, not part of `make all` or CI
 - `make start-local-kms` : start the AWS KMS emulator containers
 - `make fmt` : apply go fmt
 - `make fmt-check` : fail on unformatted files without changing them

@@ -11,15 +11,12 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
-	"github.com/aws/smithy-go"
-	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/effective-security/xpki/v2/cryptoprov/awskmscrypto"
@@ -294,8 +291,12 @@ func TestMLDSACSRAndCertificate(t *testing.T) {
 	}
 }
 
-// TestLiveKMSFlowOnFake runs the signer flow of TestLiveKMSMLDSA on the fake,
-// so a mistake in the flow does not first show in a run against the service.
+// fakeKeyLabelPrefix labels the keys that TestLiveKMSFlowOnFake creates.
+const fakeKeyLabelPrefix = "xpki-fake-"
+
+// TestLiveKMSFlowOnFake runs the flow of TestLiveKMSMLDSA on the fake, the
+// signer flow on keys the fake holds and then the whole key flow, so a
+// mistake in the flow does not first show in a run against the service.
 func TestLiveKMSFlowOnFake(t *testing.T) {
 	t.Parallel()
 	client := newFakeKMS()
@@ -304,13 +305,16 @@ func TestLiveKMSFlowOnFake(t *testing.T) {
 		signer, pub, _ := mldsaSignerFor(t, client, provider, tc.spec)
 		verifyLiveMLDSASigner(t, signer, pub)
 	}
+	mldsaKeyFlow(t, provider, fakeKeyLabelPrefix)
 }
 
-// TestKmsProviderMLDSA is the gated integration test: it needs the KMS the
-// test config points to (local-kms on :14556 by default). local-kms 3.11.7
-// rejects the ML_DSA key specs with a ValidationException, in which case
-// the test is skipped with that reason; against a KMS that supports them
-// it creates a key, signs, verifies and schedules the key for deletion.
+// localKeyLabelPrefix labels the keys that TestKmsProviderMLDSA creates.
+const localKeyLabelPrefix = "xpki-local-"
+
+// TestKmsProviderMLDSA is the gated integration test of ML-DSA: it runs the
+// key flow of the live test (mldsaKeyFlow) on local-kms, which has the ML-DSA
+// key specs since 4.0, and then checks that the listing finds an ML-DSA key
+// by its type and reports its parameter set.
 func TestKmsProviderMLDSA(t *testing.T) {
 	testenv.RequireTCP(t, "local-kms", localKMSAddr)
 	t.Setenv("AWS_ACCESS_KEY_ID", "notusedbyemulator")
@@ -323,33 +327,45 @@ func TestKmsProviderMLDSA(t *testing.T) {
 	}
 	provider, err := awskmscrypto.KmsLoader(cfg)
 	require.NoError(t, err)
+	mldsaKeyFlow(t, provider, localKeyLabelPrefix)
 
+	manager := provider.(cryptoprov.KeyManager)
+	params := mldsa.MLDSA87()
+	label := localKeyLabelPrefix + "list-" + certutil.RandomString(8)
 	priv, err := provider.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
-		Label: "TestKmsProviderMLDSA",
+		Label: label,
 		Type:  certutil.KeyTypeMLDSA,
-		Size:  cryptoprov.MLDSA65,
+		Size:  cryptoprov.MLDSASize(params),
 	})
-	if err != nil {
-		// local-kms rejects the key spec with its enum constraint message;
-		// any other failure is a real one
-		var apiErr smithy.APIError
-		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "ValidationException" &&
-			strings.Contains(apiErr.ErrorMessage(), "at 'KeySpec' failed to satisfy constraint") {
-			t.Skipf("the KMS at %s does not support ML-DSA key specs: %v", localKMSAddr, err)
-		}
-		require.NoError(t, err)
-	}
+	require.NoError(t, err)
 	keyID, _, err := provider.IdentifyKey(t.Context(), priv)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_ = provider.(cryptoprov.KeyManager).DestroyKey(context.Background(), keyID)
+		assert.NoError(t, manager.DestroyKey(context.Background(), keyID))
 	})
 
-	signer := priv.(crypto.Signer)
-	pub, ok := signer.Public().(*mldsa.PublicKey)
-	require.True(t, ok, "%T", signer.Public())
-	message := []byte("signed by a real KMS")
-	sig, err := signer.Sign(rand.Reader, message, nil)
-	require.NoError(t, err)
-	require.NoError(t, mldsa.Verify(pub, message, sig, nil))
+	list := func(keyType string) []cryptoprov.KeyInfo {
+		var keys []cryptoprov.KeyInfo
+		req := &cryptoprov.ListKeysRequest{
+			Filter: cryptoprov.KeyFilter{
+				LabelPrefix: label,
+				Types:       []string{keyType},
+			},
+			Fields: cryptoprov.KeyFieldMetadata,
+		}
+		for key, err := range cryptoprov.AllKeys(t.Context(), manager, req) {
+			require.NoError(t, err)
+			keys = append(keys, *key)
+		}
+		return keys
+	}
+	keys := list(certutil.KeyTypeMLDSA)
+	require.Len(t, keys, 1)
+	assert.Equal(t, keyID, keys[0].ID)
+	assert.Equal(t, label, keys[0].Label)
+	assert.Equal(t, certutil.KeyTypeMLDSA, keys[0].Type)
+	assert.Equal(t, cryptoprov.MLDSASize(params), keys[0].Size)
+	assert.Equal(t, params.String(), keys[0].Meta[cryptoprov.MetaParameterSet])
+	assert.Equal(t, cryptoprov.KeyUsageSign, keys[0].Usage)
+	assert.Empty(t, list(certutil.KeyTypeECDSA), "an ML-DSA key is not listed as another type")
 }

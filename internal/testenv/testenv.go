@@ -1,13 +1,15 @@
 package testenv
 
 import (
-	"errors"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/cockroachdb/errors"
 )
 
 const (
@@ -17,10 +19,17 @@ const (
 	// Required is the IntegrationEnv value that makes a missing fixture fail.
 	Required = "required"
 
+	// SoftHSMConfEnv is the environment variable that names the configuration
+	// (softhsm2.conf) a SoftHSM module reads when it is initialized.
+	SoftHSMConfEnv = "SOFTHSM2_CONF"
+
 	dialTimeout = time.Second
 
 	userDirName       = ".xpki"
 	softHSMConfigName = "softhsm_unittest.json"
+	softHSMDirName    = "softhsm2pqc"
+	softHSMConfName   = "softhsm2.conf"
+	softHSMFixture    = "SoftHSM config"
 )
 
 // SoftHSMConfig returns the path of the SoftHSM token configuration that `make
@@ -30,6 +39,63 @@ func SoftHSMConfig() string {
 	// With no home directory the path is relative, and RequireFile reports it.
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, userDirName, softHSMConfigName)
+}
+
+// softHSMConfMu serializes UseSoftHSMConf. The C library does not let one
+// thread change the environment while another reads it, as the module does.
+var softHSMConfMu sync.Mutex
+
+// SoftHSMConf returns the path of the softhsm2.conf that `make hsmconfig`
+// writes next to the SoftHSM it installs. The file names the token directory
+// of the fixture, which is apart from the tokens of a SoftHSM that the
+// distribution installed.
+func SoftHSMConf() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, userDirName, softHSMDirName, softHSMConfName)
+}
+
+// UseSoftHSMConf makes a SoftHSM module that this process loads read
+// SoftHSMConf, so that a test finds the token of the fixture when it runs
+// outside make: it sets SoftHSMConfEnv to that path. A value the variable
+// already has is kept, and without the file nothing is set: SoftHSM then
+// reads ~/.config/softhsm2/softhsm2.conf, as it does for a token that was
+// configured by hand.
+//
+// SoftHSM reads the variable in C_Initialize, so call it before the module
+// is loaded. RequireSoftHSM does; a TestMain that loads the module calls it
+// itself. Parallel tests may call it: the variable is set once, before any of
+// them goes on to load the module, and not again while one of them does.
+func UseSoftHSMConf() error {
+	softHSMConfMu.Lock()
+	defer softHSMConfMu.Unlock()
+	if os.Getenv(SoftHSMConfEnv) != "" {
+		return nil
+	}
+	conf := SoftHSMConf()
+	if _, err := os.Stat(conf); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return errors.Wrapf(err, "SoftHSM configuration at %s can not be read", conf)
+	}
+	if err := os.Setenv(SoftHSMConfEnv, conf); err != nil {
+		return errors.Wrapf(err, "unable to set %s", SoftHSMConfEnv)
+	}
+	return nil
+}
+
+// RequireSoftHSM gates t on the SoftHSM fixture of `make hsmconfig` and
+// returns SoftHSMConfig, the path of its token configuration. It skips or
+// fails t as RequireFile does when that file is missing, and then calls
+// UseSoftHSMConf, so the module the caller loads finds the token.
+func RequireSoftHSM(t testing.TB) string {
+	t.Helper()
+	path := SoftHSMConfig()
+	RequireFile(t, softHSMFixture, path)
+	if err := UseSoftHSMConf(); err != nil {
+		t.Fatalf("%s: %v", softHSMFixture, err)
+	}
+	return path
 }
 
 // IntegrationRequired reports whether a missing fixture must fail the test.

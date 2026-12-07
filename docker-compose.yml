@@ -1,21 +1,37 @@
-# local-kms emulators for the tests that need AWS KMS (awskmscrypto,
-# authority, jwt, certutil, cmd/hsm-tool): `make start-local-kms`.
+# Fixtures of the tests: the local-kms emulators for the tests that need AWS KMS
+# (awskmscrypto, authority, jwt, certutil, cmd/hsm-tool): `make start-local-kms`,
+# and SoftHSM for the tests that need a PKCS#11 token (crypto11, cryptoprov,
+# csr): `make hsmconfig`.
 #
-# The image tag is pinned (XPKI-098): update it deliberately and rerun those
-# suites. The services use the project's default network; only the published
+# The image tags are pinned (XPKI-098): update one deliberately and rerun those
+# suites. The tests create ML-DSA keys in the emulators, which local-kms has
+# since 4.0; the tag is a release candidate until 4.0 is released. The services use the project's default network; only the published
 # ports below are part of the test contract. The emulator keeps its keys in
 # memory, so recreating the containers starts from an empty key store.
 services:
   kms1:
-    image: nsmithuk/local-kms:3.11.7
+    image: nsmithuk/local-kms:4.0.0-rc.2
     ports:
       - "14555:14555" # KMS
     environment:
       - PORT=14555
 
   kms2:
-    image: nsmithuk/local-kms:3.11.7
+    image: nsmithuk/local-kms:4.0.0-rc.2
     ports:
       - "14556:14556" # KMS
     environment:
       - PORT=14556
+
+  # SoftHSM v2 with the post-quantum algorithms ML-DSA, ML-KEM and SLH-DSA
+  # (https://github.com/effective-security/softhsm2pqc). A PKCS#11 module is
+  # loaded into the process that uses it, so this is not a service to connect
+  # to and it is never started: scripts/config-softhsm.sh runs it once to copy
+  # the module and softhsm2-util out of the image into ~/.xpki/softhsm2pqc and
+  # creates the token there. The profile keeps `docker compose up` from
+  # starting it.
+  softhsm:
+    image: effectivesecurity/softhsm2pqc:0.1.6
+    profiles:
+      - hsmconfig
+    network_mode: none

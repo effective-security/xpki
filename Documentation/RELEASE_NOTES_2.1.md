@@ -1,0 +1,238 @@
+# xpki v2.1 release notes
+
+v2.1 changes the fixtures of the tests: the PKCS#11 token and the AWS KMS
+emulator both have ML-DSA now, so the post-quantum paths of `crypto11` and
+`awskmscrypto` run in CI. No API of the module changes, and an application
+that builds against v2.0 builds against v2.1.
+
+## Build and test
+
+### The SoftHSM fixture is softhsm2pqc
+
+The PKCS#11 tests (`crypto11`, `cryptoprov`, `csr`) ran on the SoftHSM that
+the machine had installed, 2.6.1 on Ubuntu and Debian, which has no
+post-quantum algorithm. They now run on
+[softhsm2pqc](https://github.com/effective-security/softhsm2pqc): SoftHSM
+2.7.0 built from the upstream `main` branch with ML-DSA, ML-KEM and SLH-DSA,
+with OpenSSL 3.5 linked in. `docker-compose.yml` pins its image
+(`effectivesecurity/softhsm2pqc:0.1.6`, the `softhsm` service).
+
+- **`make hsmconfig` needs Docker and no installed SoftHSM.** A PKCS#11
+  module is loaded into the process that uses it, so no container is left
+  running: `scripts/config-softhsm.sh` runs the image once to copy the
+  module and `softhsm2-util` into `~/.xpki/softhsm2pqc`, writes a
+  `softhsm2.conf` and a generated PIN there, and creates the token
+  `xpki_unittest`. The service has a profile, so `make start-local-kms` does
+  not start it. The binaries need x86-64 Linux with glibc 2.38 or newer.
+  `make hsmconfig SOFTHSM_TARBALL=<file>` installs from a release tarball
+  instead, without Docker.
+- **The fixture is apart from an installed SoftHSM.** It has its own module,
+  `softhsm2.conf` and token directory, and reads and writes nothing under
+  `~/.config/softhsm2` or `~/softhsm2`, which the old fixture shared with
+  every other user of the installed SoftHSM. `~/.xpki/softhsm_unittest.json`
+  (`testenv.SoftHSMConfig`) is still the token configuration; it names the
+  new module and `~/.xpki/softhsm2pqc/pin.txt`.
+- **The tests select the `softhsm2.conf` of the fixture themselves.** SoftHSM
+  reads `SOFTHSM2_CONF`, else `~/.config/softhsm2/softhsm2.conf`.
+  `testenv.UseSoftHSMConf` sets the variable to
+  `~/.xpki/softhsm2pqc/softhsm2.conf` before a test process loads the
+  module, unless it is set already or the file does not exist, and
+  `testenv.RequireSoftHSM` is the gate of a SoftHSM test: `RequireFile` on
+  the token configuration, then `UseSoftHSMConf`, which parallel tests may
+  call. `go test` outside make needs no environment.
+- **`crypto11` tests ML-DSA in CI.** The token is a PKCS#11 v3.2 token with
+  ML-DSA, and the existing `crypto11` code works on it as it is, through
+  `miekg/pkcs11` and its locally declared constants. `TestMLDSAOnSoftHSM`
+  generates a key of each parameter set, finds it by id and by label, signs,
+  verifies, reads its information, lists it by its exact label, exports it
+  and destroys it, and the conformance suite generates an ML-DSA key
+  (`provtest.Config.MLDSA`).
+  It replaces `TestGenerateMLDSAKeyOnSoftHSM`, which asserted that SoftHSM
+  refuses the mechanism. `TestMLDSAOnPKCS11v32Token` runs the same flow on
+  another PKCS#11 v3.2 token and stays opt-in (`make kryoptic-config
+  test-kryoptic`).
+- **`scripts/config-softhsm.sh` has new options**: `--dir`, `--slot`,
+  `--out-cfg`, `--tarball`. The options of the old script (`--pin`,
+  `--pin-file`, `--generate-pin`, `--module`, `--tokens-dir`, `--cfg-dir`,
+  `--list-slots`, `--list-object`, `--delete`, `--force`) are gone: the
+  script installs one SoftHSM and creates one token in one directory, anew
+  on each run. It refuses a directory that is neither empty nor one it
+  created, and, as the Kryoptic script does, a location another user can
+  replace; the two scripts share those checks in `scripts/fixture-lib.sh`.
+- **The token JSON cannot be redirected in a shared directory.** `--out-cfg`
+  may name a file in a sticky directory other users write to, such as `/tmp`.
+  The scripts removed the old file first and wrote the new one last, and in
+  between another user could put a symlink or a file of their own at the
+  name: the write would then follow the symlink, or leave the configuration,
+  which names the module to load, writable by that user. Both scripts now
+  write through `publish_file` (`scripts/fixture-lib.sh`): the text goes to a
+  file that `mktemp` creates in the same directory, mode 0600, and is renamed
+  over the name (`mv -T`). A rename follows no symlink: it replaces an entry
+  of this user, and the run fails, writing nothing elsewhere, when the name
+  is a directory or, in a sticky directory, an entry of another user. The
+  scripts need `mktemp`.
+- **`scripts/config-softhsm.sh` takes a configuration under its own
+  directory.** `--dir D --out-cfg D/config/token.json` failed on a new `D`:
+  the script created `D/config` and then found `D` not empty. It now checks
+  that `D` is empty, and marks it, before it creates the directory of the
+  configuration.
+- **CI** no longer installs `softhsm2` with apt: the Prepare step
+  (`make hsmconfig`) pulls the image.
+
+A host that is not x86-64 Linux (macOS, arm64) cannot load the module, so the
+SoftHSM tests skip there, or fail with `XPKI_INTEGRATION=required`; the old
+script could use a SoftHSM from Homebrew.
+
+### The AWS KMS emulator has ML-DSA
+
+`docker-compose.yml` pins `nsmithuk/local-kms:4.0.0-rc.2` for both emulators
+(`kms1` on `:14555`, `kms2` on `:14556`); it was 3.11.7. local-kms 4.0 is the
+first with the key specs `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87`. The tag is
+a release candidate: move the pin to 4.0.0 when it is released.
+
+- **`awskmscrypto` runs the ML-DSA flow of the live test on the emulator.**
+  `TestKmsProviderMLDSA` skipped on 3.11.7, which refused the key spec. It
+  now runs `mldsaKeyFlow`, which `TestLiveKMSMLDSA` runs on the real service,
+  for the three parameter sets: a key is created, a message, a μ and a
+  message with a context are signed through `EXTERNAL_MU` and verified with
+  `crypto/mldsa`, a CSR and a certificate are signed, the key is read back
+  and described, and it is scheduled for deletion. The test then lists an
+  ML-DSA key by its type. It no longer skips on a `ValidationException`, so
+  an emulator without ML-DSA fails it. `TestLiveKMSFlowOnFake` runs the same
+  key flow on the in-process KMS.
+- **Four more packages use an ML-DSA key in an emulator**, next to the
+  classical one they used: `authority` creates an ML-DSA-65 root
+  (`TestNewRoot`), `jwt` signs and verifies an `ML-DSA-65` token with a
+  provider on the key URI and on the signer (`Test_SignPrivateKMS`),
+  `certutil` reads the key information (`TestKeyInfoKMS`), and `hsm-tool`
+  creates a request from `csrprofiles/mldsa_server.yaml` and has an ECDSA
+  root sign it, which a profile with key encipherment refuses
+  (`TestCsrSuite/TestMLDSA`). `jwt` and `hsm-tool` use `kms1`, the others
+  `kms2`.
+- The tests that were there pass on the new image unchanged, the RSA-PSS one
+  with its allowance for the salt length of the emulator included.
+
+## Known issue
+
+- **XPKI-133, open**: `crypto11` `ListKeys` fails with the error of the token
+  when another application destroys a key after the search of the listing
+  found it (`CKR_OBJECT_HANDLE_INVALID`), or changes it while it is read
+  (`CKR_BUFFER_TOO_SMALL`). It is not new in v2.1 and not particular to a
+  SoftHSM version; it was found while this fixture was measured, because the
+  test processes of `crypto11`, `cryptoprov` and `csr` share one token, and
+  so do two test runs of one user. `FINDINGS.md` has the record and
+  `PLAN.md` the batch (PK4).
+
+## Client changes
+
+- An application changes nothing.
+- A development checkout runs `make start-local-kms` again, which replaces
+  the emulators: on a local-kms older than 4.0 the tests of `awskmscrypto`,
+  `authority`, `jwt`, `certutil` and `cmd/hsm-tool/cli` that create an ML-DSA
+  key fail with a `ValidationException` for the key spec.
+- A development checkout runs `make hsmconfig` again, with Docker running.
+  The SoftHSM package (`softhsm2`) is no longer needed for xpki. What the
+  old fixture left behind is not removed, because other projects may use the
+  same token directory: the token `xpki_unittest` in the directory that
+  `~/.config/softhsm2/softhsm2.conf` names (`softhsm2-util --delete-token
+  --token xpki_unittest` with the installed SoftHSM) and
+  `~/softhsm2/xpki_pin_unittest.txt`.
+- A program other than the tests that loads the module of the fixture, such
+  as `hsm-tool --cfg ~/.xpki/softhsm_unittest.json`, sets
+  `SOFTHSM2_CONF=~/.xpki/softhsm2pqc/softhsm2.conf`. Without it the module
+  reads `~/.config/softhsm2/softhsm2.conf` when that file exists and opens
+  the tokens of the installed SoftHSM.
+- A caller of `scripts/config-softhsm.sh` with the old options uses the new
+  ones.
+
+## Validation
+
+Run on 2026-12-07 on linux/amd64 (glibc 2.43) with Go 1.27.4 and softhsm2pqc
+0.1.6 (SoftHSM 2.7.0, OpenSSL 3.5.10). The SoftHSM change was validated with
+both `local-kms` containers at 3.11.7:
+
+- Before any change to the tests, the three packages ran on a softhsm2pqc
+  token: `cryptoprov` and `csr` passed, and `crypto11` failed in
+  `TestGenerateMLDSAKeyOnSoftHSM` only, because the generation succeeded.
+  `TestMLDSAOnPKCS11v32Token` pointed at that token passed for the three
+  parameter sets.
+- `make hsmconfig` from the image: SoftHSM installed, the token created,
+  `hsm-tool hsm key list` logged in and listed it. The token directory of
+  the installed SoftHSM 2.6.1 was not touched by it, and its tokens still
+  list and log in with that SoftHSM.
+- `make covtest`: every package passes, 94.3% total (9779 of 10368
+  statements; the gate is above 90%). `make lint` (0 issues) and
+  `make test-tags` pass. `make test RACE=true` passed before the last changes
+  to the tests of `crypto11` and `internal/testenv`, and those two packages,
+  `cryptoprov` and `csr` passed under the race detector after them.
+- The script installed SoftHSM from the downloaded v0.1.6 release tarball,
+  whose checksum matched (`--tarball`), into a scratch `HOME`, and the three
+  packages passed on that token.
+- Reliability: the three packages ran 30 times on the commit before this
+  change with SoftHSM 2.6.1, 30 times on this change with SoftHSM 2.7.0, and
+  40 times on a token the script had just created, with no failure, each on
+  a token nothing else used. Two of 17 earlier runs on the token of
+  `~/.xpki` had failed: one in `cryptoprov`, whose output was not kept, and
+  one in `TestRelogin_CloseAllSessions` with `CKR_BUFFER_TOO_SMALL` from a
+  listing of every key of the token, which is XPKI-133. Another build used
+  that token within minutes of them. A stress run, one process listing while
+  another generates and destroys keys, shows the listing error on both
+  SoftHSM versions.
+- `go test` of `crypto11`, `cryptoprov` and `csr` without `SOFTHSM2_CONF`
+  finds the fixture. With the variable naming a missing file, and with the
+  `softhsm2.conf` of the fixture removed, the token tests fail, as they
+  should.
+- `scripts/config-softhsm_test.sh` passes, and fails on each of 15 faults
+  planted in the script one at a time (no check of the directory, of a
+  location others can replace, of the installed module or of the label
+  length; an old installation, token, configuration or PIN file kept; a
+  printed PIN; a permissive mode; another service name; no
+  `SOFTHSM2_CONF` for `softhsm2-util`). `scripts/config-kryoptic_test.sh`
+  passes with the shared functions.
+- SoftHSM 2.7.0 decrypted RSA-OAEP with SHA-256, SHA-384 and SHA-512 in a
+  probe, which 2.6.1 refused; the tests still use SHA-1 OAEP only.
+- The workflow on GitHub passed on that state (pull request 592): `make lint`,
+  `make test-tags` and `make covtest` with the image pulled in the Prepare
+  step, 94.3%.
+- `make kryoptic-config test-kryoptic`, run by the maintainer on that state
+  with the real Kryoptic 1.5.4 build: `TestMLDSAOnPKCS11v32Token` passed for
+  ML-DSA-44, ML-DSA-65 and ML-DSA-87. It is the first pass on Kryoptic since
+  the v2 `GenerateKey`, which the v2.0 notes left to confirm (PLAN.md KM13,
+  now removed), and the first with the script on `scripts/fixture-lib.sh` and
+  the listing by exact label.
+
+Then, the same day, with both `local-kms` containers at 4.0.0-rc.2 and the
+two script fixes:
+
+- Before any change to the tests, the packages that use an emulator passed on
+  the new image (`awskmscrypto`, `cryptoprov`, `authority`, `jwt`,
+  `certutil`, `cmd/hsm-tool/cli`), and `TestKmsProviderMLDSA` ran instead of
+  skipping.
+- The ML-DSA tests on the emulators pass: `TestKmsProviderMLDSA` for the
+  three parameter sets and the listing by type, `TestNewRoot`,
+  `Test_SignPrivateKMS`, `TestKeyInfoKMS` and `TestCsrSuite/TestMLDSA`. Each
+  passed three times in a row on the same containers, so a run on the keys
+  and aliases of an earlier one works, and the five packages passed under the
+  race detector.
+- `make covtest`: every package passes, 94.3% total (9781 of 10368
+  statements). `make lint` (0 issues) and `make test-tags` pass.
+- `scripts/config-softhsm_test.sh` and `scripts/config-kryoptic_test.sh` pass
+  with the new cases: a configuration under `--dir`, and, in a sticky
+  directory, a symlink to a file and to a directory, a file others can write
+  and a directory at the name of the token JSON. They fail on each of five
+  faults planted one at a time: a direct write, a rename without `-T`, a
+  temporary file left after a failed rename, and, for the SoftHSM script, the
+  old order of the emptiness check and the marker written late.
+- The SoftHSM script, run on a scratch `HOME` from the release tarball with
+  `--out-cfg` under `--dir`, wrote the configuration with mode 0600 in a
+  directory of mode 0700, and the token tests of `csr` and `cryptoprov`
+  passed on it.
+
+Not run: the workflow on GitHub with the changes of this second part; `make
+test RACE=true` on the whole module after them (they change tests and scripts
+only); the new emulator tests against local-kms 3.11.7, whose
+`ValidationException` for an ML-DSA key spec was seen before the upgrade; the
+real Kryoptic build since its script writes the token JSON through
+`publish_file`, which the stub test covers; a second user in the sticky
+directory, where the cases used entries of one user; and a host with a glibc
+older than 2.38 or another architecture.

@@ -28,10 +28,12 @@ import (
 // keys and schedules them for deletion.
 const liveKMSRegionEnv = "XPKI_LIVE_AWS_KMS_REGION"
 
+// liveKeyLabelPrefix labels the keys that TestLiveKMSMLDSA creates.
+const liveKeyLabelPrefix = "xpki-live-"
+
 // TestLiveKMSMLDSA confirms the ML-DSA request shapes against the real
-// service: for every parameter set it creates a key, signs a message, a μ and
-// a message with a context through EXTERNAL_MU, verifies each signature
-// locally, reads the key back, and signs a CSR and a certificate.
+// service: it runs mldsaKeyFlow there. TestKmsProviderMLDSA runs the same flow
+// on the emulator.
 func TestLiveKMSMLDSA(t *testing.T) {
 	region := os.Getenv(liveKMSRegionEnv)
 	if region == "" {
@@ -43,11 +45,21 @@ func TestLiveKMSMLDSA(t *testing.T) {
 		atts:         "Region=" + region,
 	})
 	require.NoError(t, err)
+	mldsaKeyFlow(t, provider, liveKeyLabelPrefix)
+}
+
+// mldsaKeyFlow is the ML-DSA key flow on the KMS of provider, the real service
+// or the emulator: for every parameter set it creates a key whose label
+// starts with labelPrefix, signs a message, a μ and a message with a context
+// through EXTERNAL_MU, verifies each signature locally, signs a CSR and a
+// certificate, reads the key back, and schedules it for deletion.
+func mldsaKeyFlow(t *testing.T, provider cryptoprov.Provider, labelPrefix string) {
+	t.Helper()
 	manager := provider.(cryptoprov.KeyManager)
 
 	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
 		t.Run(params.String(), func(t *testing.T) {
-			label := "xpki-live-" + strings.ToLower(params.String()) + "-" + certutil.RandomString(8)
+			label := labelPrefix + strings.ToLower(params.String()) + "-" + certutil.RandomString(8)
 			priv, err := provider.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
 				Label: label,
 				Type:  certutil.KeyTypeMLDSA,

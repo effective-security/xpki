@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"uuid"
 
 	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/cryptoprov"
@@ -18,10 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// PKCS11V32ConfigEnv names the token config of a PKCS#11 v3.2 module with
-// ML-DSA (for example Kryoptic). TestMLDSAOnPKCS11v32Token runs only when
-// it is set: SoftHSM, the CI fixture, has no ML-DSA, so this test is opt-in
-// and does not follow XPKI_INTEGRATION.
+// PKCS11V32ConfigEnv names the token config of another PKCS#11 v3.2 module
+// with ML-DSA (for example Kryoptic). TestMLDSAOnPKCS11v32Token runs only when
+// it is set: CI provisions SoftHSM alone, where TestMLDSAOnSoftHSM runs the
+// same flow, so this test is opt-in and does not follow XPKI_INTEGRATION.
 const PKCS11V32ConfigEnv = "XPKI_PKCS11_V32_CONFIG"
 
 // TestMLDSAParameterSets round-trips the CKA_PARAMETER_SET values and
@@ -120,36 +121,12 @@ func TestMLDSASignOptionsWithoutToken(t *testing.T) {
 	require.ErrorContains(t, err, "ML-DSA signs a message")
 }
 
-// TestGenerateMLDSAKeyOnSoftHSM records the SoftHSM limitation: the token
-// has no CKM_ML_DSA_KEY_PAIR_GEN, so generation fails with a PKCS#11 error
-// and leaves no key behind.
-func TestGenerateMLDSAKeyOnSoftHSM(t *testing.T) {
+// TestMLDSAOnSoftHSM runs the ML-DSA key flow on the SoftHSM fixture, a
+// PKCS#11 v3.2 token since it is softhsm2pqc (SoftHSM 2.7), and checks what a
+// key object that is not on the token returns.
+func TestMLDSAOnSoftHSM(t *testing.T) {
 	requireP11(t)
-	label := "mldsa-" + t.Name()
-	priv, err := p11lib.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
-		Label: label,
-		Type:  certutil.KeyTypeMLDSA,
-		Size:  cryptoprov.MLDSA65,
-	})
-	require.Error(t, err)
-	assert.Nil(t, priv)
-	var p11Err pkcs11.Error
-	require.ErrorAs(t, err, &p11Err, "a PKCS#11 error, not a Go one: %v", err)
-
-	keys, err := enumKeys(p11lib, p11lib.CurrentSlotID(), label)
-	require.NoError(t, err)
-	assert.Empty(t, keys, "no orphan key")
-
-	// an unknown parameter set never reaches the token: GenerateKey rejects
-	// the request, and the key pair helper returns its own error
-	_, err = p11lib.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
-		Type: certutil.KeyTypeMLDSA,
-		Size: cryptoprov.MLDSASize(mldsa.Parameters{}),
-	})
-	require.EqualError(t, err, "invalid ML-DSA parameter set (expected 44, 65 or 87): 0")
-	_, err = p11lib.GenerateMLDSAKeyPairWithLabel(t.Context(), "", mldsa.Parameters{})
-	require.ErrorIs(t, err, errUnsupportedMLDSAParameterSet)
-	assert.NotErrorAs(t, err, &p11Err, "not a token error")
+	testMLDSAKeyFlow(t, p11lib)
 
 	// IdentifyKey of a stale ML-DSA object is a token error, not a panic
 	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
@@ -162,26 +139,54 @@ func TestGenerateMLDSAKeyOnSoftHSM(t *testing.T) {
 	require.Error(t, err)
 	_, err = stale.Sign(rand.Reader, []byte("message"), nil)
 	require.Error(t, err)
-	require.ErrorAs(t, err, &p11Err)
+	var p11Err pkcs11.Error
+	require.ErrorAs(t, err, &p11Err, "a PKCS#11 error, not a Go one: %v", err)
 }
 
-// TestMLDSAOnPKCS11v32Token is the opt-in fixture test for a PKCS#11 v3.2
-// module: generate a key of every parameter set, find it by id and by
-// label, sign and verify, export the public key, and destroy it. It skips
-// unless PKCS11V32ConfigEnv names a token config.
+// TestMLDSAOnPKCS11v32Token is the opt-in fixture test for another PKCS#11
+// v3.2 module: it runs the ML-DSA key flow on the token that
+// PKCS11V32ConfigEnv names, and skips unless the variable is set.
 func TestMLDSAOnPKCS11v32Token(t *testing.T) {
 	path := os.Getenv(PKCS11V32ConfigEnv)
 	if path == "" {
-		t.Skipf("%s is not set: no PKCS#11 v3.2 token with ML-DSA", PKCS11V32ConfigEnv)
+		t.Skipf("%s is not set: no other PKCS#11 v3.2 token with ML-DSA", PKCS11V32ConfigEnv)
 	}
 	lib, err := ConfigureFromFile(path)
 	require.NoError(t, err)
 	defer closeLib(t, lib)
 
+	testMLDSAKeyFlow(t, lib)
+}
+
+// keysLabeled lists the keys of the token of lib that have the label, with
+// their metadata. The token evaluates an exact label, so the attributes of no
+// other key are read: a listing by prefix reads those of every key, and
+// fails when another test process destroys one of them meanwhile (XPKI-133).
+func keysLabeled(t *testing.T, lib *PKCS11Lib, label string) []cryptoprov.KeyInfo {
+	t.Helper()
+	resp, err := lib.listKeysOnSlot(context.Background(), lib.Slot.id, &cryptoprov.ListKeysRequest{
+		PageSize: cryptoprov.MaxPageSize,
+		Filter: cryptoprov.KeyFilter{
+			Label: label,
+		},
+		Fields: cryptoprov.KeyFieldMetadata,
+	})
+	require.NoError(t, err)
+	require.Empty(t, resp.NextPageToken)
+	return resp.Keys
+}
+
+// testMLDSAKeyFlow is the ML-DSA key flow on the token of lib: generate a key
+// of every parameter set, find it by id and by label, sign and verify, read
+// its information, list it, export the public key, and destroy it. The
+// labels are unique, since the token may be one that other runs use.
+func testMLDSAKeyFlow(t *testing.T, lib *PKCS11Lib) {
+	t.Helper()
 	message := []byte("signed by a PKCS#11 v3.2 token")
+	suffix := "-" + uuid.NewV7().String()[24:]
 	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
 		t.Run(params.String(), func(t *testing.T) {
-			label := "mldsa-" + strings.ToLower(params.String())
+			label := "mldsa-" + strings.ToLower(params.String()) + suffix
 			priv, err := lib.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
 				Label: label,
 				Type:  certutil.KeyTypeMLDSA,
@@ -193,6 +198,9 @@ func TestMLDSAOnPKCS11v32Token(t *testing.T) {
 			assert.Equal(t, label, gotLabel)
 			defer func() {
 				require.NoError(t, lib.destroyKeyOnSlot(context.Background(), lib.Slot.id, keyID))
+				assert.Empty(t, keysLabeled(t, lib, label), "the key is listed after it was destroyed")
+				_, err := lib.keyInfoOnSlot(context.Background(), lib.Slot.id, keyID, 0)
+				assert.ErrorIs(t, err, cryptoprov.ErrKeyNotFound)
 			}()
 
 			signer := priv.(crypto.Signer)
@@ -223,8 +231,7 @@ func TestMLDSAOnPKCS11v32Token(t *testing.T) {
 			assert.Contains(t, ki.PublicKey, "PUBLIC KEY")
 			assert.Equal(t, params.String(), ki.Meta[cryptoprov.MetaParameterSet])
 
-			listed, err := enumKeys(lib, lib.Slot.id, label)
-			require.NoError(t, err)
+			listed := keysLabeled(t, lib, label)
 			require.Len(t, listed, 1)
 			assert.Equal(t, keyID, listed[0].ID)
 			assert.Equal(t, certutil.KeyTypeMLDSA, listed[0].Type)
@@ -238,11 +245,13 @@ func TestMLDSAOnPKCS11v32Token(t *testing.T) {
 	// a parameter set this package does not know is rejected before the
 	// token is asked: by the request validation of GenerateKey, and by the
 	// key pair helper, whose error is distinguishable from a token error
-	_, err = lib.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
+	_, err := lib.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
 		Type: certutil.KeyTypeMLDSA,
 		Size: cryptoprov.MLDSASize(mldsa.Parameters{}),
 	})
 	require.EqualError(t, err, "invalid ML-DSA parameter set (expected 44, 65 or 87): 0")
 	_, err = lib.GenerateMLDSAKeyPairWithLabel(t.Context(), "", mldsa.Parameters{})
 	require.ErrorIs(t, err, errUnsupportedMLDSAParameterSet)
+	var p11Err pkcs11.Error
+	assert.NotErrorAs(t, err, &p11Err, "not a token error")
 }

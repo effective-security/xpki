@@ -36,7 +36,9 @@ case "$tool" in
         ;;
     go)
         printf 'go-cwd %s\n' "$PWD" >> "$CALLS"
-        [[ -z "${STUB_GO_FAIL:-}" ]]
+        [[ -z "${STUB_GO_FAIL:-}" ]] || exit 7
+        # what another user does while the token is created
+        if [[ -n "${STUB_GO_HOOK:-}" ]]; then eval "$STUB_GO_HOOK"; fi
         ;;
 esac
 STUB
@@ -87,6 +89,46 @@ ln -s "$target" "$fixture/pin.txt"
 "$script" --module "$module" --dir "$fixture" --out-cfg "$fixture/token.json" >/dev/null
 [[ ! -s "$target" ]] || fail 'the PIN followed a symlink'
 [[ ! -L "$fixture/pin.txt" ]] || fail 'the PIN file is still a symlink'
+
+# Another user of the directory of the configuration, which can be a sticky
+# one like /tmp, does not redirect it: what is put at its name while the token
+# is created is replaced, not followed or written into. The stub go does the
+# putting, the last moment before the script writes the token JSON.
+shared="$test_dir/out"
+victim="$test_dir/victim"
+mkdir -m 1777 "$shared"
+mkdir "$victim.d"
+printf 'keep\n' > "$victim"
+expected='{"Manufacturer":"SoftHSM","Path":"'$module'","TokenLabel":"xpki_mldsa","Pin":"file:'$fixture'/pin.txt"}'
+# published CASE: the configuration is this run's own private file
+published() {
+    [[ -f "$shared/token.json" && ! -L "$shared/token.json" ]] || fail "$1: the configuration is not a file of its own"
+    [[ $(cat "$shared/token.json") == "$expected" ]] || fail "$1: unexpected configuration: $(cat "$shared/token.json")"
+    private "$shared/token.json" 600 || fail "$1: the configuration is not private"
+    [[ -z $(find "$shared" -name '.token.json.*') ]] || fail "$1: a temporary file was left"
+}
+STUB_GO_HOOK="ln -s '$victim' '$shared/token.json'" \
+    "$script" --module "$module" --dir "$fixture" --out-cfg "$shared/token.json" >/dev/null \
+    || fail 'a symlink to a file stopped the run'
+published 'a symlink to a file'
+[[ $(cat "$victim") == keep ]] || fail 'the configuration was written through a symlink'
+STUB_GO_HOOK="ln -s '$victim.d' '$shared/token.json'" \
+    "$script" --module "$module" --dir "$fixture" --out-cfg "$shared/token.json" >/dev/null \
+    || fail 'a symlink to a directory stopped the run'
+published 'a symlink to a directory'
+[[ -z $(find "$victim.d" -mindepth 1) ]] || fail 'the configuration was moved through a symlink'
+STUB_GO_HOOK="printf 'theirs\n' > '$shared/token.json'; chmod 666 '$shared/token.json'" \
+    "$script" --module "$module" --dir "$fixture" --out-cfg "$shared/token.json" >/dev/null \
+    || fail 'a file at the name stopped the run'
+published 'a writable file'
+# a name that cannot be replaced fails the run, and leaves nothing behind
+if out=$(STUB_GO_HOOK="mkdir '$shared/token.json'" \
+    "$script" --module "$module" --dir "$fixture" --out-cfg "$shared/token.json" 2>&1); then
+    fail 'a directory at the name of the configuration must fail'
+fi
+case "$out" in *"unable to write $shared/token.json"*) ;; *) fail "the configuration was not named: $out" ;; esac
+[[ -z $(find "$shared" -name '.token.json.*') ]] || fail 'a temporary file was left after a failure'
+rmdir "$shared/token.json"
 
 # relative paths are made absolute, since the module is loaded from elsewhere
 : > "$CALLS"
