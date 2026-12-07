@@ -40,7 +40,7 @@ func loadConfigAndInitP11() error {
 // config is present but the token did not load.
 func requireP11(tb testing.TB) {
 	tb.Helper()
-	testenv.RequireFile(tb, "SoftHSM config", SoftHSMConfig)
+	testenv.RequireSoftHSM(tb)
 	require.NoError(tb, p11err, "SoftHSM config is present but did not load")
 	require.NotNil(tb, p11lib)
 }
@@ -52,6 +52,12 @@ func closeLib(tb testing.TB, lib *PKCS11Lib) {
 }
 
 func TestMain(m *testing.M) {
+	// Before a module is initialized, here or in a re-executed child, which
+	// inherits the variable: SoftHSM must read the softhsm2.conf of the fixture.
+	if err := testenv.UseSoftHSMConf(); err != nil {
+		fmt.Fprintf(os.Stderr, "crypto11: %v\n", err)
+		os.Exit(1)
+	}
 	if os.Getenv(childEnv) == "" {
 		if _, err := os.Stat(SoftHSMConfig); err == nil {
 			p11err = loadConfigAndInitP11()

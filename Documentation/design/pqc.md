@@ -53,7 +53,14 @@ AWS KMS, GCP KMS, CLI and documentation), and these after the first tags
 Still unverified, with code and tests in place (roadmap 3.2): the GCP request
 shapes on the live service. On 2026-11-09 `crypto11` passed
 `TestMLDSAOnPKCS11v32Token` on a Kryoptic 1.5.4 token, and the AWS request shapes
-passed `TestLiveKMSMLDSA` against the live service.
+passed `TestLiveKMSMLDSA` against the live service. Since v2.1 the SoftHSM
+fixture of the tests is softhsm2pqc (SoftHSM 2.7.0), where `crypto11` runs the
+same ML-DSA flow in CI (`TestMLDSAOnSoftHSM`); that flow passed on the Kryoptic
+token again on 2026-12-07. The AWS KMS emulator of the tests is local-kms
+4.0.0-rc.2 since v2.1, the first with the ML-DSA key specs: CI runs the flow
+of the live test on it (`TestKmsProviderMLDSA`), and `authority`, `jwt`,
+`certutil` and `hsm-tool` create a root, sign a token, read key information
+and sign a request with an ML-DSA key in it.
 
 Google Cloud KMS cannot be confirmed for now. `gcpkmscrypto` creates HSM keys
 only, and on 2026-11-12 the service (`us-central1`) refused all three
@@ -93,8 +100,8 @@ In scope for the first milestone:
 
 - ML-DSA-44, ML-DSA-65 and ML-DSA-87 signing keys, generated and used
   through `cryptoprov` providers: `inmemcrypto`/`testprov` (standard
-  library), `awskmscrypto`, `gcpkmscrypto` and `crypto11` (the last gated
-  on a PKCS#11 v3.2 fixture).
+  library), `awskmscrypto`, `gcpkmscrypto` and `crypto11` (the last needs
+  a PKCS#11 v3.2 token, which the SoftHSM fixture is since v2.1).
 - CSR creation and parsing, certificate issuance and root bootstrap,
   detached proofs, key info and PEM round trips with ML-DSA keys.
 - Detection helpers: by algorithm name (`csr.IsPostQuantumAlgo`) and by
@@ -119,11 +126,11 @@ Checked on this machine; recheck when a version changes.
 | Go standard library (`go.mod` targets 1.27) | go1.27.3         | `crypto/mldsa`: `GenerateKey`, `NewPrivateKey(seed)`, `NewPublicKey`, `Sign`, `SignDeterministic`, `Verify`, `Options{Context}`; `crypto.MLDSAMu` for a pre-hashed μ (64 bytes). `crypto/x509`: `PublicKeyAlgorithm` `MLDSA`, `SignatureAlgorithm` `MLDSA44/65/87`, PKCS#8 marshal/parse (seed form, 54 bytes DER), PKIX marshal/parse, `CreateCertificateRequest`/`ParseCertificateRequest`/`CheckSignature`, `CreateCertificate`/`ParseCertificate`/`Verify`, `CreateRevocationList`: all verified with a probe program for the three parameter sets. `crypto/tls` has `SignatureScheme` `MLDSA44/65/87`. Unavailable under the FIPS 140-3 Go Cryptographic Module v1.0.0 (functions return errors). |
 | `golang.org/x/crypto/ocsp`                  | v0.58.0          | **No.** `signingParamsForPublicKey` accepts RSA and ECDSA only, so `ocsp.CreateResponse` fails with an ML-DSA signer. `ParseResponse` maps an ML-DSA OID to `UnknownSignatureAlgorithm`, so it reads such a response only with no issuer and no embedded certificate, and cannot verify it. |
 | `github.com/miekg/pkcs11`                   | v1.1.2           | **No** PKCS#11 v3.2 constants (`CKK_ML_DSA`, `CKM_ML_DSA*`, `CKA_PARAMETER_SET`, `CKP_ML_DSA_*`); declare them locally.                                                                                                                    |
-| SoftHSM (test fixture)                      | 2.6.1            | **No** ML-DSA mechanisms. A PKCS#11 v3.2 software token (for example Kryoptic) or a vendor HSM is needed for `crypto11` tests.                                                                                                              |
-| Kryoptic (`scripts/config-kryoptic.sh`)     | 1.5.4            | v3.2 ML-DSA: `TestMLDSAOnPKCS11v32Token` passed on 2026-11-09. Read from its source: the same constants, `CKA_PARAMETER_SET` required on the public template and copied to the private key, `CK_SIGN_ADDITIONAL_CONTEXT` optional. The default features have no ML-DSA; build with `pqc` (OpenSSL 3.5 and SQLite headers). |
+| SoftHSM (test fixture)                      | 2.7.0 (softhsm2pqc 0.1.6) | **Yes** since the fixture is [softhsm2pqc](https://github.com/effective-security/softhsm2pqc), a build of the upstream `main` branch with OpenSSL 3.5 linked in: `TestMLDSAOnSoftHSM` passes for the three parameter sets through `miekg/pkcs11` and the locally declared constants. SoftHSM 2.6.1, which distributions package and the tests used before v2.1, has **no** ML-DSA mechanisms. |
+| Kryoptic (`scripts/config-kryoptic.sh`)     | 1.5.4            | v3.2 ML-DSA: `TestMLDSAOnPKCS11v32Token` passed on 2026-11-09 and on 2026-12-07. Read from its source: the same constants, `CKA_PARAMETER_SET` required on the public template and copied to the private key, `CK_SIGN_ADDITIONAL_CONTEXT` optional. The default features have no ML-DSA; build with `pqc` (OpenSSL 3.5 and SQLite headers). |
 | NSS softoken                                | 3.120            | **No** `CKM_ML_DSA*` mechanisms (checked with `C_GetMechanismList`; `C_GenerateKeyPair` fails with `CKR_ARGUMENTS_BAD`), although `libnss3` knows the ML-DSA names. |
 | AWS KMS SDK (`service/kms`)                 | v1.62.5          | `KeySpec` `ML_DSA_44/65/87`, `SigningAlgorithmSpec` `ML_DSA_SHAKE_256`. The service signs a `RAW` message or an `EXTERNAL_MU` 64-byte μ. Key creation and `EXTERNAL_MU` signing passed against the live service on 2026-11-09. The RAW message size is bounded by the API (4096 bytes), which was not run: this module does not sign `RAW`. |
-| `nsmithuk/local-kms` (test fixture)         | 3.11.7           | **No.** `CreateKey` with `KeySpec=ML_DSA_65` returns `ValidationException` listing only RSA, ECC and symmetric specs (checked against the running container).                                                                               |
+| `nsmithuk/local-kms` (test fixture)         | 4.0.0-rc.2       | **Yes** since 4.0: `CreateKey` with `KeySpec` `ML_DSA_44/65/87` and `Sign` with `ML_DSA_SHAKE_256` and `EXTERNAL_MU`, whose signatures verify with `crypto/mldsa` (`TestKmsProviderMLDSA`, the three parameter sets). 3.11.7, the fixture before v2.1, returned `ValidationException` listing only RSA, ECC and symmetric specs. |
 | GCP KMS SDK (`cloud.google.com/go/kms`)     | v1.36.1          | `CryptoKeyVersion` algorithms `PQ_SIGN_ML_DSA_44/65/87` and `PQ_SIGN_ML_DSA_*_EXTERNAL_MU` (plus SLH-DSA variants). PQ algorithms take the message in `AsymmetricSignRequest.data` (bounded by the API, 64 KiB), not a digest; the `EXTERNAL_MU` variants take μ. `GetPublicKey` of a PQ version requires `public_key_format=NIST_PQC` and returns the raw FIPS 204 key with a CRC32C in `public_key`, no PEM (SDK contract; not run live).           |
 | `github.com/go-jose/go-jose/v4`             | v4.1.9           | RFC 9964 ML-DSA algorithms and `AKP` JWKs on Go 1.27 (recognized but unusable on older toolchains).                                                                                                                                         |
 | OpenSSL (interop vectors)                   | 3.5.5            | `ML-DSA-44/65/87` signature algorithms available (`openssl list -signature-algorithms`); can generate PKCS#8, SPKI, CSR and certificate test vectors.                                                                                        |
@@ -176,7 +183,7 @@ the probe program on 2026-11-08.
 | `testprov/provider.go`                          | Same shape as inmemcrypto, URI export                                 | `GenerateMLDSAKey`, `Sign` forwarding                                                                                                       |
 | `awskmscrypto/awskmsprov.go` `rsaKeySpecs`, generators | RSA/ECDSA key specs                                            | `GenerateMLDSAKey` → `KeySpec` `ML_DSA_44/65/87`; `GetKey` accepts the spec; `EnumKeys` `KeyInfo.Type`                                       |
 | `awskmscrypto/signer.go` `signingAlgorithms`, `Sign` | Digest + hash → algorithm; comment says x509 cannot parse ML-DSA keys (outdated since Go 1.27) | ML-DSA branch: compute μ, `MessageType=EXTERNAL_MU`, `SigningAlgorithm=ML_DSA_SHAKE_256`; accept nil/`*mldsa.Options`/`MLDSAMu`; update the comment |
-| `awskmscrypto/fake_test.go`                     | Real local RSA/ECDSA keys                                              | ML-DSA keys and the two message types; local-kms cannot be used (verified), so the gated integration test is skipped unless a real KMS is configured |
+| `awskmscrypto/fake_test.go`                     | Real local RSA/ECDSA keys                                              | ML-DSA keys and the two message types. local-kms 3.11.7 refused the key specs; since v2.1 the fixture is 4.0.0-rc.2 and the gated integration test runs the flow on it |
 | `gcpkmscrypto/signer.go` `signSchemes`, `x509SignatureAlgorithms`, `signDigest`, `Sign` | Digest-only request                            | `PQ_SIGN_ML_DSA_*_EXTERNAL_MU` (preferred) or `PQ_SIGN_ML_DSA_*` with `data`; `SignatureAlgorithm()` → `x509.MLDSA*`; CRC32C over the sent field |
 | `gcpkmscrypto/gcpkmsprov.go` generators, `GetKey` | RSA/ECDSA algorithms                                                 | `GenerateMLDSAKey`; accept PQ algorithms in `GetKey`                                                                                        |
 | `gcpkmscrypto/kmsserver_test.go`                | Fake gRPC KMS with RSA/ECDSA                                           | ML-DSA versions, `data`/μ handling                                                                                                          |
@@ -261,10 +268,13 @@ module; `crypto/x509` knows the ML-DSA OIDs), `metricskey`,
 - **FIPS builds.** With `GOFIPS140` and the v1.0.0 module, `crypto/mldsa`
   returns errors; providers must surface that as a clear error, not a
   panic.
-- **Fixtures.** No local emulator for KMS ML-DSA; `crypto11` needs a new
-  software token in CI. Tests for those providers rely on in-process fakes
-  for coverage and on gated integration tests that skip when the fixture
-  is absent (`internal/testenv`), with the limitation recorded.
+- **Fixtures.** When this was designed there was no local emulator for KMS
+  ML-DSA and no software token with ML-DSA in CI, so the tests of those
+  providers relied on in-process fakes. Since v2.1 both fixtures have it:
+  softhsm2pqc for `crypto11` and local-kms 4.0.0-rc.2, a release candidate,
+  for `awskmscrypto`. Google Cloud KMS has no emulator: `gcpkmscrypto` runs
+  on its in-process fake. The gated integration tests skip when the fixture
+  is absent (`internal/testenv`).
 - **Hash-based call sites.** Every `h.Sum(nil)` followed by `Sign` is a
   latent bug for ML-DSA keys; the inventory lists them (`SignProof`,
   `jwt`, OCSP). Add a test per site that an ML-DSA key is either handled

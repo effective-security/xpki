@@ -1,209 +1,176 @@
 #!/bin/bash
 set -euo pipefail
-# Restrict new PIN and configuration files even under a permissive caller umask.
+# Restrict new PIN, token and configuration files even under a permissive umask.
 umask 077
+
+# Provisions the SoftHSM token of the PKCS#11 tests (crypto11, cryptoprov, csr)
+# from softhsm2pqc, a build of SoftHSM v2 with ML-DSA, ML-KEM and SLH-DSA
+# (https://github.com/effective-security/softhsm2pqc). The version is the image
+# of the `softhsm` service in docker-compose.yml.
+#
+# A PKCS#11 module is loaded into the process that uses it, so the container is
+# not a service to connect to: this script copies the module and softhsm2-util
+# out of the image into the fixture directory and creates the token there, on
+# this machine, which has to be x86-64 Linux with glibc 2.38 or newer. The
+# fixture has its own softhsm2.conf and token directory, apart from those of a
+# SoftHSM the distribution installed. It holds a PIN and a module that gets
+# loaded, so it lives under HOME by default, not the shared /tmp.
+
+FIXTURE_DIR_DEFAULT=.xpki/softhsm2pqc
+CONFIG_NAME_DEFAULT=token.json
+TOKEN_LABEL_DEFAULT=xpki_unittest
+# PKCS#11 pads a token label to 32 characters.
+TOKEN_LABEL_MAX=32
+COMPOSE_SERVICE=softhsm
+# What is copied from /usr/local of the image.
+IMAGE_FILES=(bin lib share/doc/softhsm2pqc)
+# What a run installs in the fixture directory, and the next run replaces.
+INSTALLED=(bin lib share)
+# Marks a directory this script created, the only kind it empties.
+MARKER=.xpki-softhsm
 
 usage() {
     cat <<'USAGE'
-Usage: config-softhsm.sh --slot LABEL [options]
-  -p, --pin PIN           Use an explicit PIN (takes precedence over --pin-file)
-  -f, --pin-file FILE     Read a PIN, or save a generated PIN to this file
-  -g, --generate-pin      Generate a PIN if no nonempty PIN is available
-  -s, --slot LABEL        Token label
-  -m, --module FILE       PKCS#11 module (otherwise discover SoftHSM)
-  -d, --tokens-dir DIR    Token storage (default: ~/softhsm2/tokens)
-  -c, --cfg-dir DIR       Config directory (default: ~/.config/softhsm2)
-  -o, --out-cfg FILE      Write token JSON configuration with mode 0600
-      --list-slots       List slots using pkcs11-tool
-      --list-object      List objects using pkcs11-tool
-      --delete           Delete the matching token before initializing it
-      --force            Remove token storage and recreate softhsm2.conf
-  -h, --help             Show this help
-Generated PINs require --pin-file or --out-cfg; PINs are never printed.
+Usage: config-softhsm.sh [options]
+  -d, --dir DIR        Fixture directory (default: ~/.xpki/softhsm2pqc)
+  -s, --slot LABEL     Token label (default: xpki_unittest)
+  -o, --out-cfg FILE   Token JSON configuration (default: DIR/token.json)
+  -t, --tarball FILE   Install SoftHSM from a softhsm2pqc release tarball
+                       (otherwise from the image of the softhsm service in
+                       docker-compose.yml, which needs Docker)
+  -h, --help           Show this help
+SoftHSM is installed anew and the token is created anew, erasing the previous
+one. Set SOFTHSM2_CONF to DIR/softhsm2.conf for the process that loads the
+module. PINs are never printed.
+DIR must be empty or a directory of an earlier run. A location other users can
+replace is refused: every directory on the way to DIR and FILE must be owned by
+this user or root, and not writable by group or others unless sticky, like /tmp.
 USAGE
 }
 
-die() { printf '%s\n' "$*" >&2; exit 1; }
-require_tool() { command -v "$1" || die "Please install $1"; }
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+# die, require_tool, absolute, protected_dir, require_plain_path, publish_file
+. "$script_dir/fixture-lib.sh"
 
-HSM_PIN=${HSM_PIN:-}
-HSM_PINFILE=${HSM_PINFILE:-}
-HSM_SLOT=${HSM_SLOT:-}
-HSM_MODULE=${HSM_MODULE:-}
-TOKEN_DIR=${TOKEN_DIR:-}
-SOFTHSM2_CONF_DIR=${SOFTHSM2_CONF_DIR:-}
-CONFIG_FILE=${CONFIG_FILE:-}
-GENERATE_PIN=${GENERATE_PIN:-NO}
-LIST_SLOTS=${LIST_SLOTS:-NO}
-LIST_OBJECTS=${LIST_OBJECTS:-NO}
-FORCE=${FORCE:-NO}
-DELETE_TOKEN=${DELETE_TOKEN:-NO}
+DIR=$HOME/$FIXTURE_DIR_DEFAULT
+LABEL=$TOKEN_LABEL_DEFAULT
+CONFIG_FILE=
+TARBALL=
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        -p|--pin|-f|--pin-file|-s|--slot|-m|--module|-d|--tokens-dir|-c|--cfg-dir|-o|--out-cfg)
+        -d|--dir|-s|--slot|-o|--out-cfg|-t|--tarball)
             [[ $# -ge 2 && "$2" != --* ]] || die "$1 requires a value"
             case "$1" in
-                -p|--pin) HSM_PIN=$2 ;;
-                -f|--pin-file) HSM_PINFILE=$2 ;;
-                -s|--slot) HSM_SLOT=$2 ;;
-                -m|--module) HSM_MODULE=$2 ;;
-                -d|--tokens-dir) TOKEN_DIR=$2 ;;
-                -c|--cfg-dir) SOFTHSM2_CONF_DIR=$2 ;;
+                -d|--dir) DIR=$2 ;;
+                -s|--slot) LABEL=$2 ;;
                 -o|--out-cfg) CONFIG_FILE=$2 ;;
+                -t|--tarball) TARBALL=$2 ;;
             esac
             shift 2
             ;;
-        -g|--generate-pin) GENERATE_PIN=YES; shift ;;
-        --list-slots) LIST_SLOTS=YES; shift ;;
-        --list-object) LIST_OBJECTS=YES; shift ;;
-        --force) FORCE=YES; shift ;;
-        --delete) DELETE_TOKEN=YES; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "invalid argument $1: use --help to see the options" ;;
     esac
 done
 
-[[ -n "$HSM_SLOT" ]] || die '--slot is not provided'
-SOFTHSM_TOOL=$(require_tool softhsm2-util)
-PKCS11_TOOL=
-if [[ "$LIST_SLOTS" == YES || "$LIST_OBJECTS" == YES ]]; then
-    PKCS11_TOOL=$(require_tool pkcs11-tool)
+[[ -n "$LABEL" && ${#LABEL} -le $TOKEN_LABEL_MAX ]] \
+    || die "invalid token label, 1 to $TOKEN_LABEL_MAX characters are expected: $LABEL"
+# the label is written to JSON as it is
+require_plain_path 'token label' "$LABEL"
+DIR=$(absolute "$DIR")
+CONFIG_FILE=$(absolute "${CONFIG_FILE:-$DIR/$CONFIG_NAME_DEFAULT}")
+if [[ -n "$TARBALL" ]]; then
+    TARBALL=$(absolute "$TARBALL")
+    [[ -f "$TARBALL" ]] || die "tarball not found: $TARBALL"
+else
+    require_tool docker
 fi
+require_tool tar
+require_tool openssl
+require_tool mktemp
 
-if [[ -z "$HSM_MODULE" ]]; then
-    platform=$(uname -s)
-    case "$platform" in
-        Darwin)
-            BREW=$(require_tool brew)
-            brew_prefix=$("$BREW" --prefix softhsm)
-            HSM_MODULE="$brew_prefix/lib/softhsm/libsofthsm2.so"
-            ;;
-        Linux)
-            for candidate in \
-                /usr/lib/softhsm/libsofthsm2.so \
-                /usr/local/lib/softhsm/libsofthsm2.so \
-                /usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so \
-                /usr/lib/aarch64-linux-gnu/softhsm/libsofthsm2.so \
-                /usr/lib64/pkcs11/libsofthsm2.so; do
-                if [[ -f "$candidate" ]]; then
-                    HSM_MODULE=$candidate
-                    break
-                fi
-            done
-            ;;
-        *) die "unsupported platform $platform: specify --module" ;;
-    esac
+mkdir -p -- "$DIR"
+# The directory holds a PIN and binaries that get run: it has to be this user's
+# own and closed to the others, and so does everything on the way to it.
+[[ -d "$DIR" && ! -L "$DIR" && -O "$DIR" ]] || die "not a directory owned by this user: $DIR"
+# This script removes what it installed before, so it takes no directory that
+# holds something else: DIR could be HOME, with a bin and a lib of its own.
+# Checked before this run creates anything in DIR, such as the directory of a
+# configuration that goes under it.
+if [[ ! -e "$DIR/$MARKER" ]]; then
+    shopt -s nullglob dotglob
+    entries=("$DIR"/*)
+    shopt -u nullglob dotglob
+    [[ ${#entries[@]} -eq 0 ]] \
+        || die "not a SoftHSM fixture directory: $DIR is not empty and has no $MARKER file"
 fi
-[[ -n "$HSM_MODULE" && -f "$HSM_MODULE" ]] || die "HSM module not found: $HSM_MODULE; specify --module"
+chmod 700 -- "$DIR"
+DIR=$(protected_dir "$DIR")
+require_plain_path 'fixture directory' "$DIR"
+# Marked now, so the run after one that stops below finds its directory again.
+: > "$DIR/$MARKER"
+config_dir=$(dirname -- "$CONFIG_FILE")
+mkdir -p -- "$config_dir"
+config_dir=$(protected_dir "$config_dir")
+CONFIG_FILE=$config_dir/$(basename -- "$CONFIG_FILE")
+require_plain_path 'configuration file' "$CONFIG_FILE"
 
-TOKEN_DIR=${TOKEN_DIR:-$HOME/softhsm2/tokens}
-SOFTHSM2_CONF_DIR=${SOFTHSM2_CONF_DIR:-$HOME/.config/softhsm2}
-# A newline would create a second directive in softhsm2.conf.
-[[ "$TOKEN_DIR" != *$'\n'* && "$TOKEN_DIR" != *$'\r'* ]] || die 'invalid token directory'
+MODULE="$DIR/lib/softhsm/libsofthsm2.so"
+SOFTHSM_UTIL="$DIR/bin/softhsm2-util"
+BUILD_INFO="$DIR/share/doc/softhsm2pqc/BUILD_INFO"
+TOKEN_DIR="$DIR/tokens"
+PIN_FILE="$DIR/pin.txt"
+STAGE_DIR="$DIR/install.tmp"
+export SOFTHSM2_CONF="$DIR/softhsm2.conf"
 
-HSM_PIN_VAL=$HSM_PIN
-if [[ -z "$HSM_PIN_VAL" && -n "$HSM_PINFILE" && -e "$HSM_PINFILE" ]]; then
-    [[ -f "$HSM_PINFILE" ]] || die 'PIN file is not a regular file'
-    chmod 600 "$HSM_PINFILE"
-    HSM_PIN_VAL=$(cat -- "$HSM_PINFILE")
-    # Match the Go config loader: strip trailing CR/LF, preserve other spaces.
-    while [[ "$HSM_PIN_VAL" == *$'\r' || "$HSM_PIN_VAL" == *$'\n' ]]; do
-        HSM_PIN_VAL=${HSM_PIN_VAL%?}
-    done
-    if [[ -n "$HSM_PIN_VAL" ]]; then HSM_PIN="file:$HSM_PINFILE"; fi
-fi
-if [[ -z "$HSM_PIN_VAL" && "$GENERATE_PIN" == YES ]]; then
-    [[ -n "$HSM_PINFILE" || -n "$CONFIG_FILE" ]] || die 'generated PIN requires --pin-file or --out-cfg'
-    OPENSSL=$(require_tool openssl)
-    HSM_PIN_VAL=$("$OPENSSL" rand -hex 16)
-    [[ -n "$HSM_PIN_VAL" ]] || die 'PIN generation returned an empty value'
-    if [[ -n "$HSM_PINFILE" ]]; then
-        printf '%s' "$HSM_PIN_VAL" > "$HSM_PINFILE"
-        HSM_PIN="file:$HSM_PINFILE"
-    else
-        HSM_PIN=$HSM_PIN_VAL
-    fi
-fi
-[[ -n "$HSM_PIN_VAL" ]] || die 'pin is not provided, use --pin | --pin-file | --generate-pin'
+# Removed, not truncated: a file left behind keeps its mode, and a symlink would
+# send the PIN elsewhere. The configuration goes first and is written last, so
+# a run that fails leaves none that names a fixture it did not finish.
+rm -f -- "$CONFIG_FILE" "$PIN_FILE" "$SOFTHSM2_CONF"
+rm -rf -- "$STAGE_DIR" "$TOKEN_DIR"
 
-if [[ "$FORCE" == YES ]]; then
-    # Resolve existing paths before a recursive removal, including symlinks/.. .
-    if [[ -d "$TOKEN_DIR" ]]; then
-        token_path=$(cd -- "$TOKEN_DIR" && pwd -P)
-        [[ "$token_path" != / && "$token_path" != "${HOME:-}" ]] || die 'refusing to remove root or home token directory'
-    fi
-    rm -rf -- "$TOKEN_DIR"
-    rm -f -- "$SOFTHSM2_CONF_DIR/softhsm2.conf"
+# Through a temporary name, so an interrupted copy is not used later.
+mkdir -- "$STAGE_DIR"
+if [[ -n "$TARBALL" ]]; then
+    printf 'Installing SoftHSM from %s\n' "$TARBALL"
+    tar -xzf "$TARBALL" -C "$STAGE_DIR"
+else
+    printf 'Installing SoftHSM from the image of the %s service in docker-compose.yml\n' "$COMPOSE_SERVICE"
+    # --no-TTY: the archive is the standard output of the container, which
+    # reads nothing
+    docker compose -f "$script_dir/../docker-compose.yml" run --rm --no-TTY --quiet-pull \
+        "$COMPOSE_SERVICE" tar -C /usr/local -cf - "${IMAGE_FILES[@]}" < /dev/null \
+        | tar -xf - -C "$STAGE_DIR"
 fi
-mkdir -p -- "$TOKEN_DIR" "$SOFTHSM2_CONF_DIR"
-export SOFTHSM2_CONF="$SOFTHSM2_CONF_DIR/softhsm2.conf"
-if [[ ! -f "$SOFTHSM2_CONF" ]]; then
-    printf 'directories.tokendir = %s\n' "$TOKEN_DIR" > "$SOFTHSM2_CONF"
-fi
+for file in lib/softhsm/libsofthsm2.so bin/softhsm2-util; do
+    [[ -f "$STAGE_DIR/$file" && ! -L "$STAGE_DIR/$file" ]] || die "softhsm2pqc has no $file"
+done
+for name in "${INSTALLED[@]}"; do
+    rm -rf -- "${DIR:?}/$name"
+    if [[ -e "$STAGE_DIR/$name" ]]; then mv -- "$STAGE_DIR/$name" "$DIR/$name"; fi
+done
+rm -rf -- "$STAGE_DIR"
 
-# Fetch separately so a tool failure cannot be mistaken for an absent token.
-slots=$("$SOFTHSM_TOOL" --show-slots --module "$HSM_MODULE")
-token_exists=NO
-while IFS= read -r line; do
-    [[ "$line" == *Label:* ]] || continue
-    label=${line#*Label:}
-    label=${label#"${label%%[![:space:]]*}"}
-    label=${label%"${label##*[![:space:]]}"}
-    if [[ "$label" == "$HSM_SLOT" ]]; then
-        token_exists=YES
-        break
-    fi
-done <<< "$slots"
+"$SOFTHSM_UTIL" --version >/dev/null \
+    || die "softhsm2pqc does not run on this machine: it needs x86-64 Linux with glibc 2.38 or newer"
+if [[ -f "$BUILD_INFO" ]]; then head -n 2 -- "$BUILD_INFO"; fi
 
-if [[ "$DELETE_TOKEN" == YES && "$token_exists" == YES ]]; then
-    "$SOFTHSM_TOOL" --module "$HSM_MODULE" --delete-token --token "$HSM_SLOT"
-    token_exists=NO
-fi
-if [[ "$token_exists" == NO ]]; then
-    "$SOFTHSM_TOOL" --module "$HSM_MODULE" --init-token --free --label "$HSM_SLOT" \
-        --force --pin "$HSM_PIN_VAL" --so-pin "so$HSM_PIN_VAL"
-fi
+mkdir -- "$TOKEN_DIR"
+printf 'directories.tokendir = %s\nobjectstore.backend = file\nobjectstore.umask = 0077\nlog.level = ERROR\n' \
+    "$TOKEN_DIR" > "$SOFTHSM2_CONF"
 
-# Encode JSON strings without adding a runtime dependency on Python or jq.
-json_string() {
-    local value=$1 char code i
-    printf '"'
-    for ((i = 0; i < ${#value}; i++)); do
-        char=${value:i:1}
-        case "$char" in
-            \\|\") printf '\\%s' "$char" ;;
-            *)
-                printf -v code '%d' "'$char"
-                if ((code < 32)); then
-                    printf '\\u%04x' "$code"
-                else
-                    printf '%s' "$char"
-                fi
-                ;;
-        esac
-    done
-    printf '"'
-}
+openssl rand -hex 16 > "$PIN_FILE"
+[[ -s "$PIN_FILE" ]] || die 'PIN generation returned an empty value'
+pin=$(<"$PIN_FILE")
+# softhsm2-util takes a PIN as an argument only, so it shows in the process
+# list of this machine while the token is created.
+"$SOFTHSM_UTIL" --module "$MODULE" --init-token --free --label "$LABEL" \
+    --pin "$pin" --so-pin "so$pin"
 
-if [[ -n "$CONFIG_FILE" ]]; then
-    # chmod before truncation also repairs previously world-readable output.
-    if [[ -e "$CONFIG_FILE" ]]; then chmod 600 "$CONFIG_FILE"; fi
-    {
-        printf '{"Manufacturer":"SoftHSM","Path":'
-        json_string "$HSM_MODULE"
-        printf ',"TokenLabel":'
-        json_string "$HSM_SLOT"
-        printf ',"Pin":'
-        json_string "$HSM_PIN"
-        printf '}\n'
-    } > "$CONFIG_FILE"
-    printf 'Token configuration written to %s\n' "$CONFIG_FILE"
-fi
-if [[ "$LIST_SLOTS" == YES ]]; then
-    "$PKCS11_TOOL" --module "$HSM_MODULE" --list-slots
-fi
-if [[ "$LIST_OBJECTS" == YES ]]; then
-    "$PKCS11_TOOL" --module "$HSM_MODULE" --login --pin "$HSM_PIN_VAL" \
-        --token-label "$HSM_SLOT" --list-object
-fi
+# Its directory may be shared with other users, unlike DIR: see publish_file.
+printf -v config '{"Manufacturer":"SoftHSM","Path":"%s","TokenLabel":"%s","Pin":"file:%s"}' \
+    "$MODULE" "$LABEL" "$PIN_FILE"
+publish_file "$CONFIG_FILE" "$config"
+printf 'Token configuration written to %s\n' "$CONFIG_FILE"
+printf 'Run with: SOFTHSM2_CONF=%s\n' "$SOFTHSM2_CONF"

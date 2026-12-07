@@ -17,15 +17,25 @@ func TestKMS(t *testing.T) {
 }
 ```
 
-RequireFile does the same for a fixture identified by a file, such as the SoftHSM token configuration.
+RequireFile does the same for a fixture identified by a file. RequireSoftHSM is RequireFile for the SoftHSM token configuration, and it points the SoftHSM module at the softhsm2.conf of the fixture \(UseSoftHSMConf\), which is not the one SoftHSM reads by default:
+
+```
+func TestToken(t *testing.T) {
+	lib, err := crypto11.ConfigureFromFile(testenv.RequireSoftHSM(t))
+	// ...
+}
+```
 
 ## Index
 
 - [Constants](<#constants>)
 - [func IntegrationRequired\(\) bool](<#IntegrationRequired>)
 - [func RequireFile\(t testing.TB, name, path string\)](<#RequireFile>)
+- [func RequireSoftHSM\(t testing.TB\) string](<#RequireSoftHSM>)
 - [func RequireTCP\(t testing.TB, name, addr string\)](<#RequireTCP>)
+- [func SoftHSMConf\(\) string](<#SoftHSMConf>)
 - [func SoftHSMConfig\(\) string](<#SoftHSMConfig>)
+- [func UseSoftHSMConf\(\) error](<#UseSoftHSMConf>)
 
 
 ## Constants
@@ -39,11 +49,15 @@ const (
     IntegrationEnv = "XPKI_INTEGRATION"
     // Required is the IntegrationEnv value that makes a missing fixture fail.
     Required = "required"
+
+    // SoftHSMConfEnv is the environment variable that names the configuration
+    // (softhsm2.conf) a SoftHSM module reads when it is initialized.
+    SoftHSMConfEnv = "SOFTHSM2_CONF"
 )
 ```
 
 <a name="IntegrationRequired"></a>
-## func [IntegrationRequired](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L36>)
+## func [IntegrationRequired](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L102>)
 
 ```go
 func IntegrationRequired() bool
@@ -52,7 +66,7 @@ func IntegrationRequired() bool
 IntegrationRequired reports whether a missing fixture must fail the test.
 
 <a name="RequireFile"></a>
-## func [RequireFile](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L61>)
+## func [RequireFile](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L127>)
 
 ```go
 func RequireFile(t testing.TB, name, path string)
@@ -60,8 +74,17 @@ func RequireFile(t testing.TB, name, path string)
 
 RequireFile gates t on the fixture name whose file is at path, such as the SoftHSM token configuration. It returns when path exists. Otherwise it fails t when IntegrationRequired, and skips t when not. Any stat error other than a missing file fails t, since the fixture is present but broken.
 
+<a name="RequireSoftHSM"></a>
+## func [RequireSoftHSM](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L91>)
+
+```go
+func RequireSoftHSM(t testing.TB) string
+```
+
+RequireSoftHSM gates t on the SoftHSM fixture of \`make hsmconfig\` and returns SoftHSMConfig, the path of its token configuration. It skips or fails t as RequireFile does when that file is missing, and then calls UseSoftHSMConf, so the module the caller loads finds the token.
+
 <a name="RequireTCP"></a>
-## func [RequireTCP](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L43>)
+## func [RequireTCP](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L109>)
 
 ```go
 func RequireTCP(t testing.TB, name, addr string)
@@ -69,13 +92,33 @@ func RequireTCP(t testing.TB, name, addr string)
 
 RequireTCP gates t on the fixture name listening at addr \("host:port"\). It returns when addr accepts a TCP connection. Otherwise it fails t when IntegrationRequired, and skips t when not.
 
+<a name="SoftHSMConf"></a>
+## func [SoftHSMConf](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L52>)
+
+```go
+func SoftHSMConf() string
+```
+
+SoftHSMConf returns the path of the softhsm2.conf that \`make hsmconfig\` writes next to the SoftHSM it installs. The file names the token directory of the fixture, which is apart from the tokens of a SoftHSM that the distribution installed.
+
 <a name="SoftHSMConfig"></a>
-## func [SoftHSMConfig](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L29>)
+## func [SoftHSMConfig](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L38>)
 
 ```go
 func SoftHSMConfig() string
 ```
 
 SoftHSMConfig returns the path of the SoftHSM token configuration that \`make hsmconfig\` writes. It is under the home directory and not the shared /tmp, because it names the PKCS\#11 module the tests load \(XPKI\-128\).
+
+<a name="UseSoftHSMConf"></a>
+## func [UseSoftHSMConf](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L68>)
+
+```go
+func UseSoftHSMConf() error
+```
+
+UseSoftHSMConf makes a SoftHSM module that this process loads read SoftHSMConf, so that a test finds the token of the fixture when it runs outside make: it sets SoftHSMConfEnv to that path. A value the variable already has is kept, and without the file nothing is set: SoftHSM then reads \~/.config/softhsm2/softhsm2.conf, as it does for a token that was configured by hand.
+
+SoftHSM reads the variable in C\_Initialize, so call it before the module is loaded. RequireSoftHSM does; a TestMain that loads the module calls it itself. Parallel tests may call it: the variable is set once, before any of them goes on to load the module, and not again while one of them does.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

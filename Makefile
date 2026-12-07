@@ -109,29 +109,39 @@ lint-tags:
 
 lint: check-provider-deps lint-tags
 
-# Per-user locations, not the shared /tmp: these fixtures name a PKCS#11 module
-# that gets loaded. SOFTHSM_CONFIG is the path of testenv.SoftHSMConfig.
+# Per-user locations, not the shared /tmp: these fixtures hold a PKCS#11 module
+# that gets loaded. SOFTHSM_CONFIG is the path of testenv.SoftHSMConfig, and
+# SOFTHSM_DIR/softhsm2.conf that of testenv.SoftHSMConf.
 XPKI_USER_DIR := ${HOME}/.xpki
+SOFTHSM_DIR := ${XPKI_USER_DIR}/softhsm2pqc
 SOFTHSM_CONFIG := ${XPKI_USER_DIR}/softhsm_unittest.json
 KRYOPTIC_DIR ?= ${XPKI_USER_DIR}/kryoptic
+# A softhsm2pqc release tarball to install SoftHSM from, for a machine without
+# Docker; empty for the image of the softhsm service in docker-compose.yml.
+SOFTHSM_TARBALL ?=
 
+# SoftHSM with the post-quantum algorithms (softhsm2pqc) is copied out of its
+# image into SOFTHSM_DIR, which gets its own softhsm2.conf and token: the
+# machine needs Docker, x86-64 Linux and glibc 2.38 or newer, and no installed
+# SoftHSM. The tests find that softhsm2.conf themselves (testenv); another
+# program that loads the module needs SOFTHSM2_CONF, as hsm-tool below.
 hsmconfig: test-scripts
 	echo "*** Running hsmconfig"
 	go build ${BUILD_FLAGS} ${LDFLAGS} -o "${PROJ_ROOT}/bin/hsm-tool" ./cmd/hsm-tool
-	mkdir -p ~/softhsm2 "${XPKI_USER_DIR}"
+	mkdir -p "${XPKI_USER_DIR}"
 	chmod 700 "${XPKI_USER_DIR}"
 	./scripts/config-softhsm.sh \
-		--pin-file ~/softhsm2/xpki_pin_unittest.txt \
-		--generate-pin \
-		-s xpki_unittest \
-		-o "${SOFTHSM_CONFIG}" \
-		--delete
-	SOFTHSM2_CONF="$${SOFTHSM2_CONF_DIR:-$$HOME/.config/softhsm2}/softhsm2.conf" \
+		--dir "${SOFTHSM_DIR}" \
+		--slot xpki_unittest \
+		--out-cfg "${SOFTHSM_CONFIG}" \
+		$(if ${SOFTHSM_TARBALL},--tarball "${SOFTHSM_TARBALL}")
+	SOFTHSM2_CONF="${SOFTHSM_DIR}/softhsm2.conf" \
 		"${PROJ_ROOT}/bin/hsm-tool" --cfg "${SOFTHSM_CONFIG}" hsm key list
 	echo ""
 
-# PKCS#11 v3.2 token with ML-DSA for crypto11; not part of `all` or CI: it builds
-# Kryoptic from source (Rust, libclang, OpenSSL 3.5 and SQLite headers), see scripts/config-kryoptic.sh
+# A second PKCS#11 v3.2 token with ML-DSA for crypto11, next to SoftHSM; not part
+# of `all` or CI: it builds Kryoptic from source (Rust, libclang, OpenSSL 3.5 and
+# SQLite headers), see scripts/config-kryoptic.sh
 kryoptic-config:
 	echo "*** Running kryoptic-config"
 	./scripts/config-kryoptic.sh --dir "${KRYOPTIC_DIR}"

@@ -80,8 +80,8 @@ the issuer filters (`authority`, XPKI-049).
 
 ## Testing
 
-`csrprov_test.go` is the only SoftHSM-dependent test and is gated with
-`testenv.RequireFile`; everything else uses `inmemcrypto`. `san_test.go`
+`csrprov_pkcs11_test.go` is the only SoftHSM-dependent test and is gated with
+`testenv.RequireSoftHSM`; everything else uses `inmemcrypto`. `san_test.go`
 and `sigalgo_test.go` are table tests for the SAN rules and the hash
 defaults.
 

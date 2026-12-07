@@ -20,36 +20,57 @@ import (
 const localKMSAddr = "localhost:14556"
 
 // TestKeyInfoKMS is an integration test: it needs local-kms (make
-// start-local-kms) and may create the TestKeyInfoKMS key there.
+// start-local-kms) and may create its keys there, an ECDSA and an ML-DSA one,
+// each named by the test and its type.
 func TestKeyInfoKMS(t *testing.T) {
 	testenv.RequireTCP(t, "local-kms", localKMSAddr)
 	prov, err := cryptoprov.Load("../cryptoprov/awskmscrypto/testdata/aws-dev-kms.yaml", nil)
 	require.NoError(t, err)
-
 	kms := prov.Default()
-	pvk, err := kms.GetKey(t.Context(), "TestKeyInfoKMS")
-	if err != nil || pvk == nil {
-		pvk, err = kms.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
-			Label: "TestKeyInfoKMS",
-			Type:  certutil.KeyTypeECDSA,
-			Size:  256,
+
+	for _, tc := range []struct {
+		keyType string
+		size    int
+		hash    crypto.Hash
+	}{
+		{
+			keyType: certutil.KeyTypeECDSA,
+			size:    256,
+			hash:    crypto.SHA256,
+		},
+		{
+			// an ML-DSA key signs the message: no hash
+			keyType: certutil.KeyTypeMLDSA,
+			size:    cryptoprov.MLDSA65,
+		},
+	} {
+		t.Run(tc.keyType, func(t *testing.T) {
+			label := "TestKeyInfoKMS_" + tc.keyType
+			pvk, err := kms.GetKey(t.Context(), label)
+			if err != nil || pvk == nil {
+				pvk, err = kms.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
+					Label: label,
+					Type:  tc.keyType,
+					Size:  tc.size,
+				})
+				require.NoError(t, err)
+			}
+			signer, ok := pvk.(crypto.Signer)
+			require.True(t, ok)
+
+			ki, err := certutil.NewKeyInfo(pvk)
+			require.NoError(t, err)
+			assert.Equal(t, tc.keyType, ki.Type)
+			assert.Equal(t, tc.size, ki.KeySize)
+			assert.Equal(t, tc.hash, ki.Hash)
+			assert.False(t, ki.IsPrivate)
+			assert.Equal(t, pvk, ki.Key)
+
+			ki, err = certutil.NewKeyInfo(signer.Public())
+			require.NoError(t, err)
+			assert.Equal(t, tc.keyType, ki.Type)
+			assert.Equal(t, tc.size, ki.KeySize)
+			assert.Equal(t, signer.Public(), ki.Key)
 		})
-		require.NoError(t, err)
 	}
-	signer, ok := pvk.(crypto.Signer)
-	require.True(t, ok)
-
-	ki, err := certutil.NewKeyInfo(pvk)
-	require.NoError(t, err)
-	assert.Equal(t, "ECDSA", ki.Type)
-	assert.Equal(t, 256, ki.KeySize)
-	assert.Equal(t, crypto.SHA256, ki.Hash)
-	assert.False(t, ki.IsPrivate)
-	assert.Equal(t, pvk, ki.Key)
-
-	ki, err = certutil.NewKeyInfo(signer.Public())
-	require.NoError(t, err)
-	assert.Equal(t, "ECDSA", ki.Type)
-	assert.Equal(t, 256, ki.KeySize)
-	assert.Equal(t, signer.Public(), ki.Key)
 }

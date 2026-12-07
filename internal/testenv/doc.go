@@ -11,6 +11,13 @@
 //		// ...
 //	}
 //
-// RequireFile does the same for a fixture identified by a file, such as the
-// SoftHSM token configuration.
+// RequireFile does the same for a fixture identified by a file.
+// RequireSoftHSM is RequireFile for the SoftHSM token configuration, and it
+// points the SoftHSM module at the softhsm2.conf of the fixture
+// (UseSoftHSMConf), which is not the one SoftHSM reads by default:
+//
+//	func TestToken(t *testing.T) {
+//		lib, err := crypto11.ConfigureFromFile(testenv.RequireSoftHSM(t))
+//		// ...
+//	}
 package testenv

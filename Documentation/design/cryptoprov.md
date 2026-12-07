@@ -158,7 +158,7 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
 ## Testing
 
 Unit tests are fixture-free with `inmemcrypto` and `testprov`; four tests
-need the SoftHSM token and are gated with `internal/testenv.RequireFile`
+need the SoftHSM token and are gated with `internal/testenv.RequireSoftHSM`
 (XPKI-100). `crypto_concurrency_test.go` races `Add` against lookups. The
 tests that need a provider are in files with that provider's build
 constraint, and `make test-tags` runs the rest in the builds without a

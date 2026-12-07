@@ -319,8 +319,11 @@ unless `aia.delegated_ocsp_key_algo` says otherwise. `jwt` and `jwt/dpop` use th
 9964 algorithms and `AKP` JWKs: a provider or `dpop.NewSigner` picks them from the
 key, about 6 to 11 KB per proof, so check the header limits on the way.
 
-The `crypto11` support needs a PKCS#11 v3.2 token and has run on Kryoptic 1.5.4.
-The AWS KMS request shapes are verified against the live service. Google Cloud
+The `crypto11` support needs a PKCS#11 v3.2 token; it is tested on SoftHSM 2.7.0
+([softhsm2pqc](https://github.com/effective-security/softhsm2pqc)) and has run on
+Kryoptic 1.5.4.
+The AWS KMS request shapes are verified against the live service, and the
+tests run them on local-kms 4.0.0-rc.2, the first emulator with ML-DSA keys. Google Cloud
 KMS did not offer ML-DSA for HSM keys when it was tried (2026-11-12), and this
 provider creates HSM keys only, so `GenerateKey` returns
 `cryptoprov.ErrNotSupported` there and the GCP request shapes are not verified;
@@ -420,26 +423,41 @@ configuration, change these.
   CSRs, CRLs and OCSP responses.
 
 ```sh
-hsm-tool --cfg ~/.xpki/softhsm_unittest.json hsm key list
+hsm-tool --cfg /etc/xpki/softhsm.json hsm key list
 hsm-tool --cfg /etc/xpki/awskms.json hsm key list --usage sign --prefix issuer- --limit 20
 xpki-tool cert info server.pem
 ```
 
 ## Development
 
-Requirements: Go 1.27, a C compiler for PKCS#11/cgo, SoftHSM2
-(`softhsm2-util` and its module), and Docker for the local AWS KMS emulator.
-Generating a new test PIN also requires `openssl`.
+Requirements: Go 1.27, a C compiler for PKCS#11/cgo, `openssl`, and Docker for
+the local AWS KMS emulator and for SoftHSM. The PKCS#11 tests run on
+[softhsm2pqc](https://github.com/effective-security/softhsm2pqc), SoftHSM 2.7
+with ML-DSA, whose binaries need x86-64 Linux with glibc 2.38 or newer; no
+SoftHSM has to be installed.
 
-`make hsmconfig` builds `bin/hsm-tool`, initializes the test token using
-`softhsm2-util`, then verifies the generated configuration and PIN with
-`bin/hsm-tool --cfg ~/.xpki/softhsm_unittest.json hsm key list`.
-OpenSC (`pkcs11-tool`) is optional: it is needed only when invoking
-`scripts/config-softhsm.sh` directly with `--list-slots` or `--list-object`.
+`make hsmconfig` builds `bin/hsm-tool`, copies the PKCS#11 module and
+`softhsm2-util` out of the softhsm2pqc image that `docker-compose.yml` pins
+into `~/.xpki/softhsm2pqc`, creates the test token there, then verifies the
+generated configuration and PIN with `hsm-tool hsm key list`. The module is
+loaded into the test process, so no container keeps running. The fixture has
+its own `softhsm2.conf` and token directory, and leaves those of a SoftHSM the
+distribution installed alone. The tests find it themselves; any other program
+that loads the module needs `SOFTHSM2_CONF`, or it reads
+`~/.config/softhsm2/softhsm2.conf` and the tokens of that other SoftHSM:
+
+```sh
+SOFTHSM2_CONF=~/.xpki/softhsm2pqc/softhsm2.conf \
+    bin/hsm-tool --cfg ~/.xpki/softhsm_unittest.json hsm key list
+```
+
+Without Docker, download a
+[release tarball](https://github.com/effective-security/softhsm2pqc/releases)
+and run `make hsmconfig SOFTHSM_TARBALL=softhsm2pqc-<version>-linux-amd64.tar.gz`.
 
 ```sh
 make tools            # golangci-lint, cov-report, govulncheck, gomarkdoc (pinned versions)
-make hsmconfig        # create the SoftHSM token and ~/.xpki/softhsm_unittest.json
+make hsmconfig        # install SoftHSM (softhsm2pqc), create the token and ~/.xpki/softhsm_unittest.json
 make start-local-kms  # start two local-kms containers on :14555 and :14556
 make test             # full test suite (needs the two steps above)
 make test-tags        # vet and test the builds without a provider and without cgo (no fixture needed)

@@ -17,10 +17,11 @@ const projFolder = "../.."
 // SoftHSMConfig provides location for PKCS11 config
 var SoftHSMConfig = testenv.SoftHSMConfig()
 
-// requireSoftHSM gates t on the SoftHSM token config (make hsmconfig).
+// requireSoftHSM gates t on the SoftHSM token config (make hsmconfig), and
+// has the module read the softhsm2.conf of that fixture.
 func requireSoftHSM(t testing.TB) {
 	t.Helper()
-	testenv.RequireFile(t, "SoftHSM config", SoftHSMConfig)
+	testenv.RequireSoftHSM(t)
 }
 
 func Test_LoadConfig_Missing(t *testing.T) {

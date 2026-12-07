@@ -12,6 +12,7 @@ grep for something that belongs in this map, add the row in the same change
 - The v2 key management contract (`KeyManager`, `KeyGenerator`, listing rules, what each provider does for a listing, decisions K1 to K12): [design/keymanager.md](./design/keymanager.md)
 - Choosing the providers of a build: the build tags `xpki_without_*` and the stubs are implemented ([Providers of a build](#providers-of-a-build)); provider modules are proposed and not approved (roadmap items 14.4 and 14.5). Design: [design/cryptoprov.md](./design/cryptoprov.md#provider-selection-at-build-time)
 - What changed from v1 and how a client migrates: [RELEASE_NOTES_2.0.md](./RELEASE_NOTES_2.0.md)
+- What changed since v2.0: [RELEASE_NOTES_2.1.md](./RELEASE_NOTES_2.1.md)
 - Generated API reference (`make docs`, gomarkdoc, do not edit): [api](./api)
 
 ## Module layout
@@ -19,7 +20,7 @@ grep for something that belongs in this map, add the row in the same change
 `github.com/effective-security/xpki/v2`, Go 1.27. Library packages plus two CLIs.
 The module is major version 2 since the key management redesign
 ([RELEASE_NOTES_2.0.md](./RELEASE_NOTES_2.0.md)): import paths carry `/v2`,
-`.VERSION` is `v2.0`, the `Makefile` sets `PROJ_PACKAGE` to the `/v2` path,
+`.VERSION` is `v2.1`, the `Makefile` sets `PROJ_PACKAGE` to the `/v2` path,
 and the `xlog` logger namespace stays `github.com/effective-security/xpki`.
 v1 is maintained on the `release-v1` branch.
 
@@ -133,9 +134,9 @@ consumers. Nothing in the library imports `cmd/`.
 | ASCII armor decoding                       | `armor/armor.go`                                                                             | `Decode`, `Block`                                                                                                                                                                                                                                                                                                                                             |
 | Metrics descriptors                        | `metricskey/metricskey.go`                                                                   | `PerfCryptoOperation`, `PerfCAOperation`, `PerfCASignRequest`, `Metrics`                                                                                                                                                                                                                                                                                      |
 | Build version                              | `internal/version/*.go`                                                                      | `Current`, `Info`, `PopulateFromBuild`                                                                                                                                                                                                                                                                                                                        |
-| Integration fixture gating (tests)         | `internal/testenv/testenv.go`                                                                | `RequireTCP`, `RequireFile`, `SoftHSMConfig`, `IntegrationRequired`, `IntegrationEnv`, `Required`                                                                                                                                                                                                                                                             |
-| SoftHSM fixture setup                      | `scripts/config-softhsm.sh`, `scripts/config-softhsm_test.sh`                                | `make hsmconfig`, `make test-scripts`, setup `--help`                                                                                                                                                                                                                                                                                                         |
-| Kryoptic fixture setup (PKCS#11 v3.2)      | `scripts/config-kryoptic.sh`, `scripts/config-kryoptic_test.sh`, `scripts/p11-init-token.go` | `make kryoptic-config`, `make test-kryoptic`, `make test-scripts`                                                                                                                                                                                                                                                                                             |
+| Integration fixture gating (tests)         | `internal/testenv/testenv.go`                                                                | `RequireTCP`, `RequireFile`, `RequireSoftHSM`, `SoftHSMConfig`, `SoftHSMConf`, `UseSoftHSMConf`, `SoftHSMConfEnv`, `IntegrationRequired`, `IntegrationEnv`, `Required` |
+| SoftHSM fixture setup (softhsm2pqc)       | `scripts/config-softhsm.sh`, `scripts/config-softhsm_test.sh`, `scripts/fixture-lib.sh`, `docker-compose.yml` (service `softhsm`) | `make hsmconfig` (`SOFTHSM_DIR`, `SOFTHSM_TARBALL`), `make test-scripts`, setup `--help` |
+| Kryoptic fixture setup (a second PKCS#11 v3.2 token) | `scripts/config-kryoptic.sh`, `scripts/config-kryoptic_test.sh`, `scripts/fixture-lib.sh`, `scripts/p11-init-token.go` | `make kryoptic-config`, `make test-kryoptic`, `make test-scripts` |
 | Live KMS confirmation (opt-in)             | `cryptoprov/awskmscrypto/*_live_test.go`, `cryptoprov/gcpkmscrypto/*_live_test.go`           | `TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign` (GCP), `XPKI_LIVE_AWS_KMS_REGION`, `XPKI_LIVE_AWS_KMS_TAGSEARCH`, `XPKI_LIVE_GCP_KMS_KEYRING`                                                                                                                                                                                                    |
 | Test CA fixtures                           | `testca/entity.go`, `configuration.go`, `mkcert.go`, `testca.go`, `utils.go`                 | `NewEntity`, options (`MLDSAKey`), `MakeSelfCert*`, `MakeValidCertsChainTSA`, `ToPEM`, `GenerateMLDSAKeyInPEM`                                                                                                                                                                                                                                                |
 | Concurrent test CA names / serials         | `testca/configuration.go`, `entity.go`, `concurrency_test.go`                                | `NewEntity`, `Entity.Issue`, `Entity.IncrementSN`, `NextSerialNumber`                                                                                                                                                                                                                                                                                         |
@@ -354,7 +355,7 @@ reasons are in
 
 Only `Test_LoadConfig`, `Test_Load`, `Test_P11` and `Test_LoadSigner_P11`
 need SoftHSM at `testenv.SoftHSMConfig`, `~/.xpki/softhsm_unittest.json` (`make hsmconfig`); they
-call `requireSoftHSM` (`testenv.RequireFile`, XPKI-100), and
+call `requireSoftHSM` (`testenv.RequireSoftHSM`, XPKI-100), and
 `loadP11Provider` closes the library at cleanup. The last three use
 `crypto11`, so `loader_test.go` and `provider_pkcs11_test.go` have its
 constraint (`cgo && !xpki_without_pkcs11`). Everything else is
@@ -453,7 +454,7 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
 | `keys.go`                                 | `findKey`, `FindKeyPair*`, `ConvertToPublic`, `GenerateKey`, `GetKey`, `ExportKey`, `IdentifyKey`, `Identify`, `keyError` (marks `cryptoprov.ErrKeyNotFound`)                                                                                                                                                                                                  |
 | `rsa.go`                                  | `PKCS11PrivateKeyRSA`: generate, `Sign` (PKCS#1 v1.5, PSS), `Decrypt` (PKCS#1 v1.5, OAEP), `Validate`                                                                                                                                                                                                                                                          |
 | `ecdsa.go`                                | `PKCS11PrivateKeyECDSA`: curve table (P-224/256/384/521), generate, `Sign` (DER r,s)                                                                                                                                                                                                                                                                           |
-| `mldsa.go`                                | `PKCS11PrivateKeyMLDSA` (PKCS#11 v3.2; constants declared locally since miekg/pkcs11 v1.1.2 lacks them): `GenerateMLDSAKeyPairWithLabel`/`OnSlot` (`CKM_ML_DSA_KEY_PAIR_GEN`, `CKA_PARAMETER_SET` on the public template), public key from `CKA_PARAMETER_SET` + `CKA_VALUE`, `Sign` over the message (`CKM_ML_DSA`, no parameter). Run against Kryoptic 1.5.4 |
+| `mldsa.go`                                | `PKCS11PrivateKeyMLDSA` (PKCS#11 v3.2; constants declared locally since miekg/pkcs11 v1.1.2 lacks them): `GenerateMLDSAKeyPairWithLabel`/`OnSlot` (`CKM_ML_DSA_KEY_PAIR_GEN`, `CKA_PARAMETER_SET` on the public template), public key from `CKA_PARAMETER_SET` + `CKA_VALUE`, `Sign` over the message (`CKM_ML_DSA`, no parameter). Runs on the SoftHSM fixture (2.7.0) and ran against Kryoptic 1.5.4 |
 | `common.go`                               | Attribute/class/type name maps, CK_ULONG codec (`ulongSize`, checked `bytesToUlong`, `keyTypeAndClass`, `UlongToBytes`), ECDSA signature DER helpers, label/ID generation on the held session                                                                                                                                                                  |
 | `util.go`                                 | `CurrentSlotID`, `TokensInfo`, `destroyKeyPairOnSession`, `getPublicKeyPEM` (on a given session)                                                                                                                                                                                                                                                               |
 | `rand.go`                                 | `GenRandom`                                                                                                                                                                                                                                                                                                                                                    |
@@ -568,8 +569,10 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
   The exported `BytesToUlong` was removed in v2.
 - RSA: exponent 65537; PSS accepts `PSSSaltLengthAuto` (largest salt that
   fits, as `crypto/rsa`), `PSSSaltLengthEqualsHash` or an explicit length;
-  PKCS#1 v1.5 and OAEP support SHA-1/224/256/384/512 (SoftHSM2 only does SHA-1
-  OAEP), any other hash is rejected with `errUnsupportedRSAOptions`.
+  PKCS#1 v1.5 and OAEP support SHA-1/224/256/384/512 (SoftHSM 2.6 only does
+  SHA-1 OAEP; 2.7.0, the fixture, decrypted SHA-256/384/512 OAEP when probed
+  on 2026-12-07, and the tests still use SHA-1 only), any other hash is
+  rejected with `errUnsupportedRSAOptions`.
   `Decrypt` accepts nil, `*rsa.PKCS1v15DecryptOptions` (SessionKeyLen 0 only)
   or `*rsa.OAEPOptions`. OAEP/PSS parameters use
   `pkcs11.NewOAEPParams`/`NewPSSParams`.
@@ -596,6 +599,10 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
   and the size attribute of the type, read one by one when the token refuses
   one of them). `Usage` is what the token says, masked to signing for keys
   that are not RSA. `ctx` is checked between search batches and between keys.
+  A key that another application destroys after the search found it, or
+  changes while it is read, fails the call with the token's error
+  (`CKR_OBJECT_HANDLE_INVALID`, `CKR_BUFFER_TOO_SMALL`) instead of being left
+  out (XPKI-133).
 - `GenerateKey` sets both usage permissions of an RSA key explicitly
   (`CKA_SIGN`/`CKA_VERIFY` and `CKA_DECRYPT`/`CKA_ENCRYPT`, the one not asked
   for to false): SoftHSM defaults both to true, which made every v1 key
@@ -627,19 +634,27 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
   mechanism and the `CK_SIGN_ADDITIONAL_CONTEXT` parameter is deliberately not
   built, since X.509, OCSP and JOSE need an empty context and hedged signing.
   Generation follows the ECDSA path (random label/ID, orphan cleanup with
-  `noRetry`). On SoftHSM 2.6 generation fails with a `pkcs11.Error` and
-  leaves no key. `TestMLDSAOnPKCS11v32Token` runs the generate/find/sign path
-  when `XPKI_PKCS11_V32_CONFIG` names a v3.2 token's config, which
-  `make kryoptic-config` writes; it passed on Kryoptic 1.5.4 on 2026-11-09.
+  `noRetry`). The SoftHSM fixture is a v3.2 token with ML-DSA since it is
+  softhsm2pqc (SoftHSM 2.7.0; 2.6 fails the generation with a `pkcs11.Error`
+  and leaves no key): `TestMLDSAOnSoftHSM` runs the generate/find/sign/list/
+  export/destroy flow (`testMLDSAKeyFlow`) for the three parameter sets, and
+  `TestConformance` generates an ML-DSA key (`provtest.Config.MLDSA`), so CI
+  covers the path. `TestMLDSAOnPKCS11v32Token` runs the same flow on another
+  v3.2 token when `XPKI_PKCS11_V32_CONFIG` names its config, which
+  `make kryoptic-config` writes; it passed on Kryoptic 1.5.4 on 2026-11-09
+  and, with this flow, on 2026-12-07.
 - Panics: `mustMarshal` at init,
   RSA `Sign(nil opts)` (same as stdlib). Everything else returns wrapped errors.
 
 ### Test layout
 
-`TestMain` loads `~/.xpki/softhsm_unittest.json` only when the file exists
-and closes `p11lib` (checking the error) before `os.Exit`. SoftHSM tests call
-`requireP11`, which uses `testenv.RequireFile` (missing config skips, or fails
-with `XPKI_INTEGRATION=required`) and fails when a present config did not load.
+`TestMain` calls `testenv.UseSoftHSMConf` first (the module, and a
+re-executed child, which inherits the variable, must read the softhsm2.conf
+of the fixture), loads `~/.xpki/softhsm_unittest.json` only when the file
+exists, and closes `p11lib` (checking the error) before `os.Exit`. SoftHSM
+tests call `requireP11`, which uses `testenv.RequireSoftHSM` (missing config
+skips, or fails with `XPKI_INTEGRATION=required`) and fails when a present
+config did not load.
 Fixture-free: `sessions_test.go` (pool bounds, disposal, panic, open errors,
 Close waiting/wakeups, concurrent pool creation vs Close) and
 `relogin_test.go` (retry bounds, one re-login under concurrency, sticky PIN
@@ -667,10 +682,12 @@ session/lifecycle benchmarks (`BenchmarkSession_Saturation` with
 `-benchtime=1x`). No `testdata/`. Keys generated by tests persist in the
 token unless the test destroys them. `mldsa_test.go`: fixture-free tests of
 the parameter-set codec, public key decoding and `Sign` option validation;
-`TestGenerateMLDSAKeyOnSoftHSM` (gated by `requireP11`) asserts the
-`pkcs11.Error` and that no orphan key remains; `TestMLDSAOnPKCS11v32Token`
-is opt-in through `XPKI_PKCS11_V32_CONFIG` (skips otherwise, whatever
-`XPKI_INTEGRATION` says, since CI has no v3.2 token). Every test file above
+`TestMLDSAOnSoftHSM` (gated by `requireP11`) runs `testMLDSAKeyFlow` on the
+fixture, with labels unique to the run, asserts that a destroyed pair leaves
+no object, and that a key object that is not on the token gives a
+`pkcs11.Error`; `TestMLDSAOnPKCS11v32Token` runs the same flow on another
+token and is opt-in through `XPKI_PKCS11_V32_CONFIG` (skips otherwise,
+whatever `XPKI_INTEGRATION` says, since CI provisions SoftHSM only). Every test file above
 has the package constraint (`cgo && !xpki_without_pkcs11`). The stub has its
 own: `excluded_test.go` (`TestExcluded`: the registered name, the exact
 error from `LoadProvider`, `cryptoprov.LoadProvider` and `Load`, and the
@@ -938,12 +955,15 @@ holds real ML-DSA keys and signs RAW or EXTERNAL_MU messages): generation,
 `KeyInfo`/`ListKeys` type, size and parameter set, the EXTERNAL_MU request shape
 for every option form with local verification, local rejection, KMS
 failures, a CSR and certificate through `csr.Provider`, and
-`TestKmsProviderMLDSA`, gated on local-kms, which skips with the
-emulator's `ValidationException` (3.11.7 has no ML-DSA key specs) and
-runs the full flow against a KMS that has them; `mldsa_live_test.go`
+`TestKmsProviderMLDSA`, gated on local-kms, which has the ML-DSA key specs
+since 4.0: it runs `mldsaKeyFlow` there (for each parameter set a key, a
+message, a μ and a message with a context signed through EXTERNAL_MU and
+verified locally, a CSR and a certificate, the key read back, `KeyInfo`, the
+key scheduled for deletion) and lists an ML-DSA key by its type;
+`mldsa_live_test.go` has `mldsaKeyFlow`, and its
 `TestLiveKMSMLDSA` runs the flow against the real service when
 `XPKI_LIVE_AWS_KMS_REGION` is set (billable keys, opt-in; passed on 2026-11-09), and
-`TestLiveKMSFlowOnFake` runs its signer flow on the fake; `generate_test.go` purpose/size rejection,
+`TestLiveKMSFlowOnFake` runs its signer flow and the whole key flow on the fake; `generate_test.go` purpose/size rejection,
 aliases, `GetKey` usage and empty responses, `KeyInfo` fields, states and
 tags; `listkeys_test.go` the listing: ids without `DescribeKey`
 (`TestListKeysIDsOnly`), the request counts PLAN.md gave as acceptance on
@@ -1125,7 +1145,7 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
 
 Tests: only `csrprov_pkcs11_test.go` (`TestGenerateKeyAndRequest`,
 `TestCreateRequestAndExportKey`) needs SoftHSM, gated by
-`testenv.RequireFile` in `loadProvider` (XPKI-100); the file has the
+`testenv.RequireSoftHSM` in `loadProvider` (XPKI-100); the file has the
 `crypto11` constraint (`cgo && !xpki_without_pkcs11`). `csrprov_test.go`
 (`TestSignRequestCancelled`), `TestCSR` and every other
 test use `inmemcrypto`. `san_test.go` and `sigalgo_test.go` table the SAN
@@ -1296,7 +1316,8 @@ Tests: `authority_test.go` (suite) generates a 3-level chain with `testca`
 into `/tmp/xpki/certs/*` referenced by `testdata/ca-config.dev.yaml`; its
 providers are in memory (`cryptoprov.New(inmemcrypto.NewProvider(), nil)`),
 since the suite loads its keys from PEM. Only `TestNewRoot`
-(`root_kms_test.go`, `!xpki_without_aws`) generates a key in local-kms: it
+(`root_kms_test.go`, `!xpki_without_aws`) generates its root keys in
+local-kms, an ECDSA and an ML-DSA one: it
 loads the AWS KMS provider itself and is gated by `testenv.RequireTCP`;
 `TestShakenRoot`/`TestIssuerSign` use `inmemcrypto`, so the rest of the
 package runs without fixtures and in every build (XPKI-100). SoftHSM is not
@@ -1485,7 +1506,8 @@ and the `authority` OCSP tests (`parseDelegated`, `mldsa_test.go`,
 `ocsp_coverage_test.go`) pass it too.
 `TestKeyInfoKMS` (`keyinfo_kms_test.go`, `!xpki_without_aws`) is the only
 fixture test: it is gated with
-`testenv.RequireTCP` on local-kms `:14556`; `TestKeyInfoOpaqueKeys` covers
+`testenv.RequireTCP` on local-kms `:14556`, where it reads an ECDSA and an
+ML-DSA key; `TestKeyInfoOpaqueKeys` covers
 opaque signers without KMS. `bundle_input_test.go` covers the nil/empty
 input contracts of `Bundle`, `BuildBundle`, `SortBundlesByExpiration` and
 `CreateOCSPRequest`.
@@ -1654,7 +1676,8 @@ ML-DSA-44/65/87 (RFC 9964).
 Tests: `testdata/jwtprov*`, `oidc_parser*` (Google/Cognito JWKS snapshots),
 embedded real ID tokens; `Test_SignPrivateKMS` (`jwt_kms_test.go`,
 `!xpki_without_aws`) needs local-kms on `:14555`
-(`kmsConfig`, `localKMSAddr`) and is gated by `testenv.RequireTCP`; every
+(`kmsConfig`, `localKMSAddr`) and is gated by `testenv.RequireTCP`: it signs
+with an ECDSA key (`ES256`) and an ML-DSA key (`ML-DSA-65`) of the emulator; every
 other jwt test is fixture-free. `parser_coverage_test.go` covers
 configuration files, malformed tokens, real symmetric/asymmetric signing, the
 standalone symmetric provider (round trip, wrong key, tampering, kid policy,
@@ -1953,7 +1976,19 @@ IP addresses and the authority key identifier serial number;
 - **internal/version**: `build` is set by the linker (`make build` passes `-X ...internal/version.build=$(GIT_VERSION)`); otherwise `buildVersion` reads the module version from `debug.ReadBuildInfo`, else `devel-<revision>[-dirty]`, else `devel` (XPKI-097). `PopulateFromBuild` strips a leading `v`.
 - **internal/testenv**: test-only; imports `testing`. `SoftHSMConfig` is the
   per-user path of the configuration `make hsmconfig` writes, which names a module
-  the tests load (XPKI-128). `RequireTCP` dials with a 1s timeout and skips or fails (`XPKI_INTEGRATION=required`) only when the fixture is unreachable; `RequireFile` does the same for a missing fixture file and always fails on other stat errors (XPKI-100).
+  the tests load (XPKI-128). `SoftHSMConf` is the `softhsm2.conf` of that
+  fixture, `~/.xpki/softhsm2pqc/softhsm2.conf`, which names its token
+  directory. SoftHSM reads `SOFTHSM2_CONF` (`SoftHSMConfEnv`), else
+  `~/.config/softhsm2/softhsm2.conf`, which belongs to a SoftHSM the
+  distribution installed and its tokens, so `UseSoftHSMConf` sets the variable
+  to `SoftHSMConf` before a test process loads the module: a value the
+  variable already has is kept, and without the file nothing is set (a token
+  configured by hand). It changes the process environment, which a child
+  process inherits; a test needs no `SOFTHSM2_CONF` from make or the shell.
+  Calls are serialized (`softHSMConfMu`), so parallel tests set the variable
+  once, before any of them loads the module.
+  `RequireSoftHSM` is `RequireFile` on `SoftHSMConfig` followed by
+  `UseSoftHSMConf`, and returns the path. `RequireTCP` dials with a 1s timeout and skips or fails (`XPKI_INTEGRATION=required`) only when the fixture is unreachable; `RequireFile` does the same for a missing fixture file and always fails on other stat errors (XPKI-100).
 - **testca**: everything panics on failure (test-only). Defaults RSA-2048
   (`MLDSAKey(params)` generates an ML-DSA key instead; a `PrivateKey` option
   wins), NotBefore = epoch, NotAfter = +10y, subject `[TEST]`. `Chain()` includes
@@ -2025,7 +2060,10 @@ IP addresses and the authority key identifier serial number;
 - Tests: `cmd/hsm-tool/cli` uses testify mocks for providers, plus `csr_test.go`
   (`TestCsrSuite`) which needs local-kms on `:14555` (the `:14556` provider
   is loaded lazily and never called) and `authority/testdata` and is gated
-  by `testenv.RequireTCP` (XPKI-100); the file is `!xpki_without_aws`;
+  by `testenv.RequireTCP` (XPKI-100); the file is `!xpki_without_aws`; its
+  `TestMLDSA` creates a request with an ML-DSA key in KMS from
+  `csrprofiles/mldsa_server.yaml` and has the ECDSA root sign it, which a
+  profile with key encipherment refuses;
   `hsm_cli_test.go` `TestParse` builds a fresh kong parser and destination
   per case, since a reused parser keeps flags from earlier `Parse` calls
   (XPKI-101). `cmd/xpki-tool/cli` uses `x/print/testdata`,
@@ -2036,9 +2074,9 @@ IP addresses and the authority key identifier serial number;
 
 | Fixture                                                                                          | Provided by                                    | Needed by                                                                                             |
 | ------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`), token `xpki_unittest`, PIN `~/softhsm2/xpki_pin_unittest.txt` | `make hsmconfig` (`scripts/config-softhsm.sh`) | `crypto11`, `cryptoprov` (four gated tests), `csr` (`csrprov_pkcs11_test.go`, gated)                         |
-| `local-kms` on `:14555` and `:14556`                                                             | `make start-local-kms` (`docker-compose.yml`)  | `awskmscrypto` (`Test_KmsProvider` and `TestKmsProviderMLDSA`, gated; the latter skips when the emulator rejects ML-DSA key specs, as 3.11.7 does), `authority` (`TestNewRoot` only), `jwt` (`Test_SignPrivateKMS` only), `certutil` (`TestKeyInfoKMS` only, gated), `cmd/hsm-tool/cli` (`TestCsrSuite`, gated) |
-| `XPKI_PKCS11_V32_CONFIG=<token config>` and `KRYOPTIC_CONF` of a PKCS#11 v3.2 module with ML-DSA | `make kryoptic-config` (`scripts/config-kryoptic.sh`); opt-in | `crypto11` (`TestMLDSAOnPKCS11v32Token`, skipped unless set; `make test-kryoptic`)                    |
+| `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`) and `~/.xpki/softhsm2pqc/` (SoftHSM 2.7.0 from softhsm2pqc, `softhsm2.conf` at `testenv.SoftHSMConf`, token `xpki_unittest`, `pin.txt`) | `make hsmconfig` (`scripts/config-softhsm.sh`, the image of the `softhsm` service in `docker-compose.yml`) | `crypto11`, `cryptoprov` (four gated tests), `csr` (`csrprov_pkcs11_test.go`, gated) |
+| `local-kms` on `:14555` and `:14556`                                                             | `make start-local-kms` (`docker-compose.yml`)  | `awskmscrypto` (`Test_KmsProvider` and `TestKmsProviderMLDSA`, gated), `authority` (`TestNewRoot` only), `jwt` (`Test_SignPrivateKMS` only), `certutil` (`TestKeyInfoKMS` only, gated), `cmd/hsm-tool/cli` (`TestCsrSuite`, gated). Each creates an ML-DSA key too, which needs local-kms 4.0 or newer (3.11.7 refused the key specs) |
+| `XPKI_PKCS11_V32_CONFIG=<token config>` and `KRYOPTIC_CONF` of another PKCS#11 v3.2 module with ML-DSA | `make kryoptic-config` (`scripts/config-kryoptic.sh`); opt-in | `crypto11` (`TestMLDSAOnPKCS11v32Token`, skipped unless set; `make test-kryoptic`). The same flow runs on SoftHSM in `TestMLDSAOnSoftHSM` |
 | `XPKI_LIVE_AWS_KMS_REGION` (and `XPKI_LIVE_AWS_KMS_TAGSEARCH=true`), `XPKI_LIVE_GCP_KMS_KEYRING`; real credentials | the operator; opt-in, billable keys            | `awskmscrypto`, `gcpkmscrypto` (`TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign`, skipped unless set) |
 | `AWS_ACCESS_KEY_ID` etc. dummy values                                                            | `Makefile` exports                             | AWS SDK                                                                                               |
 | `/tmp/xpki/certs/*`                                                                              | `authority_test.go` via `testca`               | `authority/testdata/ca-config.dev.yaml`                                                               |
@@ -2046,12 +2084,14 @@ IP addresses and the authority key identifier serial number;
 `internal/testenv.RequireTCP` gates a fixture-dependent test: an unreachable
 fixture skips it unless `XPKI_INTEGRATION=required`, which the Makefile
 exports (so `make test`/`covtest` and CI fail); a reachable fixture always
-runs it. `internal/testenv.RequireFile` does the same for a fixture file
-(`crypto11`, `cryptoprov` and `csr` gate on the SoftHSM config). Every
+runs it. `internal/testenv.RequireFile` does the same for a fixture file,
+and `RequireSoftHSM` for the SoftHSM config, which `crypto11`, `cryptoprov`
+and `csr` gate on; it also selects the `softhsm2.conf` of the fixture
+(`UseSoftHSMConf`). Every
 fixture-dependent test in `authority`, `crypto11`, `jwt`, `cryptoprov`,
 `certutil`, `csr` and `cmd/hsm-tool/cli` is gated this way; no test fails
 hard when a fixture is missing unless `XPKI_INTEGRATION=required`
-(XPKI-100, fixed). The exceptions are the opt-in PKCS#11 v3.2 token
+(XPKI-100, fixed). The exceptions are the opt-in second PKCS#11 v3.2 token
 (`XPKI_PKCS11_V32_CONFIG`) and live KMS (`XPKI_LIVE_*`): CI provisions neither, so
 `TestMLDSAOnPKCS11v32Token` and the `TestLiveKMS*` tests skip whatever
 `XPKI_INTEGRATION` says. Each live flow also runs on the provider's fake
@@ -2100,9 +2140,14 @@ and log output paths.
   symlink, and is set to 0700. `protected_dir` refuses a fixture, configuration or
   module directory with an ancestor another user can replace: each must be owned
   by this user or root and not writable by group or others unless sticky, and the
-  physical paths are used from then on. The files are removed
+  physical paths are used from then on (`protected_dir` and the other shared
+  functions are in `scripts/fixture-lib.sh`, which both setup scripts
+  source). The files are removed
   and recreated rather than truncated, so an old mode or a symlink cannot expose
-  the PIN. Paths are made absolute, a clone goes through a temporary name, and it
+  the PIN. The token JSON may go to a sticky directory other users write to, so
+  `publish_file` writes it: a file `mktemp` creates in that directory, renamed
+  over the name (`mv -T`), which follows no symlink another user put there.
+  Paths are made absolute, a clone goes through a temporary name, and it
   replaces the token on each run. Set `KRYOPTIC_CONF` to
   `DIR/token.conf` for whatever loads the module; `make test-kryoptic` does.
 - `scripts/p11-init-token.go` (`//go:build ignore`, so not in `./...`, `go run`
@@ -2110,36 +2155,78 @@ and log output paths.
   finds the slot again by label, since a module may move an initialized token, as
   SoftHSM does. It was checked against SoftHSM.
 - `scripts/config-kryoptic_test.sh` checks the script with stub tools through
-  `make test-scripts`. The real `make kryoptic-config test-kryoptic` passed on
-  Kryoptic 1.5.4 on 2026-11-09; CI does neither.
+  `make test-scripts`, the redirection of the token JSON included (a symlink
+  to a file or to a directory, a file others can write, a directory at the
+  name). The real `make kryoptic-config test-kryoptic` passed on
+  Kryoptic 1.5.4 on 2026-11-09 and on 2026-12-07; CI does neither. Since the SoftHSM fixture
+  has ML-DSA, Kryoptic is a second implementation to check against, no longer
+  the only v3.2 token.
 
 ## SoftHSM setup scripts
 
-- `scripts/config-softhsm.sh` validates flags and tools and propagates command
-  failures. `softhsm2-util` is required; `pkcs11-tool` is required only for
-  `--list-slots`/`--list-object`. `--module` overrides discovery; Linux probes
-  standard library directories, and macOS uses `brew --prefix softhsm`.
-- New configs use the selected `--tokens-dir`; `--cfg-dir` selects the exported
-  `SOFTHSM2_CONF` for all child tools. Existing `softhsm2.conf` files are kept;
-  `--force` resets token storage and this config file, preserving other files
-  in the config directory. Token labels are matched literally, not as regexps.
-- Explicit `--pin` takes precedence over `--pin-file`. PIN files have trailing
-  CR/LF stripped; other whitespace is preserved. `--generate-pin` uses
-  `openssl rand -hex 16` only if no nonempty PIN is available, and requires
-  `--pin-file` or `--out-cfg` so the PIN is retained. PIN files and output JSON
-  are mode 0600, including pre-existing files; neither PINs nor JSON contents
-  are printed. JSON strings are escaped.
-- `scripts/config-softhsm_test.sh` runs isolated temporary-directory/stub-tool
-  regression checks via `make test-scripts`. `make hsmconfig` runs them before
-  creating the standard integration fixture, so the CI Prepare step executes
-  them. The shell tests need Bash and ordinary Unix utilities, with no HSM,
-  OpenSC, Homebrew, Python, or network dependency.
-- `make hsmconfig` builds `bin/hsm-tool` before changing the fixture, uses
-  `softhsm2-util` for token deletion/initialization, then runs `hsm key list` with
-  the generated JSON and the same `SOFTHSM2_CONF` as the setup script. This
-  verifies provider loading, PIN login and token/key enumeration through our
-  CLI; it requires Go/cgo but no OpenSC. The CLI manages keys, not token
-  initialization or deletion. The script's OpenSC listing flags remain opt-in.
+- The fixture is [softhsm2pqc](https://github.com/effective-security/softhsm2pqc):
+  SoftHSM 2.7.0 from the upstream `main` branch with ML-DSA, ML-KEM and
+  SLH-DSA, with OpenSSL linked in, for x86-64 Linux with glibc 2.38 or newer.
+  Its version is the image tag of the `softhsm` service in
+  `docker-compose.yml`. A PKCS#11 module is loaded into the process that uses
+  it, so the container is not a service: the service has a profile, which
+  keeps `docker compose up` (`make start-local-kms`) from starting it, and no
+  network.
+- `scripts/config-softhsm.sh` installs SoftHSM in `--dir` (default
+  `~/.xpki/softhsm2pqc`, `SOFTHSM_DIR` in the Makefile): `docker compose run`
+  streams `bin`, `lib` and `share/doc/softhsm2pqc` of the image's
+  `/usr/local` as a tar archive, or `--tarball` unpacks a release tarball
+  (`SOFTHSM_TARBALL`, no Docker needed). It then writes `softhsm2.conf`
+  (token directory `DIR/tokens`), a generated `pin.txt`, creates the token
+  (`--slot`, default `xpki_unittest`) with the installed `softhsm2-util`, and
+  writes the token JSON (`--out-cfg`, default `DIR/token.json`), mode 0600,
+  PINs never printed (`softhsm2-util` takes the PIN as an argument). Each run
+  installs anew and replaces the token: the installed files go through a
+  temporary directory, and the JSON is removed first and written last, so a
+  failed run leaves no configuration. The JSON is written by `publish_file`
+  (`scripts/fixture-lib.sh`): its directory, unlike `--dir`, may be a sticky
+  one other users write to, so the text goes to a file `mktemp` creates there
+  (mode 0600) and is renamed over the name with `mv -T`, which follows no
+  symlink and does not move the file into a directory a symlink names.
+- The fixture is apart from a SoftHSM the distribution installed: its own
+  module, `softhsm2.conf` and token directory, and nothing under
+  `~/.config/softhsm2` or `~/softhsm2` is read or written. A process that
+  loads the module needs `SOFTHSM2_CONF=DIR/softhsm2.conf`; the tests set it
+  through `testenv.UseSoftHSMConf`, and `make hsmconfig` sets it for
+  `hsm-tool`. Without the variable the module reads
+  `~/.config/softhsm2/softhsm2.conf` when that file exists, as every SoftHSM
+  does, and so opens the tokens of the distribution's SoftHSM: `hsm-tool`
+  then fails with `CKR_PIN_INCORRECT` on the `xpki_unittest` token an earlier
+  `make hsmconfig` left there, or finds no token (seen on 2026-12-07).
+- One token serves every test process of a run (`crypto11`, `cryptoprov`
+  and `csr` run at once, and `crypto11` re-executes itself), and every run of
+  this user. SoftHSM shows a process the key objects another one is creating
+  or destroying, where a listing that reads them fails (XPKI-133): a test
+  that needs its own key lists by exact label or asks for the key by ID, and
+  two runs at once, or `make hsmconfig` during a run, disturb each other.
+- `--dir` must be empty or hold the `.xpki-softhsm` marker of an earlier run,
+  since the script removes `bin`, `lib`, `share` and `tokens` there. It must
+  be a directory this user owns, not a symlink, and is set to 0700;
+  `protected_dir` (`scripts/fixture-lib.sh`, shared with the Kryoptic script)
+  refuses a fixture or configuration directory with an ancestor another user
+  can replace, and the physical paths are used from then on. The emptiness is
+  checked and the marker written before the directory of `--out-cfg` is
+  created, so the configuration may be in a directory under `--dir`
+  (`--out-cfg DIR/config/token.json`), and the run after one that stopped
+  early takes its directory again.
+- `scripts/config-softhsm_test.sh` checks the script through
+  `make test-scripts` with a stub `docker` that serves a stub softhsm2pqc: no
+  Docker, SoftHSM or network. It also checks that `docker-compose.yml` has
+  the `softhsm` service. `make hsmconfig` runs it before creating the
+  fixture, so the CI Prepare step executes it. Its cases include a
+  configuration under `--dir` and the redirection of the token JSON in a
+  sticky directory (a symlink to a file or to a directory, a file others can
+  write, a directory at the name).
+- `make hsmconfig` builds `bin/hsm-tool` before changing the fixture, runs
+  the script, then runs `hsm key list` with the generated JSON and the
+  `softhsm2.conf` of the fixture. This verifies provider loading, PIN login
+  and token/key enumeration through our CLI; it requires Go/cgo and Docker
+  (or `SOFTHSM_TARBALL`), and no installed SoftHSM or OpenSC.
 
 ## Build and CI
 
@@ -2172,9 +2259,15 @@ and log output paths.
   `Documentation/cli/` (run `make build` first; the `cli/` directory must exist). `make all` = clean, tools, generate, change_log,
   start-local-kms, hsmconfig, covtest.
 - `docker-compose.yml` (`make start-local-kms`, project `xpki-kms`) runs two
-  `nsmithuk/local-kms:3.11.7` containers on the project's default network,
+  `nsmithuk/local-kms:4.0.0-rc.2` containers on the project's default network,
   publishing `:14555` and `:14556`; no static addresses, no `version:` key
-  (XPKI-098). The emulator keeps its keys in memory, so `--force-recreate`
+  (XPKI-098). The tag is a release candidate: 4.0 is the first local-kms with
+  the ML-DSA key specs, which the tests of five packages use. Its third service, `softhsm`
+  (`effectivesecurity/softhsm2pqc:0.1.6`), is never started: it has the
+  profile `hsmconfig` and is run once by `scripts/config-softhsm.sh`
+  ([SoftHSM setup scripts](#softhsm-setup-scripts)); bump its tag
+  deliberately too, and rerun `make hsmconfig` and the `crypto11`,
+  `cryptoprov` and `csr` suites. The emulator keeps its keys in memory, so `--force-recreate`
   starts from an empty key store. Bump the image tag deliberately and rerun
   the KMS-dependent suites (`awskmscrypto`, `authority`, `jwt`, `certutil`,
   `cmd/hsm-tool/cli`).
@@ -2187,8 +2280,9 @@ and log output paths.
   `Documentation/`) or that duplicates an already successful run; pushes,
   schedules and releases never skip. The `UnitTest` job runs only when
   `should_skip != 'true'` (XPKI-094): `make tools`, `make lint`,
-  `make test-tags` (the reduced builds, before any fixture exists), `apt-get
-  install softhsm2`, `make vars generate hsmconfig start-local-kms`, `make
+  `make test-tags` (the reduced builds, before any fixture exists),
+  `make vars generate hsmconfig start-local-kms` (SoftHSM comes out of the
+  softhsm2pqc image, the runner installs none), `make
   covtest`, `git diff --exit-code` (the build must leave the checkout
   unchanged), then the PR status "code cov" (success when total coverage is
   strictly greater than `MIN_TESTCOV=90`). When the job is skipped for a PR,

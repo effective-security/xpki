@@ -34,39 +34,9 @@ by group or others unless sticky, like /tmp.
 USAGE
 }
 
-die() { printf '%s\n' "$*" >&2; exit 1; }
-require_tool() { command -v "$1" >/dev/null || die "Please install $1"; }
-
-# The configuration is read from other directories, so its paths are absolute.
-absolute() {
-    case "$1" in
-        /*) printf '%s' "$1" ;;
-        *) printf '%s/%s' "$PWD" "$1" ;;
-    esac
-}
-
-# protected_dir prints the physical path of the directory $1, which has no
-# symlink left to swap, after checking it and every ancestor. Whoever can rename
-# one of them can substitute what it holds, whatever the fixture's own owner and
-# mode say. Assign its output on its own line, for set -e to see a refusal.
-protected_dir() {
-    local physical dir
-    physical=$(cd -- "$1" && pwd -P) || die "not a directory: $1"
-    dir=$physical
-    while :; do
-        [[ -n $(find "$dir" -maxdepth 0 \( -user 0 -o -user "$UID" \) \
-            \( \( ! -perm -020 ! -perm -002 \) -o -perm -1000 \)) ]] \
-            || die "other users can replace $dir: fix its owner or mode, or choose another location"
-        [[ "$dir" != / ]] || break
-        dir=$(dirname -- "$dir")
-    done
-    printf '%s' "$physical"
-}
-
-# A quote, backslash or control character would break the TOML and JSON below.
-require_plain_path() {
-    [[ "$2" != *[\"\\[:cntrl:]]* ]] || die "invalid $1: $2"
-}
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+# die, require_tool, absolute, protected_dir, require_plain_path, publish_file
+. "$script_dir/fixture-lib.sh"
 
 MODULE=
 VERSION=$KRYOPTIC_VERSION_DEFAULT
@@ -95,7 +65,6 @@ DIR=$(absolute "$DIR")
 CONFIG_FILE=$(absolute "${CONFIG_FILE:-$DIR/$CONFIG_NAME_DEFAULT}")
 if [[ -n "$MODULE" ]]; then MODULE=$(absolute "$MODULE"); fi
 
-script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 config_dir=$(dirname -- "$CONFIG_FILE")
 mkdir -p -- "$DIR" "$config_dir"
 # The directory holds a PIN and a build that gets run: it has to be this user's
@@ -133,6 +102,7 @@ require_plain_path 'module path' "$MODULE"
 
 require_tool go
 require_tool openssl
+require_tool mktemp
 
 PIN_FILE="$DIR/pin.txt"
 export KRYOPTIC_CONF="$DIR/token.conf"
@@ -150,7 +120,9 @@ printf '[[slots]]\nslot = %d\ndbtype = "sqlite"\ndbargs = "%s/token.sql"\n' \
 (cd -- "$script_dir/.." && go run scripts/p11-init-token.go \
     --module "$MODULE" --slot "$TOKEN_SLOT" --label "$TOKEN_LABEL" --pin-file "$PIN_FILE")
 
-printf '{"Manufacturer":"SoftHSM","Path":"%s","TokenLabel":"%s","Pin":"file:%s"}\n' \
-    "$MODULE" "$TOKEN_LABEL" "$PIN_FILE" > "$CONFIG_FILE"
+# Its directory may be shared with other users, unlike DIR: see publish_file.
+printf -v config '{"Manufacturer":"SoftHSM","Path":"%s","TokenLabel":"%s","Pin":"file:%s"}' \
+    "$MODULE" "$TOKEN_LABEL" "$PIN_FILE"
+publish_file "$CONFIG_FILE" "$config"
 printf 'Token configuration written to %s\n' "$CONFIG_FILE"
 printf 'Run with: KRYOPTIC_CONF=%s XPKI_PKCS11_V32_CONFIG=%s\n' "$KRYOPTIC_CONF" "$CONFIG_FILE"

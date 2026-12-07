@@ -23,7 +23,7 @@ var softHSMConfig = testenv.SoftHSMConfig()
 // (XPKI-100); a present config must load.
 func loadProvider(t *testing.T) cryptoprov.Provider {
 	t.Helper()
-	testenv.RequireFile(t, "SoftHSM config", softHSMConfig)
+	testenv.RequireSoftHSM(t)
 	p, err := cryptoprov.LoadProvider(softHSMConfig)
 	require.NoError(t, err)
 
