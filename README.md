@@ -245,6 +245,22 @@ if err != nil {
 signer, err := crypto.NewSignerFromFromFile(ctx, "/etc/xpki/ca.key")
 ```
 
+### List the providers
+
+`Providers` returns the default provider, then the others in the order of
+their configurations. `Type` is the kind of the backend (`pkcs11`, `aws`,
+`gcp`, `inmem`) and `Region` the AWS Region or the location of the Google
+Cloud key ring; a PKCS#11 token and the in-memory provider return
+`cryptoprov.RegionLocal` (`local`).
+
+```go
+for _, p := range crypto.Providers() {
+    fmt.Println(p.Manufacturer(), p.Model(), p.Type(), p.Region())
+}
+// SoftHSM SoftHSM v2 pkcs11 local
+// AWSKMS KMS aws us-west-2
+```
+
 ### List and describe keys
 
 A provider that is a `cryptoprov.KeyManager` lists its keys by page and

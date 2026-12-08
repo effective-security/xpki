@@ -38,7 +38,7 @@ An extension without a registered type, or with a value that does not decode, is
 
 
 <a name="CertAndKey"></a>
-## func [CertAndKey](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L215>)
+## func [CertAndKey](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L217>)
 
 ```go
 func CertAndKey(w io.Writer, key, csrBytes, cert []byte)
@@ -56,7 +56,7 @@ func Certificate(w io.Writer, crt *x509.Certificate, verboseExtensions bool)
 Certificate prints cert details. With verboseExtensions it also prints every extension, decoded when the oid package has a type for it \(see Extensions\).
 
 <a name="CertificateList"></a>
-## func [CertificateList](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L153>)
+## func [CertificateList](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L155>)
 
 ```go
 func CertificateList(w io.Writer, crl *x509.RevocationList)
@@ -65,7 +65,7 @@ func CertificateList(w io.Writer, crl *x509.RevocationList)
 CertificateList prints CRL details
 
 <a name="CertificateRequest"></a>
-## func [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L104>)
+## func [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L106>)
 
 ```go
 func CertificateRequest(w io.Writer, crt *x509.CertificateRequest)
@@ -92,7 +92,7 @@ func Extensions(w io.Writer, list []pkix.Extension)
 Extensions prints X.509 extensions as a YAML list in the form of the extensions of a certificate profile: the id with the registered name as a comment, the critical flag, and the content decoded by the type the oid package has for the extension. An extension without a type, or with a value that does not decode, is printed with its DER in hex. Content that encodes to other bytes than the extension has \(a value that is not DER, or that has other string types than this module writes\) has the original bytes in a comment.
 
 <a name="JSON"></a>
-## func [JSON](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L234>)
+## func [JSON](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L236>)
 
 ```go
 func JSON(w io.Writer, v any)
@@ -101,7 +101,7 @@ func JSON(w io.Writer, v any)
 JSON prints json
 
 <a name="OCSPResponse"></a>
-## func [OCSPResponse](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L178>)
+## func [OCSPResponse](<https://github.com/effective-security/xpki/blob/main/x/print/certutil.go#L180>)
 
 ```go
 func OCSPResponse(w io.Writer, res *ocsp.Response, verboseExtensions bool)

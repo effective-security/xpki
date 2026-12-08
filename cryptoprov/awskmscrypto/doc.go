@@ -10,7 +10,9 @@
 // The token config Attributes field carries comma separated "Name=value"
 // settings, all optional:
 //
-//   - Endpoint=<url> and Region=<region> select the KMS endpoint;
+//   - Endpoint=<url> and Region=<region> select the KMS endpoint.
+//     Provider.Region returns the Region of the client: this attribute, or
+//     the one of the SDK chain when it is not set;
 //   - TagSearch=true answers a tag filter with the Resource Groups Tagging
 //     API and makes GenerateKey write the xpki-label, xpki-type, xpki-size
 //     and xpki-usage tags (TaggingEndpoint=<url> is the endpoint of that

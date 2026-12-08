@@ -163,11 +163,79 @@ func TestCryptoAdd_ValueProviders(t *testing.T) {
 	assertIs(t, err, cryptoprov.ErrDuplicateProvider)
 }
 
+// assertProviders checks that got has exactly the instances of want, in
+// order.
+func assertProviders(t *testing.T, want, got []cryptoprov.Provider) {
+	t.Helper()
+	require.Len(t, got, len(want))
+	for i, p := range want {
+		assert.Same(t, p, got[i], "provider %d: %s", i, got[i].Manufacturer())
+	}
+}
+
+func TestCrypto_Providers(t *testing.T) {
+	t.Parallel()
+
+	def := newNamedProvider("default", "m")
+	a := newNamedProvider("a", "m")
+	b := newNamedProvider("b", "m")
+
+	t.Run("default only", func(t *testing.T) {
+		t.Parallel()
+		cp, err := cryptoprov.New(def, nil)
+		require.NoError(t, err)
+		assertProviders(t, []cryptoprov.Provider{def}, cp.Providers())
+	})
+
+	t.Run("default first then the order of Add", func(t *testing.T) {
+		t.Parallel()
+		// the default and b are given twice, and each is listed once
+		cp, err := cryptoprov.New(def, []cryptoprov.Provider{b, def, a, b})
+		require.NoError(t, err)
+		assertProviders(t, []cryptoprov.Provider{def, b, a}, cp.Providers())
+
+		c := newNamedProvider("a", "other")
+		require.NoError(t, cp.Add(c))
+		require.NoError(t, cp.Add(def))
+		require.NoError(t, cp.Add(a))
+		assertProviders(t, []cryptoprov.Provider{def, b, a, c}, cp.Providers())
+
+		// a provider that Add refuses is not listed
+		require.Error(t, cp.Add(newNamedProvider("a", "m")))
+		require.Error(t, cp.Add(newNamedProvider("default", "m")))
+		assertProviders(t, []cryptoprov.Provider{def, b, a, c}, cp.Providers())
+	})
+
+	t.Run("the result is a copy", func(t *testing.T) {
+		t.Parallel()
+		cp, err := cryptoprov.New(def, []cryptoprov.Provider{a})
+		require.NoError(t, err)
+
+		list := cp.Providers()
+		list[0], list[1] = nil, nil
+		// an append to the result must not reach the next provider added
+		_ = append(list[:len(list):cap(list)], newNamedProvider("x", "m"))
+		require.NoError(t, cp.Add(b))
+		assertProviders(t, []cryptoprov.Provider{def, a, b}, cp.Providers())
+	})
+
+	t.Run("type and region", func(t *testing.T) {
+		t.Parallel()
+		cp, err := cryptoprov.New(def, []cryptoprov.Provider{a})
+		require.NoError(t, err)
+		for _, p := range cp.Providers() {
+			assert.Equal(t, cryptoprov.ProviderTypeInMemory, p.Type(), p.Manufacturer())
+			assert.Equal(t, cryptoprov.RegionLocal, p.Region(), p.Manufacturer())
+		}
+	})
+}
+
 func TestCrypto_ZeroValue(t *testing.T) {
 	t.Parallel()
 
 	var cp cryptoprov.Crypto
 	assert.Nil(t, cp.Default())
+	assert.Empty(t, cp.Providers())
 
 	_, err := cp.ByManufacturer("a", "m")
 	assert.EqualError(t, err, `provider for "a" and model "m" not found`)
@@ -177,6 +245,7 @@ func TestCrypto_ZeroValue(t *testing.T) {
 	got, err := cp.ByManufacturer("a", "m")
 	require.NoError(t, err)
 	assert.Same(t, a, got)
+	assertProviders(t, []cryptoprov.Provider{a}, cp.Providers())
 }
 
 const closerManufacturer = "cryptoprov-test-closer"

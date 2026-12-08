@@ -95,8 +95,10 @@ This package is based on github.com/ThalesIgnite/crypto11 with modifications for
   - [func \(lib \*PKCS11Lib\) Manufacturer\(\) string](<#PKCS11Lib.Manufacturer>)
   - [func \(lib \*PKCS11Lib\) Model\(\) string](<#PKCS11Lib.Model>)
   - [func \(lib \*PKCS11Lib\) NewSession\(slot uint\) \(pkcs11.SessionHandle, error\)](<#PKCS11Lib.NewSession>)
+  - [func \(lib \*PKCS11Lib\) Region\(\) string](<#PKCS11Lib.Region>)
   - [func \(lib \*PKCS11Lib\) Token\(slotID uint\) \(cryptoprov.KeyManager, error\)](<#PKCS11Lib.Token>)
   - [func \(lib \*PKCS11Lib\) TokensInfo\(\) \(\[\]\*SlotTokenInfo, error\)](<#PKCS11Lib.TokensInfo>)
+  - [func \(lib \*PKCS11Lib\) Type\(\) cryptoprov.ProviderType](<#PKCS11Lib.Type>)
 - [type PKCS11Object](<#PKCS11Object>)
   - [func \(o \*PKCS11Object\) Handle\(\) pkcs11.ObjectHandle](<#PKCS11Object.Handle>)
 - [type PKCS11PrivateKey](<#PKCS11PrivateKey>)
@@ -295,7 +297,7 @@ func (lib *PKCS11Lib) CurrentSlotID() uint
 CurrentSlotID returns current slot ID
 
 <a name="PKCS11Lib.DestroyKey"></a>
-### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L165>)
+### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L176>)
 
 ```go
 func (lib *PKCS11Lib) DestroyKey(ctx context.Context, keyID string) error
@@ -513,7 +515,7 @@ func (lib *PKCS11Lib) IdentifyKey(ctx context.Context, priv crypto.PrivateKey) (
 IdentifyKey returns the ID and label for a private key. A key GenerateKey returned carries them; for any other key of this package they are read from the token, and ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.KeyInfo"></a>
-### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L157>)
+### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L168>)
 
 ```go
 func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error)
@@ -522,7 +524,7 @@ func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptopr
 KeyInfo describes the private key with CKA\_ID keyID on the token lib is logged in to: every field of the Metadata and State groups and, with cryptoprov.KeyFieldPublicKey, the PEM public key of its pair. A key the token does not have is a wrapped cryptoprov.ErrKeyNotFound. ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.ListKeys"></a>
-### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L148>)
+### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L159>)
 
 ```go
 func (lib *PKCS11Lib) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error)
@@ -537,7 +539,7 @@ The page token is the offset in the search order of the token, so a key created 
 It uses its own read\-only session rather than a pooled RW one, so a write\-protected token can still be listed. Private keys are visible only to a logged\-in session, and a logged\-out token lists none without an error, so the session state is checked first and the token is logged in again when needed \(XPKI\-110\).
 
 <a name="PKCS11Lib.ListTokens"></a>
-### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L65>)
+### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L76>)
 
 ```go
 func (lib *PKCS11Lib) ListTokens(ctx context.Context) ([]cryptoprov.TokenInfo, error)
@@ -572,8 +574,17 @@ func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error)
 
 NewSession opens a new RW session on slot. The caller owns the session and must close it with Ctx.CloseSession before Close is called.
 
+<a name="PKCS11Lib.Region"></a>
+### func \(\*PKCS11Lib\) [Region](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L42>)
+
+```go
+func (lib *PKCS11Lib) Region() string
+```
+
+Region returns cryptoprov.RegionLocal: the PKCS\#11 module runs in the process, wherever the HSM behind it is.
+
 <a name="PKCS11Lib.Token"></a>
-### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L92>)
+### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L103>)
 
 ```go
 func (lib *PKCS11Lib) Token(slotID uint) (cryptoprov.KeyManager, error)
@@ -589,6 +600,15 @@ func (lib *PKCS11Lib) TokensInfo() ([]*SlotTokenInfo, error)
 ```
 
 TokensInfo returns list of tokens
+
+<a name="PKCS11Lib.Type"></a>
+### func \(\*PKCS11Lib\) [Type](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L36>)
+
+```go
+func (lib *PKCS11Lib) Type() cryptoprov.ProviderType
+```
+
+Type returns cryptoprov.ProviderTypePKCS11.
 
 <a name="PKCS11Object"></a>
 ## type [PKCS11Object](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L166-L179>)

@@ -82,6 +82,8 @@ func TestInitCredentialsFromEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, awskmscrypto.ProviderName, provider.Manufacturer())
 	assert.Equal(t, "unit", provider.Model())
+	assert.Equal(t, cryptoprov.ProviderTypeAWS, provider.Type())
+	assert.Equal(t, "eu-west-2", provider.Region())
 	assert.Same(t, client, awskmscrypto.Client(provider.(*awskmscrypto.Provider)))
 
 	assert.Equal(t, "eu-west-2", cfg.Region)
@@ -112,9 +114,10 @@ func TestInitCredentialsFromSharedConfig(t *testing.T) {
 	t.Setenv("AWS_CONFIG_FILE", configFile)
 	cfg, opts := captureFactory(t, newFakeKMS())
 
-	_, err := awskmscrypto.Init(tokenCfg(""))
+	provider, err := awskmscrypto.Init(tokenCfg(""))
 	require.NoError(t, err)
 	assert.Equal(t, "ap-south-1", cfg.Region, "region from the shared config")
+	assert.Equal(t, "ap-south-1", provider.Region(), "the provider reports the resolved region")
 	assert.Nil(t, opts.BaseEndpoint, "no endpoint attribute, no endpoint override")
 
 	creds, err := cfg.Credentials.Retrieve(context.Background())
@@ -125,18 +128,34 @@ func TestInitCredentialsFromSharedConfig(t *testing.T) {
 
 // TestInitRegionPrecedence checks that the Region attribute overrides the
 // environment region, and that the environment sets the region otherwise.
+// Provider.Region is the region of the client in both cases.
 func TestInitRegionPrecedence(t *testing.T) {
 	isolateAWSEnv(t)
 	t.Setenv("AWS_REGION", "us-east-1")
 	cfg, _ := captureFactory(t, newFakeKMS())
 
-	_, err := awskmscrypto.Init(tokenCfg("Region=eu-central-1"))
+	provider, err := awskmscrypto.Init(tokenCfg("Region=eu-central-1"))
 	require.NoError(t, err)
 	assert.Equal(t, "eu-central-1", cfg.Region)
+	assert.Equal(t, "eu-central-1", provider.Region())
 
-	_, err = awskmscrypto.Init(tokenCfg("Endpoint=http://localhost:14556"))
+	provider, err = awskmscrypto.Init(tokenCfg("Endpoint=http://localhost:14556"))
 	require.NoError(t, err)
 	assert.Equal(t, "us-east-1", cfg.Region)
+	assert.Equal(t, "us-east-1", provider.Region())
+}
+
+// TestInitNoRegion checks that a provider whose configuration names no
+// Region loads, as before, and reports an empty one.
+func TestInitNoRegion(t *testing.T) {
+	isolateAWSEnv(t)
+	cfg, _ := captureFactory(t, newFakeKMS())
+
+	provider, err := awskmscrypto.Init(tokenCfg(""))
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Region)
+	assert.Empty(t, provider.Region())
+	assert.Equal(t, cryptoprov.ProviderTypeAWS, provider.Type())
 }
 
 // TestInitErrors checks the Init failures: a factory without a client and

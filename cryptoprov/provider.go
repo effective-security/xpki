@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"maps"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -89,25 +90,75 @@ type TokenManager interface {
 	Token(slotID uint) (KeyManager, error)
 }
 
+// ProviderType is the kind of backend a Provider keeps its keys in. It tells
+// an application what Manufacturer and Model do not: those are names a token
+// configuration chooses, and a PKCS#11 token has the names of its vendor.
+// The providers of this module have the types below; a provider of another
+// module may return a value of its own.
+type ProviderType string
+
+const (
+	// ProviderTypePKCS11 is a PKCS#11 token, an HSM or a software token:
+	// the crypto11 provider.
+	ProviderTypePKCS11 ProviderType = "pkcs11"
+	// ProviderTypeAWS is AWS KMS: the awskmscrypto provider.
+	ProviderTypeAWS ProviderType = "aws"
+	// ProviderTypeGCP is Google Cloud KMS: the gcpkmscrypto provider.
+	ProviderTypeGCP ProviderType = "gcp"
+	// ProviderTypeInMemory is a provider that keeps its keys in the memory
+	// of the process: inmemcrypto and testprov.
+	ProviderTypeInMemory ProviderType = "inmem"
+)
+
+// RegionLocal is the Provider.Region of a provider that is not a regional
+// service: a PKCS#11 token, whose module runs in the process, and the
+// in-memory providers.
+const RegionLocal = "local"
+
 // Provider is a key backend: a PKCS#11 token, a cloud KMS or an in-process
-// store. Manufacturer and Model identify it in Crypto and in key URIs.
+// store. Manufacturer and Model identify it in Crypto and in key URIs; Type
+// and Region describe it to an application that lists the providers it has
+// (Crypto.Providers). The four methods make no request to the backend and
+// return the same values for the life of the provider.
 type Provider interface {
 	KeyGenerator
+	// Manufacturer is the manufacturer name of the token configuration,
+	// which selected the loader of the provider.
 	Manufacturer() string
+	// Model is the model name of the token configuration. With
+	// Manufacturer it is the identity of the provider in Crypto.
 	Model() string
+	// Type is the kind of the backend: ProviderTypePKCS11, ProviderTypeAWS,
+	// ProviderTypeGCP or ProviderTypeInMemory for a provider of this
+	// module.
+	Type() ProviderType
+	// Region is where a cloud provider keeps its keys: the AWS Region
+	// ("us-west-2") or the Google Cloud location of the key ring
+	// ("us-east1", "global"). It is empty when the configuration of a cloud
+	// provider names none, and RegionLocal for a provider that is not a
+	// regional service.
+	Region() string
 }
 
 // Crypto exposes instances of Provider, found by manufacturer and model.
 // It is safe for concurrent use: Add may run while other goroutines call
-// ByManufacturer or LoadPrivateKey.
+// ByManufacturer, Providers or LoadPrivateKey.
 type Crypto struct {
 	provider   Provider
 	defaultKey providerKey
 
-	// lock serializes Add. byManufacturer is copied on write and never
-	// modified once published, so lookups do not lock.
-	lock           sync.Mutex
-	byManufacturer atomic.Pointer[map[providerKey]Provider]
+	// lock serializes Add. The set is copied on write and never modified
+	// once published, so lookups do not lock.
+	lock      sync.Mutex
+	providers atomic.Pointer[providerSet]
+}
+
+// providerSet has the providers added to a Crypto, without the default one.
+// A published set is immutable.
+type providerSet struct {
+	byKey map[providerKey]Provider
+	// ordered has the providers of byKey in the order they were added.
+	ordered []Provider
 }
 
 // providerKey identifies a provider in Crypto.
@@ -154,6 +205,20 @@ func (c *Crypto) Default() Provider {
 	return c.provider
 }
 
+// Providers returns every provider of c: the default one first, then the
+// others in the order they were added, which for Load is the order of the
+// configurations. Each provider is listed once. The slice is a copy that
+// the caller may change. It does not lock and may run concurrently with
+// Add; a provider added meanwhile is in this result or in the next one.
+func (c *Crypto) Providers() []Provider {
+	added := c.registered().ordered
+	list := make([]Provider, 0, len(added)+1)
+	if c.provider != nil {
+		list = append(list, c.provider)
+	}
+	return append(list, added...)
+}
+
 // Add registers p for lookup by its manufacturer and model. Adding the same
 // provider again, including the default one, is a no-op when its dynamic
 // value is comparable, such as a pointer; the provider types in this module
@@ -169,23 +234,30 @@ func (c *Crypto) Add(p Provider) error {
 	}
 
 	key := keyOf(p)
-	if c.provider != nil && key == c.defaultKey && !sameProvider(p, c.provider) {
+	if c.provider != nil && key == c.defaultKey {
+		// the default provider is found first and is not kept in the set
+		if sameProvider(p, c.provider) {
+			return nil
+		}
 		return duplicateProviderError(key)
 	}
 
 	c.lock.Lock()
 	current := c.registered()
-	if existing, ok := current[key]; ok {
+	if existing, ok := current.byKey[key]; ok {
 		c.lock.Unlock()
 		if sameProvider(p, existing) {
 			return nil
 		}
 		return duplicateProviderError(key)
 	}
-	next := make(map[providerKey]Provider, len(current)+1)
-	maps.Copy(next, current)
-	next[key] = p
-	c.byManufacturer.Store(&next)
+	next := &providerSet{
+		byKey:   make(map[providerKey]Provider, len(current.byKey)+1),
+		ordered: append(slices.Clip(current.ordered), p),
+	}
+	maps.Copy(next.byKey, current.byKey)
+	next.byKey[key] = p
+	c.providers.Store(next)
 	c.lock.Unlock()
 
 	logger.KV(xlog.NOTICE,
@@ -206,20 +278,23 @@ func (c *Crypto) ByManufacturer(manufacturer, model string) (Provider, error) {
 		return c.provider, nil
 	}
 
-	p, ok := c.registered()[key]
+	p, ok := c.registered().byKey[key]
 	if !ok {
 		return nil, errors.Errorf("provider for %q and model %q not found", manufacturer, model)
 	}
 	return p, nil
 }
 
-// registered returns the published providers map, nil before the first Add.
-// The caller must not modify it.
-func (c *Crypto) registered() map[providerKey]Provider {
-	if m := c.byManufacturer.Load(); m != nil {
-		return *m
+// emptyProviders is the set of a Crypto before the first Add.
+var emptyProviders = &providerSet{}
+
+// registered returns the published set of added providers, never nil. The
+// caller must not modify it.
+func (c *Crypto) registered() *providerSet {
+	if set := c.providers.Load(); set != nil {
+		return set
 	}
-	return nil
+	return emptyProviders
 }
 
 func duplicateProviderError(key providerKey) error {

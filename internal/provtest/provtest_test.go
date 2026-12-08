@@ -22,6 +22,8 @@ func TestReferenceProvider(t *testing.T) {
 				New: func(*testing.T) cryptoprov.Provider {
 					return inmemcrypto.NewProvider()
 				},
+				Type:           cryptoprov.ProviderTypeInMemory,
+				Region:         cryptoprov.RegionLocal,
 				Tags:           true,
 				Encrypt:        true,
 				MLDSA:          true,

@@ -319,7 +319,9 @@ type Provider struct {
 	// tagClient is nil unless the TagSearch attribute is on.
 	tagClient TaggingClient
 	endpoint  string
-	region    string
+	// region is the AWS Region of the client, empty when the configuration
+	// names none.
+	region string
 
 	// labelScan makes a label filter describe every key instead of looking
 	// the label up through its alias (the LabelSearch=scan attribute).
@@ -356,6 +358,9 @@ func Init(tc cryptoprov.TokenConfig) (*Provider, error) {
 	if err != nil {
 		return nil, errors.WithMessage(err, "failed to load AWS configuration")
 	}
+	// the Region of the requests: the attribute, or the one of the SDK
+	// chain (AWS_REGION, the shared config) when the attribute is not set
+	opts.region = cfg.Region
 
 	var kmsops []func(*kms.Options)
 	if opts.endpoint != "" {
@@ -423,6 +428,19 @@ func (p *Provider) Manufacturer() string {
 // Model returns model for the provider
 func (p *Provider) Model() string {
 	return p.tc.Model()
+}
+
+// Type returns cryptoprov.ProviderTypeAWS.
+func (p *Provider) Type() cryptoprov.ProviderType {
+	return cryptoprov.ProviderTypeAWS
+}
+
+// Region returns the AWS Region of the keys: the Region attribute of the
+// token config, or the one the default AWS SDK chain resolved (AWS_REGION,
+// the shared config) when the attribute is not set. It is empty when
+// neither names a Region.
+func (p *Provider) Region() string {
+	return p.region
 }
 
 // tagSearch reports whether the Resource Groups Tagging API is on.

@@ -78,9 +78,11 @@ func Certificate(w io.Writer, crt *x509.Certificate, verboseExtensions bool) {
 			_, _ = fmt.Fprintf(w, "  - %s\n", n)
 		}
 	}
-	_, _ = fmt.Fprintf(w, "CA: %t\n", crt.IsCA)
-	_, _ = fmt.Fprintf(w, "  Basic Constraints Valid: %t\n", crt.BasicConstraintsValid)
-	_, _ = fmt.Fprintf(w, "  Max Path: %d\n", crt.MaxPathLen)
+	if crt.IsCA {
+		_, _ = fmt.Fprintf(w, "CA: %t\n", crt.IsCA)
+		_, _ = fmt.Fprintf(w, "  Basic Constraints Valid: %t\n", crt.BasicConstraintsValid)
+		_, _ = fmt.Fprintf(w, "  Max Path: %d\n", crt.MaxPathLen)
+	}
 
 	if verboseExtensions && len(crt.Extensions) > 0 {
 		_, _ = fmt.Fprintf(w, "Extensions:\n")
