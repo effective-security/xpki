@@ -4,10 +4,11 @@
 # 14). It reads the package graph with `go list` and never modifies the
 # checkout, so `make lint` and CI can run it.
 #
-#   1. Library packages: no package but the provider packages and
-#      cmd/hsm-tool depends on a backend SDK or on a provider package that
-#      brings one. An application that imports cryptoprov, csr, authority,
-#      certutil or jwt links only the providers it imports itself.
+#   1. Library packages: no package but the provider packages,
+#      cryptoprov/loader and cmd/hsm-tool depends on a backend SDK or on a
+#      provider package that brings one. An application that imports
+#      cryptoprov, csr, authority, certutil or jwt links only the providers
+#      it imports itself; one that imports cryptoprov/loader links them all.
 #   2. Reduced builds: with the build tag of a provider, and for PKCS#11
 #      also without cgo, no package and no test depends on the SDK of that
 #      provider.
@@ -25,9 +26,10 @@ AWS_SDK='^github\.com/aws/'
 GCP_SDK='^(cloud\.google\.com|google\.golang\.org|github\.com/googleapis)/|^github\.com/google/s2a-go'
 PKCS11_SDK='^github\.com/miekg/pkcs11'
 
-# The packages that may link an SDK: the providers and the tool for all of them.
+# The packages that may link an SDK: the providers, the loader of all of
+# them, and the tool for all of them.
 PROVIDER_PACKAGES="^${MODULE}/(crypto11|cryptoprov/awskmscrypto|cryptoprov/gcpkmscrypto)\$"
-SDK_USERS="^${MODULE}/(crypto11|cryptoprov/awskmscrypto|cryptoprov/gcpkmscrypto|cmd/hsm-tool|cmd/hsm-tool/cli)\$"
+SDK_USERS="^${MODULE}/(crypto11|cryptoprov/awskmscrypto|cryptoprov/gcpkmscrypto|cryptoprov/loader|cmd/hsm-tool|cmd/hsm-tool/cli)\$"
 
 failed=0
 

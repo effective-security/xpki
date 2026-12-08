@@ -48,6 +48,7 @@ flowchart LR
 | Key management types | `keys.go`, `errors.go`  | `KeyInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, the requests, `AllKeys`, and the helpers for provider authors (`PageKeys`, page tokens, `MarkError`).                                                                                                           |
 | `Crypto`             | `provider.go`           | Registry of loaded providers: one default plus lookup by manufacturer and model, and `Providers()`, the list of them. Resolves `pkcs11:` key URIs to a provider and a key. |
 | Loader registry      | `loader.go`             | Process-global map manufacturer → `ProviderLoader`, filled by backend `init()`; `LoadProvider`/`Load` turn config files into providers.                                                                                                                                      |
+| Application loader   | `loader/loader.go`      | `cryptoprov/loader`: one configuration file (`default`, `providers`, `pkcs11_manufacturers`) to a `*Crypto`. Imports every provider and registers `crypto11.LoadProvider` under the PKCS#11 vendor names the file lists. |
 | `TokenConfig`        | `config.go`             | The small JSON/YAML token file: manufacturer, model, module path, token serial/label, PIN (literal or `file:`), free-form `Attributes` for KMS options.                                                                                                                      |
 | Key URI              | `uri.go`                | RFC 7512 `pkcs11:` URI parser. A private key is addressed by manufacturer, model, serial, token, `id` and `type=private`; the URI is what `ExportKey` returns for non-exportable keys and what issuer and JWT configs store in place of a PEM key.                           |
 | PEM / TLS helpers    | `utils.go`, `signer.go` | `LoadPrivateKey` accepts a PEM key or a key URI; `ParsePrivateKeyDER` accepts PKCS#8, PKCS#1 and SEC1; `TLSKeyPair` pairs a chain with either kind of key.                                                                                                                   |
@@ -108,8 +109,27 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
   tokens or KMS accounts coexist in one process.
 - **Process-global loader registry, instance-level provider registry.**
   Loaders are registered once per process from `init()` (`Register` fails
-  on a duplicate name); providers are instances held by a `Crypto`. Tests
-  register throwaway loaders under unique names and unregister them.
+  on a duplicate name with a wrapped `ErrDuplicateProvider`); providers are
+  instances held by a `Crypto`. Tests register throwaway loaders under
+  unique names and unregister them.
+- **One loader for applications, in its own package (v2.1).** Every
+  application repeated the same start-up code: blank imports of the
+  providers, `Register(vendor, crypto11.LoadProvider)` for each PKCS#11
+  vendor, and `Load`. `cryptoprov/loader` reads that from one file. It is a
+  subpackage, not part of `cryptoprov`, because it imports the providers,
+  and `cryptoprov` must not: an application that only parses keys or
+  issues with one provider links no SDK it does not import. An application
+  that imports the loader links every provider, which is what it asks
+  for; the build tags still leave providers out.
+  - The PKCS#11 vendor names are configuration, not code, because the
+    token config already names its vendor: adding an HSM vendor is a file
+    change. A name that has a loader keeps it, so `SoftHSM` and repeated
+    loads are harmless, and a name of a provider that is not PKCS#11
+    (`AWSKMS`, `GCPKMS`, `inmem`) is refused rather than ignored.
+  - Locations in the file are relative to the file, so a configuration
+    directory moves as a whole; the in-memory locations stay as they are.
+    The decoding is strict, so a misspelled key fails at start-up instead
+    of loading fewer providers.
 - **Lock-free lookups.** `Crypto.Add` copies the provider set (the map and
   the providers in the order they were added) and publishes it through an
   `atomic.Pointer`; `ByManufacturer` and `Providers` read without a lock,
@@ -195,7 +215,7 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
 ## Testing
 
 Unit tests are fixture-free with `inmemcrypto` and `testprov`; four tests
-need the SoftHSM token and are gated with `internal/testenv.RequireSoftHSM`
+of `cryptoprov` and one of `cryptoprov/loader` need the SoftHSM token and are gated with `internal/testenv.RequireSoftHSM`
 (XPKI-100). `crypto_concurrency_test.go` races `Add` against lookups and
 listings, and the conformance suite (`internal/provtest`) asserts the type
 and the region of every provider. The

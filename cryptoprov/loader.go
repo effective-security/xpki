@@ -26,13 +26,18 @@ var (
 	loaders     = make(map[string]ProviderLoader)
 )
 
-// Register provider loader by manufacturer
+// Register registers loader for the token configs whose Manufacturer is
+// manufacturer. A name that already has a loader keeps it, and Register
+// returns a wrapped ErrDuplicateProvider. The registry is process-global:
+// provider packages register from init(), and an application registers
+// crypto11.LoadProvider under the names of its PKCS#11 vendors
+// (cryptoprov/loader does it from a configuration).
 func Register(manufacturer string, loader ProviderLoader) error {
 	lockLoaders.Lock()
 	defer lockLoaders.Unlock()
 
 	if _, ok := loaders[manufacturer]; ok {
-		return errors.Errorf("already registered: %s", manufacturer)
+		return errors.Wrapf(ErrDuplicateProvider, "already registered: %s", manufacturer)
 	}
 
 	loaders[manufacturer] = loader

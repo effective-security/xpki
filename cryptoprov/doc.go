@@ -17,6 +17,9 @@
 // Configuration is a small JSON or YAML token config whose Manufacturer field
 // selects a loader registered with Register; provider packages register
 // themselves in init(), so import them for side effects before calling Load.
+// An application that loads its providers from one configuration file uses
+// the cryptoprov/loader package instead, which imports every provider and
+// registers the PKCS#11 loader under the vendor names the file lists.
 //
 // The build of a binary may leave out a provider that its source imports:
 // the tags xpki_without_pkcs11 (crypto11, which a build without cgo leaves

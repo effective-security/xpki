@@ -19,6 +19,7 @@ The module is `github.com/effective-security/xpki/v2` and targets Go 1.27.
 | `cryptoprov/awskmscrypto` | AWS KMS provider                                                                                                                                                              |
 | `cryptoprov/gcpkmscrypto` | Google Cloud KMS provider                                                                                                                                                     |
 | `cryptoprov/inmemcrypto`  | In-memory provider for tests and development                                                                                                                                  |
+| `cryptoprov/loader`       | Loads an application's providers from one config file: every provider imported, PKCS#11 vendor names registered from the file                                                 |
 | `csr`                     | CSR generation and parsing, key requests (RSA, ECDSA, ML-DSA), SAN and CRL distribution point encoding                                                                        |
 | `authority`               | Certificate Authority: issuers, certificate profiles, `Sign`, OCSP and CRL signing                                                                                            |
 | `certutil`                | Certificate, PEM, chain and bundle helpers, hashes, OCSP requests, ML-DSA OCSP responses, OCSP responder authorization                                                        |
@@ -244,6 +245,32 @@ if err != nil {
 // Load a key by PEM file or by pkcs11: URI, whichever the file holds.
 signer, err := crypto.NewSignerFromFromFile(ctx, "/etc/xpki/ca.key")
 ```
+
+### Load the providers of an application from one file
+
+`cryptoprov/loader` does the above from a configuration file, and imports
+every provider, so an application needs no blank import. A PKCS#11 token of
+a vendor other than SoftHSM is configured under the vendor's name, which
+`pkcs11_manufacturers` registers for the PKCS#11 provider. Relative
+locations are relative to the configuration file.
+
+```yaml
+# /etc/xpki/crypto.yaml
+default: utimaco.json # its Manufacturer is "Utimaco"
+providers:
+  - awskms.json
+pkcs11_manufacturers:
+  - Utimaco
+```
+
+```go
+import "github.com/effective-security/xpki/v2/cryptoprov/loader"
+
+crypto, err := loader.Load("/etc/xpki/crypto.yaml")
+```
+
+An application that keeps the three keys in its own configuration embeds
+`loader.CryptoConfig` and calls `loader.FromConfig`.
 
 ### List the providers
 
