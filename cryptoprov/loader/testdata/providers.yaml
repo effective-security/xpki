@@ -1,0 +1,8 @@
+#  the location of the configuration file for default provider
+default: aws-local-kms1.yaml
+# the list of locations of the configuration files
+providers:
+  - aws-local-kms2.yaml
+# the list of supported manufactures of PKCS11 tokens
+pkcs11_manufacturers:
+  - SoftHSM

@@ -13,7 +13,9 @@ Dependency direction is one way: `cryptoprov` defines the `Provider`
 interfaces and must not import a backend; backends register themselves with
 `cryptoprov.Register` from `init()`. `csr` depends on `cryptoprov`;
 `authority` depends on `csr`, `certutil`, `cryptoprov`; `jwt` depends on
-`cryptoprov`, `csr`, `certutil`. Nothing under the library imports `cmd/`.
+`cryptoprov`, `csr`, `certutil`. `cryptoprov/loader` is the one library
+package that imports the backends, and no package of the module imports it.
+Nothing under the library imports `cmd/`.
 
 ## NAVIGATION
 

@@ -55,6 +55,46 @@ the provider. Loading is unchanged: an AWS provider with no Region and a GCP
 `Crypto.Add` of the default provider itself stays a no-op and no longer
 copies it into the lookup map, which `ByManufacturer` never read for it.
 
+### Loading the providers of an application: `cryptoprov/loader`
+
+Each application had the same start-up code: blank imports of the
+providers, `cryptoprov.Register(vendor, crypto11.LoadProvider)` for every
+PKCS#11 vendor of its tokens, then `cryptoprov.Load`. The new package
+`cryptoprov/loader` does it from one file:
+
+```yaml
+default: utimaco.json # a token config whose Manufacturer is "Utimaco"
+providers:
+  - awskms.json
+pkcs11_manufacturers:
+  - Utimaco
+```
+
+```go
+crypto, err := loader.Load("/etc/xpki/crypto.yaml")
+```
+
+- **`loader.Load(filename)`** reads the file with `LoadConfig` and loads the
+  providers with `FromConfig`. **`LoadConfig`** reads JSON (`.json`) or
+  YAML, rejects an unknown key, and resolves a relative location against the
+  directory of the file (`""` and `inmem`, the in-memory provider, are kept).
+- **`loader.FromConfig(*CryptoConfig)`** is for an application that keeps
+  the three keys in its own configuration; it uses the locations as given.
+- **`loader.RegisterPKCS11(names...)`** registers the PKCS#11 provider under
+  vendor names. A name that already has a loader keeps it (`SoftHSM` always
+  has one), so a repeated call does nothing; an empty name or the name of a
+  provider that is not PKCS#11 (`AWSKMS`, `GCPKMS`, `inmem`) is an error and
+  registers no name. Registrations are process-global.
+- The package imports every provider of the module, so an application that
+  uses it links all of them; the build tags `xpki_without_*` still leave a
+  provider out, and a token of that provider then fails with
+  `ErrProviderExcluded`.
+
+`cryptoprov.Register` of a name that has a loader returns an error that is
+`cryptoprov.ErrDuplicateProvider` (`errors.Is`); before, it was an error
+without a sentinel. Its text is now
+`already registered: <name>: duplicate provider`.
+
 ## Build and test
 
 ### The SoftHSM fixture is softhsm2pqc
@@ -176,6 +216,14 @@ a release candidate: move the pin to 4.0.0 when it is released.
 ## Client changes
 
 - An application that uses the providers of this module changes nothing.
+- An application that registers PKCS#11 vendor names and calls
+  `cryptoprov.Load` itself may replace that code with `loader.Load` or
+  `loader.FromConfig`; nothing requires it. When it does, a relative
+  location in its configuration file is relative to that file, no longer to
+  the working directory.
+- Code that matched the text of the duplicate error of
+  `cryptoprov.Register` (`already registered: <name>`) tests
+  `errors.Is(err, cryptoprov.ErrDuplicateProvider)` instead.
 - **A type that implements `cryptoprov.Provider` outside this module needs
   `Type() cryptoprov.ProviderType` and `Region() string`**, or it no longer
   compiles where a `Provider` is expected (`missing method Region`). That
@@ -227,6 +275,24 @@ both `local-kms` containers, with `XPKI_INTEGRATION=required`:
 Not run: the real AWS KMS and Cloud KMS (the region is read from the
 configuration and no request is involved), and a `Provider` of another
 module against the new interface.
+
+### Application loader
+
+Run on 2026-12-08 on linux/amd64 with Go 1.27.4, the softhsm2pqc token and
+both `local-kms` containers:
+
+- `go test` of `cryptoprov/loader` with `XPKI_INTEGRATION=required`:
+  `TestLoad_SoftHSM` loads the token of the fixture under a vendor name that
+  only `pkcs11_manufacturers` registers, and under `SoftHSM`, and both are
+  logged in to it; `TestLoad_AWS` lists keys on both containers. 97.9% of
+  the package is covered (the remaining line is a `Register` error other
+  than a duplicate, which cannot happen today).
+- `make test RACE=true` (with `TestRegisterPKCS11_Concurrent`),
+  `make test-tags` (`TestLoad_PKCS11Excluded`, `TestLoad_AWSExcluded`) and
+  `make lint` (`check-provider-deps` with the loader allowed) pass.
+
+Not run: `make covtest`, and a PKCS#11 module of another vendor (the vendor
+name is exercised on SoftHSM).
 
 ### Fixtures
 

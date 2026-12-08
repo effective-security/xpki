@@ -419,5 +419,6 @@ func TestLoadProvider_Registry(t *testing.T) {
 	assert.Equal(t, "a", p.Model())
 
 	err = cryptoprov.Register(closerManufacturer, nil)
-	assert.EqualError(t, err, "already registered: "+closerManufacturer)
+	assertIs(t, err, cryptoprov.ErrDuplicateProvider)
+	assert.EqualError(t, err, "already registered: "+closerManufacturer+": duplicate provider")
 }

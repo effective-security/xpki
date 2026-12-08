@@ -27,7 +27,8 @@ var ErrNilProvider = errors.New("nil provider")
 
 // ErrDuplicateProvider is returned by Crypto.Add, New and Load when a
 // different provider is already registered for the same manufacturer and
-// model.
+// model, and by Register when a loader is already registered for the
+// manufacturer.
 var ErrDuplicateProvider = errors.New("duplicate provider")
 
 // KeyGenerator creates keys and returns handles to them. A handle is a
