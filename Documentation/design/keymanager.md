@@ -112,11 +112,13 @@ identity.
 ```go
 // Provider is a key backend: a PKCS#11 token, a cloud KMS or an
 // in-process store. Manufacturer and Model identify it in Crypto and in
-// key URIs.
+// key URIs; Type and Region (v2.1) describe it.
 type Provider interface {
 	KeyGenerator
 	Manufacturer() string
 	Model() string
+	Type() ProviderType
+	Region() string
 }
 
 // KeyGenerator creates keys and returns handles to them. A handle is a

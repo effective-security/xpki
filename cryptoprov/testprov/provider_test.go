@@ -19,6 +19,9 @@ func Test_InitProvider(t *testing.T) {
 	assert.NotNil(t, p.inMemProv)
 	assert.NotNil(t, p.rsaKeyGenerator)
 	assert.NotNil(t, p.ecdsaKeyGenerator)
+
+	assert.Equal(t, cryptoprov.ProviderTypeInMemory, p.Type())
+	assert.Equal(t, cryptoprov.RegionLocal, p.Region())
 }
 
 func Test_GenerateKeys(t *testing.T) {

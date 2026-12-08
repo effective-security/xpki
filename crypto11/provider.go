@@ -32,6 +32,17 @@ func LoadProvider(cfg cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
 	return p, nil
 }
 
+// Type returns cryptoprov.ProviderTypePKCS11.
+func (lib *PKCS11Lib) Type() cryptoprov.ProviderType {
+	return cryptoprov.ProviderTypePKCS11
+}
+
+// Region returns cryptoprov.RegionLocal: the PKCS#11 module runs in the
+// process, wherever the HSM behind it is.
+func (lib *PKCS11Lib) Region() string {
+	return cryptoprov.RegionLocal
+}
+
 // Ensure compiles
 var _ cryptoprov.Provider = (*PKCS11Lib)(nil)
 var _ cryptoprov.KeyManager = (*PKCS11Lib)(nil)

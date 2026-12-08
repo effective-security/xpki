@@ -68,6 +68,10 @@ func Test_P11(t *testing.T) {
 	d := cp.Default()
 	assert.NotEmpty(t, d.Manufacturer())
 	assert.NotNil(t, d.Model())
+	assert.Equal(t, cryptoprov.ProviderTypePKCS11, d.Type())
+	assert.Equal(t, cryptoprov.RegionLocal, d.Region())
+	// the default was added twice more, and is listed once
+	assertProviders(t, []cryptoprov.Provider{prov, inm}, cp.Providers())
 
 	_, err = cp.ByManufacturer(prov.Manufacturer(), prov.Model())
 	assert.NoError(t, err)

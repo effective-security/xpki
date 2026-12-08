@@ -41,12 +41,12 @@ flowchart LR
 
 | Abstraction          | File                    | Role                                                                                                                                                                                                                                                                         |
 | -------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Provider`           | `provider.go`           | `KeyGenerator` plus `Manufacturer()`/`Model()`. The identity pair is what a key URI names and what `Crypto` indexes by.                                                                                                                                                      |
+| `Provider`           | `provider.go`           | `KeyGenerator` plus `Manufacturer()`/`Model()`, the identity pair that a key URI names and `Crypto` indexes by, and `Type()`/`Region()`, which describe the backend: the kind (`pkcs11`, `aws`, `gcp`, `inmem`) and where a cloud provider keeps its keys. |
 | `KeyGenerator`       | `provider.go`           | The key surface: `GenerateKey(ctx, *GenerateKeyRequest)` for every algorithm (type, size, usage, tags), `GetKey`, `IdentifyKey`, `ExportKey`. Keys are opaque `crypto.PrivateKey` values that also implement `crypto.Signer` (and `crypto.Decrypter` where the backend can). |
 | `KeyManager`         | `provider.go`           | Optional management surface: `ListKeys` by page and filter, `KeyInfo` by field mask, `DestroyKey`. Not embedded in `Provider`; callers type-assert. Every provider of the module implements it. The contract and its listing rules are in [keymanager.md](keymanager.md).    |
 | `TokenManager`       | `provider.go`           | Optional: the tokens of a provider with several stores (`ListTokens`, `Token`). Only `crypto11` implements it.                                                                                                                                                               |
 | Key management types | `keys.go`, `errors.go`  | `KeyInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, the requests, `AllKeys`, and the helpers for provider authors (`PageKeys`, page tokens, `MarkError`).                                                                                                           |
-| `Crypto`             | `provider.go`           | Registry of loaded providers: one default plus lookup by manufacturer and model. Resolves `pkcs11:` key URIs to a provider and a key.                                                                                                                                        |
+| `Crypto`             | `provider.go`           | Registry of loaded providers: one default plus lookup by manufacturer and model, and `Providers()`, the list of them. Resolves `pkcs11:` key URIs to a provider and a key. |
 | Loader registry      | `loader.go`             | Process-global map manufacturer → `ProviderLoader`, filled by backend `init()`; `LoadProvider`/`Load` turn config files into providers.                                                                                                                                      |
 | `TokenConfig`        | `config.go`             | The small JSON/YAML token file: manufacturer, model, module path, token serial/label, PIN (literal or `file:`), free-form `Attributes` for KMS options.                                                                                                                      |
 | Key URI              | `uri.go`                | RFC 7512 `pkcs11:` URI parser. A private key is addressed by manufacturer, model, serial, token, `id` and `type=private`; the URI is what `ExportKey` returns for non-exportable keys and what issuer and JWT configs store in place of a PEM key.                           |
@@ -110,9 +110,44 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
   Loaders are registered once per process from `init()` (`Register` fails
   on a duplicate name); providers are instances held by a `Crypto`. Tests
   register throwaway loaders under unique names and unregister them.
-- **Lock-free lookups.** `Crypto.Add` copies the provider map and
-  publishes it through an `atomic.Pointer`; `ByManufacturer` reads without
-  a lock, so a hot signing path never contends with provider loading.
+- **Lock-free lookups.** `Crypto.Add` copies the provider set (the map and
+  the providers in the order they were added) and publishes it through an
+  `atomic.Pointer`; `ByManufacturer` and `Providers` read without a lock,
+  so a hot signing path never contends with provider loading.
+- **A provider describes itself (v2.1).** An application or an
+  administration page that shows what a process signs with had only
+  `Default` and a lookup by a name it already knew. `Crypto.Providers`
+  lists the providers, the default first and then in the order of the
+  configurations, and each one answers `Type` and `Region`.
+  - `Type` is a `ProviderType`, not the manufacturer: a manufacturer is a
+    name of the token configuration, and for PKCS#11 the name of the
+    vendor, under which an application registers `crypto11.LoadProvider`.
+    The type is fixed by the package. It is an open string type, so a
+    provider outside this module returns its own value and no table here
+    has to change.
+  - `Region` is one string, because that is what the cloud backends have in
+    common: the AWS Region of the client, and the location of the Google
+    Cloud key ring. A provider that is not a regional service returns
+    `RegionLocal` and not an empty string, which is left for a cloud
+    provider whose configuration names no region; the two cases then read
+    differently in a listing. A PKCS#11 token is `local` even when the HSM
+    is on the network: the module runs in the process, and the library
+    does not know where the device is.
+  - Both are methods of `Provider` and not an optional interface as
+    `KeyManager` is. A caller that lists providers wants an answer from
+    each, and an optional interface would give "unknown" for exactly the
+    providers written elsewhere. The price is that a `Provider`
+    implemented outside this module needs the two methods to compile with
+    v2.1.
+  - A free-form metadata map (endpoint, project, key ring, module path,
+    slot) was considered and left out: every key of it would be a string
+    contract per provider, and `TokenManager.ListTokens` already describes
+    the tokens of a PKCS#11 module. It can be added as its own method when
+    a caller needs more than the region.
+  - Both answer from the configuration the provider was loaded with and
+    make no request, so a listing cannot fail or block. AWS returns the
+    Region the SDK resolved, which is the one its requests go to; the
+    account is not known without a request and is not reported.
 - **`context.Context` on every interface method (v2).** The KMS backends
   pass it to their SDK requests, and `crypto11`, whose PKCS#11 calls cannot
   be cancelled, bounds the wait for a session with it. The functions that
@@ -145,7 +180,9 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
 
 - **A new backend** implements `Provider` (and `KeyManager` when it can
   enumerate), picks a manufacturer name, calls `cryptoprov.Register` from
-  `init()`, and documents its `Attributes` keys. It must return keys that
+  `init()`, and documents its `Attributes` keys. Its `Type` is a
+  `ProviderType` of its own when none of the module's fits, and its
+  `Region` the region of its service or `RegionLocal`. It must return keys that
   implement `crypto.Signer`, implement `IdentifyKey` for the keys it
   returns, and have `ExportKey` return either PEM bytes (exportable keys)
   or a `pkcs11:` URI (non-exportable keys).
@@ -159,7 +196,9 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
 
 Unit tests are fixture-free with `inmemcrypto` and `testprov`; four tests
 need the SoftHSM token and are gated with `internal/testenv.RequireSoftHSM`
-(XPKI-100). `crypto_concurrency_test.go` races `Add` against lookups. The
+(XPKI-100). `crypto_concurrency_test.go` races `Add` against lookups and
+listings, and the conformance suite (`internal/provtest`) asserts the type
+and the region of every provider. The
 tests that need a provider are in files with that provider's build
 constraint, and `make test-tags` runs the rest in the builds without a
 provider and without cgo.

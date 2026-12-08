@@ -39,6 +39,8 @@ func TestProviderEndToEnd(t *testing.T) {
 	require.NotNil(t, prov)
 	assert.Equal(t, gcpkmscrypto.ProviderName, prov.Manufacturer())
 	assert.Equal(t, "KMS", prov.Model())
+	assert.Equal(t, cryptoprov.ProviderTypeGCP, prov.Type())
+	assert.Equal(t, testKeyringLocation, prov.Region())
 
 	mgr, ok := prov.(cryptoprov.KeyManager)
 	require.True(t, ok)
@@ -215,4 +217,31 @@ func (m *mockTokenCfg) Pin() string {
 // Comma separated key=value pair of attributes(e.g. "ServiceName=x,UserName=y")
 func (m *mockTokenCfg) Attributes() string {
 	return m.atts
+}
+
+// TestProviderRegion checks that Region is the location of the key ring,
+// and empty for a Keyring attribute that is not a key ring name.
+func TestProviderRegion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		keyring string
+		region  string
+	}{
+		{keyring: "projects/p/locations/us-east1/keyRings/r", region: "us-east1"},
+		{keyring: "projects/p/locations/global/keyRings/r", region: "global"},
+		{keyring: "projects/p/locations/us/keyRings/r", region: "us"},
+		{keyring: "projects/p/locations//keyRings/r", region: ""},
+		{keyring: "projects/p/locations/us-east1", region: ""},
+		{keyring: "projects/p/locations/us-east1/keyRings/r/cryptoKeys/k", region: ""},
+		{keyring: "projects/p/zones/us-east1/keyRings/r", region: ""},
+		{keyring: "locations/us-east1/keyRings/r", region: ""},
+		{keyring: "ring", region: ""},
+	} {
+		t.Run(tc.keyring, func(t *testing.T) {
+			t.Parallel()
+			provider := gcpkmscrypto.NewTestProvider(testTokenCfg(tc.keyring), nil, tc.keyring)
+			assert.Equal(t, tc.region, provider.Region())
+			assert.Equal(t, cryptoprov.ProviderTypeGCP, provider.Type())
+		})
+	}
 }

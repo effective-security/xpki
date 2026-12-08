@@ -18,6 +18,8 @@ func TestConformance(t *testing.T) {
 			require.NoError(t, err)
 			return p
 		},
+		Type:           cryptoprov.ProviderTypeInMemory,
+		Region:         cryptoprov.RegionLocal,
 		Tags:           true,
 		Encrypt:        true,
 		MLDSA:          true,

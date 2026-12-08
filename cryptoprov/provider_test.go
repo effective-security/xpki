@@ -32,5 +32,12 @@ func TestRegistered(t *testing.T) {
 func TestInmem(t *testing.T) {
 	cp, err := cryptoprov.Load("", nil)
 	require.NoError(t, err)
-	assert.Equal(t, inmemcrypto.ProviderName, cp.Default().Manufacturer())
+	def := cp.Default()
+	assert.Equal(t, inmemcrypto.ProviderName, def.Manufacturer())
+	assert.Equal(t, cryptoprov.ProviderTypeInMemory, def.Type())
+	assert.Equal(t, cryptoprov.RegionLocal, def.Region())
+
+	list := cp.Providers()
+	require.Len(t, list, 1)
+	assert.Same(t, def, list[0])
 }

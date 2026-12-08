@@ -20,6 +20,8 @@ func Test_InitProvider(t *testing.T) {
 
 	assert.Equal(t, ProviderName, p.Manufacturer())
 	assert.Equal(t, "inmem", p.Model())
+	assert.Equal(t, cryptoprov.ProviderTypeInMemory, p.Type())
+	assert.Equal(t, cryptoprov.RegionLocal, p.Region())
 	assert.Equal(t, "23948570247520345", p.Serial())
 }
 

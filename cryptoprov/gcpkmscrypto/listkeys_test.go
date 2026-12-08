@@ -331,8 +331,10 @@ func TestConformance(t *testing.T) {
 		New: func(t *testing.T) cryptoprov.Provider {
 			return grpcProvider(t, newFakeKMSServer())
 		},
-		Tags:  true,
-		MLDSA: true,
+		Type:   cryptoprov.ProviderTypeGCP,
+		Region: testKeyringLocation,
+		Tags:   true,
+		MLDSA:  true,
 		ListedID: func(keyID string) string {
 			id, _, _ := strings.Cut(keyID, "/cryptoKeyVersions/")
 			return id

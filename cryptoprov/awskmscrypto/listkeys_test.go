@@ -30,6 +30,9 @@ import (
 // implementation fails the test instead of hanging it.
 const barrierTimeout = 10 * time.Second
 
+// conformanceRegion is the Region attribute of a conformance run.
+const conformanceRegion = "eu-west-2"
+
 // v1States are the states a v1 EnumKeys listed.
 var v1States = []cryptoprov.KeyState{
 	cryptoprov.KeyStateEnabled,
@@ -1216,6 +1219,8 @@ func TestConformance(t *testing.T) {
 					}
 					return providerWith(client, nil, "")
 				},
+				// no Region attribute, and no SDK chain under the fake
+				Type:  cryptoprov.ProviderTypeAWS,
 				Tags:  true,
 				MLDSA: true,
 			})
@@ -1225,10 +1230,12 @@ func TestConformance(t *testing.T) {
 		t.Parallel()
 		provtest.Run(t, provtest.Config{
 			New: func(*testing.T) cryptoprov.Provider {
-				return providerWith(newFakeKMS(), nil, "LabelSearch=scan")
+				return providerWith(newFakeKMS(), nil, "LabelSearch=scan,Region="+conformanceRegion)
 			},
-			Tags:  true,
-			MLDSA: true,
+			Type:   cryptoprov.ProviderTypeAWS,
+			Region: conformanceRegion,
+			Tags:   true,
+			MLDSA:  true,
 		})
 	})
 }

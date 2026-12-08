@@ -53,6 +53,8 @@ func Test_KmsProvider(t *testing.T) {
 
 	assert.Equal(t, awskmscrypto.ProviderName, prov.Manufacturer())
 	assert.Equal(t, "KMS", prov.Model())
+	assert.Equal(t, cryptoprov.ProviderTypeAWS, prov.Type())
+	assert.Equal(t, "eu-west-2", prov.Region(), "the attribute, not AWS_DEFAULT_REGION")
 
 	mgr := prov.(cryptoprov.KeyManager)
 	client := awskmscrypto.Client(prov.(*awskmscrypto.Provider))

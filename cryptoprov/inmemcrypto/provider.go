@@ -310,6 +310,17 @@ func (p *Provider) Model() string {
 	return ProviderName
 }
 
+// Type returns cryptoprov.ProviderTypeInMemory.
+func (p *Provider) Type() cryptoprov.ProviderType {
+	return cryptoprov.ProviderTypeInMemory
+}
+
+// Region returns cryptoprov.RegionLocal: the keys are in the memory of the
+// process.
+func (p *Provider) Region() string {
+	return cryptoprov.RegionLocal
+}
+
 // Serial return serial number for the provider
 func (p *Provider) Serial() string {
 	if p.tc != nil {

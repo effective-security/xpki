@@ -1,9 +1,59 @@
 # xpki v2.1 release notes
 
-v2.1 changes the fixtures of the tests: the PKCS#11 token and the AWS KMS
-emulator both have ML-DSA now, so the post-quantum paths of `crypto11` and
-`awskmscrypto` run in CI. No API of the module changes, and an application
-that builds against v2.0 builds against v2.1.
+v2.1 lets an application list the providers of a `cryptoprov.Crypto` and
+ask each for its type and its region, and changes the fixtures of the tests:
+the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
+post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
+application that uses the providers of this module and builds against v2.0
+builds against v2.1. One that implements `cryptoprov.Provider` itself adds
+two methods; see [Client changes](#client-changes).
+
+## New
+
+### Listing the providers, their type and region
+
+An application had `Crypto.Default` and `Crypto.ByManufacturer`, a lookup by
+a name it already knew, and a `Provider` said nothing about its backend but
+the manufacturer and model of its token config. v2.1 adds what an
+administration page or a start-up log needs to show what a process signs
+with:
+
+```go
+for _, p := range crypto.Providers() {
+    fmt.Println(p.Manufacturer(), p.Model(), p.Type(), p.Region())
+}
+```
+
+- **`Crypto.Providers() []Provider`** returns every provider: the default
+  one first, then the others in the order they were added, which for `Load`
+  is the order of the configurations. A provider is listed once, also when
+  it was added more than once or is the default. The slice is a copy. The
+  call does not lock and may run while another goroutine calls `Add`.
+- **`Provider.Type() ProviderType`** is the kind of the backend. The
+  manufacturer does not say it: that is a name of the token config, and
+  `crypto11` loads the token of any vendor under the name the application
+  registers. `ProviderType` is a string type with a constant for each
+  provider of the module; a provider of another module returns its own
+  value.
+- **`Provider.Region() string`** is where a cloud provider keeps its keys.
+  A provider that is not a regional service returns `cryptoprov.RegionLocal`
+  (`local`). An empty region means a cloud provider whose configuration
+  names none.
+
+| Provider                  | `Type()`                         | `Region()`                                                                                                                                                              |
+| ------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crypto11`                | `ProviderTypePKCS11` (`pkcs11`)  | `local`: the module runs in the process, wherever the HSM is                                                                                                            |
+| `awskmscrypto`            | `ProviderTypeAWS` (`aws`)        | The AWS Region of the client: the `Region` attribute, else the one the SDK chain resolved (`AWS_REGION`, the shared config). Empty when neither names one               |
+| `gcpkmscrypto`            | `ProviderTypeGCP` (`gcp`)        | The location of the key ring, `L` of `Keyring=projects/P/locations/L/keyRings/R`: a region, a multi-region (`us`) or `global`. Empty when the attribute has another form |
+| `inmemcrypto`, `testprov` | `ProviderTypeInMemory` (`inmem`) | `local`                                                                                                                                                                 |
+
+`Type` and `Region` read the configuration the provider was loaded with:
+they make no request, cannot fail, and return the same value for the life of
+the provider. Loading is unchanged: an AWS provider with no Region and a GCP
+`Keyring` of another form load as before.
+
+`Crypto.Add` of the default provider itself stays a no-op and no longer
+copies it into the lookup map, which `ByManufacturer` never read for it.
 
 ## Build and test
 
@@ -125,7 +175,14 @@ a release candidate: move the pin to 4.0.0 when it is released.
 
 ## Client changes
 
-- An application changes nothing.
+- An application that uses the providers of this module changes nothing.
+- **A type that implements `cryptoprov.Provider` outside this module needs
+  `Type() cryptoprov.ProviderType` and `Region() string`**, or it no longer
+  compiles where a `Provider` is expected (`missing method Region`). That
+  includes a test double and a wrapper that does not embed a `Provider`; a
+  wrapper that embeds one gets both from it. Return a `ProviderType` of your
+  own when none of the four constants fits, and the region of the service or
+  `cryptoprov.RegionLocal`.
 - A development checkout runs `make start-local-kms` again, which replaces
   the emulators: on a local-kms older than 4.0 the tests of `awskmscrypto`,
   `authority`, `jwt`, `certutil` and `cmd/hsm-tool/cli` that create an ML-DSA
@@ -146,6 +203,32 @@ a release candidate: move the pin to 4.0.0 when it is released.
   ones.
 
 ## Validation
+
+### Providers, type and region
+
+Run on 2026-12-08 on linux/amd64 with Go 1.27.4, the softhsm2pqc token and
+both `local-kms` containers, with `XPKI_INTEGRATION=required`:
+
+- `make test RACE=true`: every package passes. `TestCryptoConcurrentAddLookup`
+  now overlaps `Providers` with `Add` and the lookups and checks that each
+  listing starts with the default, has what its goroutine added and has no
+  provider twice.
+- `make covtest`: every package passes, 94.4% total; `Crypto.Providers`,
+  `Add`, and `Type`, `Region` and `keyringLocation` of the providers are
+  covered in full. `make lint` (0 issues) and `make test-tags` pass.
+- The conformance suite asserts the type and the region of each provider on
+  its backend or fake (`TestDescription`): SoftHSM, the fake AWS KMS with
+  and without a `Region` attribute, the in-process Cloud KMS, `inmemcrypto`
+  and `testprov`. The AWS Region is also asserted from the attribute, from
+  `AWS_REGION`, from the shared config and with none, the GCP location on a
+  table of key ring names, and `Load` of an in-memory, an AWS and a GCP
+  config on the order, types and regions of the listing.
+
+Not run: the real AWS KMS and Cloud KMS (the region is read from the
+configuration and no request is involved), and a `Provider` of another
+module against the new interface.
+
+### Fixtures
 
 Run on 2026-12-07 on linux/amd64 (glibc 2.43) with Go 1.27.4 and softhsm2pqc
 0.1.6 (SoftHSM 2.7.0, OpenSSL 3.5.10). The SoftHSM change was validated with

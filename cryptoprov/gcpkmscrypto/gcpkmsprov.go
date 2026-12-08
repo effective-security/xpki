@@ -41,6 +41,12 @@ const (
 	attrEndpoint = "Endpoint"
 	attrKeyring  = "Keyring"
 
+	// keyringSeparator separates the segments of a key ring name, and
+	// keyringLocationIndex is the segment with its location
+	// (keyringSegments).
+	keyringSeparator     = "/"
+	keyringLocationIndex = 3
+
 	// resource name segments
 	cryptoKeysSegment = "/cryptoKeys/"
 	versionsSegment   = "/cryptoKeyVersions/"
@@ -126,6 +132,10 @@ type KmsClient interface {
 	Close() error
 }
 
+// keyringSegments are the segments of a key ring name,
+// projects/P/locations/L/keyRings/R; an empty one is an identifier.
+var keyringSegments = []string{"projects", "", "locations", "", "keyRings", ""}
+
 // KmsClientFactory creates the KMS client for Init. endpoint is the Endpoint
 // attribute of the token config, empty for the default endpoint (XPKI-021).
 // The default factory uses Application Default Credentials. Tests override
@@ -181,6 +191,8 @@ type Provider struct {
 	tc       cryptoprov.TokenConfig
 	endpoint string
 	keyring  string
+	// location is the location of the key ring, which Region returns
+	location string
 
 	// wait for key generation (XPKI-024); zero values mean the defaults
 	pollInterval time.Duration
@@ -221,6 +233,7 @@ func newProvider(tc cryptoprov.TokenConfig, client KmsClient, endpoint, keyring 
 		tc:           tc,
 		endpoint:     endpoint,
 		keyring:      keyring,
+		location:     keyringLocation(keyring),
 		pollInterval: readyPollInterval,
 		pollAttempts: readyPollAttempts,
 		closing:      make(chan struct{}),
@@ -249,6 +262,34 @@ func (p *Provider) Manufacturer() string {
 // Model returns model for the provider
 func (p *Provider) Model() string {
 	return p.tc.Model()
+}
+
+// Type returns cryptoprov.ProviderTypeGCP.
+func (p *Provider) Type() cryptoprov.ProviderType {
+	return cryptoprov.ProviderTypeGCP
+}
+
+// Region returns the Google Cloud location of the key ring: a region
+// ("us-east1"), a multi-region ("us") or "global". It is the locations
+// segment of the Keyring attribute, and empty when the attribute is not a
+// projects/P/locations/L/keyRings/R name.
+func (p *Provider) Region() string {
+	return p.location
+}
+
+// keyringLocation returns the location of the key ring name
+// projects/P/locations/L/keyRings/R, or "" for another form.
+func keyringLocation(keyring string) string {
+	parts := strings.Split(keyring, keyringSeparator)
+	if len(parts) != len(keyringSegments) {
+		return ""
+	}
+	for i, segment := range keyringSegments {
+		if parts[i] == "" || (segment != "" && parts[i] != segment) {
+			return ""
+		}
+	}
+	return parts[keyringLocationIndex]
 }
 
 // enter registers an operation that uses the client; it returns ErrClosed

@@ -10,7 +10,8 @@
 // filter or field mask, that no listing returns a public key, that the
 // requested field groups are filled, that a missing key and an unsupported
 // request are reported with cryptoprov.ErrKeyNotFound and
-// cryptoprov.ErrNotSupported, and that a cancelled context fails the call.
+// cryptoprov.ErrNotSupported, that a cancelled context fails the call, and
+// that the provider has the type and the region Config names.
 // What a backend cannot do is declared in Config, not skipped silently.
 //
 //	func TestConformance(t *testing.T) {
@@ -18,6 +19,8 @@
 //			New: func(t *testing.T) cryptoprov.Provider {
 //				return inmemcrypto.NewProvider()
 //			},
+//			Type:           cryptoprov.ProviderTypeInMemory,
+//			Region:         cryptoprov.RegionLocal,
 //			Tags:           true,
 //			Encrypt:        true,
 //			MLDSA:          true,

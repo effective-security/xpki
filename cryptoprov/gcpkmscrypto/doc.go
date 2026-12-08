@@ -4,6 +4,7 @@
 // "Keyring=projects/P/locations/L/keyRings/R" and may carry
 // "Endpoint=host:port" for a non-default API endpoint. Authentication uses
 // Application Default Credentials. Call Close to release the gRPC client.
+// Provider.Region returns the location L of the key ring.
 //
 // Keys are ASYMMETRIC_SIGN keys. A key ID is a CryptoKey id, "K", or one of
 // its versions, "K/cryptoKeyVersions/N". Generated and loaded signers name

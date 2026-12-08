@@ -42,6 +42,8 @@ func TestConformance(t *testing.T) {
 		New: func(*testing.T) cryptoprov.Provider {
 			return p11lib
 		},
+		Type:           cryptoprov.ProviderTypePKCS11,
+		Region:         cryptoprov.RegionLocal,
 		Encrypt:        true,
 		MLDSA:          true,
 		DestroyRemoves: true,

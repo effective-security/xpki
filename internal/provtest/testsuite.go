@@ -57,6 +57,10 @@ type Config struct {
 	// changed by other tests while the suite runs.
 	New func(t *testing.T) cryptoprov.Provider
 
+	// Type and Region are what the provider returns from Type and Region.
+	Type   cryptoprov.ProviderType
+	Region string
+
 	// Tags reports that keys can be tagged and filtered by tag. Without it
 	// the suite asserts cryptoprov.ErrNotSupported for both.
 	Tags bool
@@ -647,6 +651,18 @@ func (s *Suite) TestKeyInfo() {
 			s.Equal(value, info.Tags[name], name)
 		}
 	}
+}
+
+// TestDescription checks the type and the region of the provider, and that
+// a Crypto lists it.
+func (s *Suite) TestDescription() {
+	s.Require().NotEmpty(s.cfg.Type, "Config.Type is required")
+	s.Equal(s.cfg.Type, s.prov.Type())
+	s.Equal(s.cfg.Region, s.prov.Region())
+
+	cp, err := cryptoprov.New(s.prov, nil)
+	s.Require().NoError(err)
+	s.Equal([]cryptoprov.Provider{s.prov}, cp.Providers())
 }
 
 // TestGetKey checks that a key is loaded by its ID and exported in a form

@@ -26,6 +26,16 @@
 // the provider fails in Load with ErrProviderExcluded and the reason. A
 // build with no tag has every imported provider.
 //
+// A Crypto holds the providers of a process: Load reads them from token
+// configs, Default and ByManufacturer return one, and Providers lists them,
+// the default first. Each provider names the kind of its backend (Type) and,
+// for a cloud KMS, where its keys are (Region; RegionLocal for a PKCS#11
+// token and for the in-memory providers):
+//
+//	for _, p := range crypto.Providers() {
+//		fmt.Println(p.Manufacturer(), p.Model(), p.Type(), p.Region())
+//	}
+//
 // A Provider creates and loads keys (KeyGenerator). A provider that is also
 // a KeyManager lists its keys by page and filter, describes one with the
 // fields a mask selects and destroys it; every provider of this module is

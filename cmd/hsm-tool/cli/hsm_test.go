@@ -594,6 +594,15 @@ func (m *mockedProvider) Model() string {
 	return args.String(0)
 }
 
+// Type and Region need no expectation: no command reads them.
+func (m *mockedProvider) Type() cryptoprov.ProviderType {
+	return cryptoprov.ProviderTypePKCS11
+}
+
+func (m *mockedProvider) Region() string {
+	return cryptoprov.RegionLocal
+}
+
 // mockedFull is a provider with tokens: a cryptoprov.KeyManager and
 // cryptoprov.TokenManager whose keys are those of its slots.
 type mockedFull struct {

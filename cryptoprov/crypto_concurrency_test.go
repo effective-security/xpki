@@ -2,6 +2,7 @@ package cryptoprov_test
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -39,7 +40,7 @@ func newNamedProvider(manufacturer, model string) *namedProvider {
 }
 
 // TestCryptoConcurrentAddLookup overlaps Add of new and already registered
-// providers with ByManufacturer lookups (XPKI-016).
+// providers with ByManufacturer lookups (XPKI-016) and Providers listings.
 func TestCryptoConcurrentAddLookup(t *testing.T) {
 	t.Parallel()
 
@@ -78,6 +79,22 @@ func TestCryptoConcurrentAddLookup(t *testing.T) {
 				if got, err := cp.ByManufacturer(p.manufacturer, "m"); err == nil && got != p {
 					errs <- fmt.Errorf("added lookup returned another provider: %s", got.Manufacturer())
 				}
+				// a listing is a consistent snapshot: the default, the
+				// provider of New, then some of the added ones, each once
+				list := cp.Providers()
+				if len(list) < 2 || list[0] != def || list[1] != pre {
+					errs <- fmt.Errorf("listing of %d does not start with the default and pre", len(list))
+				}
+				if !slices.Contains(list, cryptoprov.Provider(p)) {
+					errs <- fmt.Errorf("listing has no %s, which this worker added", p.manufacturer)
+				}
+				seen := make(map[cryptoprov.Provider]bool, len(list))
+				for _, listed := range list {
+					if seen[listed] {
+						errs <- fmt.Errorf("listing has %s twice", listed.Manufacturer())
+					}
+					seen[listed] = true
+				}
 			}
 		})
 	}
@@ -93,6 +110,7 @@ func TestCryptoConcurrentAddLookup(t *testing.T) {
 		require.NoError(t, err)
 		assert.Same(t, p, got)
 	}
+	assert.Len(t, cp.Providers(), concurrentProviders+2)
 }
 
 func newBenchCrypto(b *testing.B, extra int) *cryptoprov.Crypto {

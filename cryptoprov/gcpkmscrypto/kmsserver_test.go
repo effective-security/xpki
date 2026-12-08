@@ -36,7 +36,10 @@ import (
 )
 
 const (
-	testKeyring     = "projects/test/locations/global/keyRings/versions"
+	testKeyring = "projects/test/locations/global/keyRings/versions"
+	// testKeyringLocation is the location of testKeyring.
+	testKeyringLocation = "global"
+
 	cryptoKeysPath  = "/cryptoKeys/"
 	versionsPath    = "/cryptoKeyVersions/"
 	fakeDestroyWait = 24 * time.Hour

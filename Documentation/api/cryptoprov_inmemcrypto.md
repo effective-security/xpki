@@ -25,7 +25,9 @@ Key generation, lookup, and PEM export may run concurrently. Registry locking do
   - [func \(p \*Provider\) ListKeys\(ctx context.Context, req \*cryptoprov.ListKeysRequest\) \(\*cryptoprov.ListKeysResponse, error\)](<#Provider.ListKeys>)
   - [func \(p \*Provider\) Manufacturer\(\) string](<#Provider.Manufacturer>)
   - [func \(p \*Provider\) Model\(\) string](<#Provider.Model>)
+  - [func \(p \*Provider\) Region\(\) string](<#Provider.Region>)
   - [func \(p \*Provider\) Serial\(\) string](<#Provider.Serial>)
+  - [func \(p \*Provider\) Type\(\) cryptoprov.ProviderType](<#Provider.Type>)
 
 
 ## Constants
@@ -37,7 +39,7 @@ const ProviderName = "inmem"
 ```
 
 <a name="Loader"></a>
-## func [Loader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L516>)
+## func [Loader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L527>)
 
 ```go
 func Loader(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error)
@@ -66,7 +68,7 @@ func NewProvider() *Provider
 NewProvider creates new provider for exportable RSA, ECDSA and ML\-DSA keys. This provider should be used only when HSM use is not applicable.
 
 <a name="Provider.DestroyKey"></a>
-### func \(\*Provider\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L453>)
+### func \(\*Provider\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L464>)
 
 ```go
 func (p *Provider) DestroyKey(ctx context.Context, keyID string) error
@@ -75,7 +77,7 @@ func (p *Provider) DestroyKey(ctx context.Context, keyID string) error
 DestroyKey forgets the key keyID. Handles returned earlier keep working. A key the provider does not have is a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.ExportKey"></a>
-### func \(\*Provider\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L465>)
+### func \(\*Provider\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L476>)
 
 ```go
 func (p *Provider) ExportKey(_ context.Context, keyID string) (string, []byte, error)
@@ -84,7 +86,7 @@ func (p *Provider) ExportKey(_ context.Context, keyID string) (string, []byte, e
 ExportKey returns the PEM encoded plain text key: PKCS\#1 for RSA, SEC1 for ECDSA and PKCS\#8 \(seed form\) for ML\-DSA.
 
 <a name="Provider.GenerateKey"></a>
-### func \(\*Provider\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L340>)
+### func \(\*Provider\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L351>)
 
 ```go
 func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyRequest) (crypto.PrivateKey, error)
@@ -93,7 +95,7 @@ func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyR
 GenerateKey creates a signer using a randomly generated RSA, ECDSA or ML\-DSA key as req describes it \(cryptoprov.GenerateKeyRequest.Validate\). An ML\-DSA signer signs messages, not digests; see cryptoprov.MLDSASignerOptions. The usage and the tags are recorded for KeyInfo and ListKeys and are not enforced. An empty label gets a random one.
 
 <a name="Provider.GetKey"></a>
-### func \(\*Provider\) [GetKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L323>)
+### func \(\*Provider\) [GetKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L334>)
 
 ```go
 func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey, error)
@@ -102,7 +104,7 @@ func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey,
 GetKey returns key for the given id, or a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.IdentifyKey"></a>
-### func \(\*Provider\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L398>)
+### func \(\*Provider\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L409>)
 
 ```go
 func (p *Provider) IdentifyKey(_ context.Context, priv crypto.PrivateKey) (keyID, label string, err error)
@@ -111,7 +113,7 @@ func (p *Provider) IdentifyKey(_ context.Context, priv crypto.PrivateKey) (keyID
 IdentifyKey returns key id and label for the given private key
 
 <a name="Provider.KeyInfo"></a>
-### func \(\*Provider\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L425>)
+### func \(\*Provider\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L436>)
 
 ```go
 func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error)
@@ -120,7 +122,7 @@ func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.
 KeyInfo describes the key keyID, with its PEM public key when fields has cryptoprov.KeyFieldPublicKey. A key the provider does not have is a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.ListKeys"></a>
-### func \(\*Provider\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L408>)
+### func \(\*Provider\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L419>)
 
 ```go
 func (p *Provider) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error)
@@ -146,13 +148,31 @@ func (p *Provider) Model() string
 
 Model return model for the provider
 
+<a name="Provider.Region"></a>
+### func \(\*Provider\) [Region](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L320>)
+
+```go
+func (p *Provider) Region() string
+```
+
+Region returns cryptoprov.RegionLocal: the keys are in the memory of the process.
+
 <a name="Provider.Serial"></a>
-### func \(\*Provider\) [Serial](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L314>)
+### func \(\*Provider\) [Serial](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L325>)
 
 ```go
 func (p *Provider) Serial() string
 ```
 
 Serial return serial number for the provider
+
+<a name="Provider.Type"></a>
+### func \(\*Provider\) [Type](<https://github.com/effective-security/xpki/blob/main/cryptoprov/inmemcrypto/provider.go#L314>)
+
+```go
+func (p *Provider) Type() cryptoprov.ProviderType
+```
+
+Type returns cryptoprov.ProviderTypeInMemory.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

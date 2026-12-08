@@ -13,6 +13,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	// awsConfigRegion is the Region attribute of
+	// awskmscrypto/testdata/aws-dev-kms.json.
+	awsConfigRegion = "us-west-2"
+	// gcpConfigLocation is the location of the key ring of the GCP config.
+	gcpConfigLocation = "us-east1"
+)
+
 // gcpStubClient satisfies gcpkmscrypto.KmsClient; loading a provider does
 // not call the client.
 type gcpStubClient struct {
@@ -29,7 +37,7 @@ func TestLoad_KMSProviders(t *testing.T) {
 		return gcpStubClient{}, nil
 	}
 
-	gcpCfg := writeTokenConfig(t, gcpkmscrypto.ProviderName, "unittest", "Keyring=projects/p/locations/l/keyRings/r")
+	gcpCfg := writeTokenConfig(t, gcpkmscrypto.ProviderName, "unittest", "Keyring=projects/p/locations/"+gcpConfigLocation+"/keyRings/r")
 	cp, err := cryptoprov.Load("", []string{
 		"awskmscrypto/testdata/aws-dev-kms.json",
 		gcpCfg,
@@ -45,6 +53,39 @@ func TestLoad_KMSProviders(t *testing.T) {
 	require.NoError(t, err)
 	require.IsType(t, &gcpkmscrypto.Provider{}, gcp)
 	assert.Equal(t, gcpStubClient{}, gcp.(*gcpkmscrypto.Provider).KmsClient)
+
+	// the listing has the default, then the configs in their order, with
+	// the type and the region of each
+	type description struct {
+		manufacturer string
+		typ          cryptoprov.ProviderType
+		region       string
+	}
+	var listed []description
+	for _, p := range cp.Providers() {
+		listed = append(listed, description{
+			manufacturer: p.Manufacturer(),
+			typ:          p.Type(),
+			region:       p.Region(),
+		})
+	}
+	assert.Equal(t, []description{
+		{
+			manufacturer: inmemcrypto.ProviderName,
+			typ:          cryptoprov.ProviderTypeInMemory,
+			region:       cryptoprov.RegionLocal,
+		},
+		{
+			manufacturer: awskmscrypto.ProviderName,
+			typ:          cryptoprov.ProviderTypeAWS,
+			region:       awsConfigRegion,
+		},
+		{
+			manufacturer: gcpkmscrypto.ProviderName,
+			typ:          cryptoprov.ProviderTypeGCP,
+			region:       gcpConfigLocation,
+		},
+	}, listed)
 
 	// a second AWS config with the same manufacturer and model is rejected
 	_, err = cryptoprov.Load("", []string{

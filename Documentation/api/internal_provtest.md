@@ -8,7 +8,7 @@ import "github.com/effective-security/xpki/v2/internal/provtest"
 
 Package provtest is the conformance suite of the cryptoprov key management contract: every provider of this module runs it against its own backend or fake, so that the rules of a listing mean the same thing on a PKCS\#11 token, on AWS KMS, on Google Cloud KMS and in memory.
 
-The suite generates a small set of keys with a random label prefix, lists and describes them, and destroys them when it ends. It asserts that a full listing at several page sizes returns every key once, that every filter selects the expected keys, that a page token is rejected with another filter or field mask, that no listing returns a public key, that the requested field groups are filled, that a missing key and an unsupported request are reported with cryptoprov.ErrKeyNotFound and cryptoprov.ErrNotSupported, and that a cancelled context fails the call. What a backend cannot do is declared in Config, not skipped silently.
+The suite generates a small set of keys with a random label prefix, lists and describes them, and destroys them when it ends. It asserts that a full listing at several page sizes returns every key once, that every filter selects the expected keys, that a page token is rejected with another filter or field mask, that no listing returns a public key, that the requested field groups are filled, that a missing key and an unsupported request are reported with cryptoprov.ErrKeyNotFound and cryptoprov.ErrNotSupported, that a cancelled context fails the call, and that the provider has the type and the region Config names. What a backend cannot do is declared in Config, not skipped silently.
 
 ```
 func TestConformance(t *testing.T) {
@@ -16,6 +16,8 @@ func TestConformance(t *testing.T) {
 		New: func(t *testing.T) cryptoprov.Provider {
 			return inmemcrypto.NewProvider()
 		},
+		Type:           cryptoprov.ProviderTypeInMemory,
+		Region:         cryptoprov.RegionLocal,
 		Tags:           true,
 		Encrypt:        true,
 		MLDSA:          true,
@@ -32,6 +34,7 @@ func TestConformance(t *testing.T) {
   - [func \(s \*Suite\) SetupSuite\(\)](<#Suite.SetupSuite>)
   - [func \(s \*Suite\) TearDownSuite\(\)](<#Suite.TearDownSuite>)
   - [func \(s \*Suite\) TestCancelledContext\(\)](<#Suite.TestCancelledContext>)
+  - [func \(s \*Suite\) TestDescription\(\)](<#Suite.TestDescription>)
   - [func \(s \*Suite\) TestDestroyKey\(\)](<#Suite.TestDestroyKey>)
   - [func \(s \*Suite\) TestFields\(\)](<#Suite.TestFields>)
   - [func \(s \*Suite\) TestFilters\(\)](<#Suite.TestFilters>)
@@ -46,7 +49,7 @@ func TestConformance(t *testing.T) {
 
 
 <a name="Run"></a>
-## func [Run](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L119>)
+## func [Run](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L123>)
 
 ```go
 func Run(t *testing.T, cfg Config)
@@ -55,7 +58,7 @@ func Run(t *testing.T, cfg Config)
 Run runs the conformance suite on the provider of cfg.
 
 <a name="Config"></a>
-## type [Config](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L54-L82>)
+## type [Config](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L54-L86>)
 
 Config describes the provider under test and what its backend can do.
 
@@ -65,6 +68,10 @@ type Config struct {
     // The suite calls it once. The store may hold other keys and may be
     // changed by other tests while the suite runs.
     New func(t *testing.T) cryptoprov.Provider
+
+    // Type and Region are what the provider returns from Type and Region.
+    Type   cryptoprov.ProviderType
+    Region string
 
     // Tags reports that keys can be tagged and filtered by tag. Without it
     // the suite asserts cryptoprov.ErrNotSupported for both.
@@ -92,7 +99,7 @@ type Config struct {
 ```
 
 <a name="Suite"></a>
-## type [Suite](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L95-L116>)
+## type [Suite](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L99-L120>)
 
 Suite is the conformance suite; use Run.
 
@@ -104,7 +111,7 @@ type Suite struct {
 ```
 
 <a name="Suite.SetupSuite"></a>
-### func \(\*Suite\) [SetupSuite](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L129>)
+### func \(\*Suite\) [SetupSuite](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L133>)
 
 ```go
 func (s *Suite) SetupSuite()
@@ -113,7 +120,7 @@ func (s *Suite) SetupSuite()
 SetupSuite creates the provider and the keys of the run.
 
 <a name="Suite.TearDownSuite"></a>
-### func \(\*Suite\) [TearDownSuite](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L207>)
+### func \(\*Suite\) [TearDownSuite](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L211>)
 
 ```go
 func (s *Suite) TearDownSuite()
@@ -122,7 +129,7 @@ func (s *Suite) TearDownSuite()
 TearDownSuite destroys the keys of the run.
 
 <a name="Suite.TestCancelledContext"></a>
-### func \(\*Suite\) [TestCancelledContext](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L689>)
+### func \(\*Suite\) [TestCancelledContext](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L705>)
 
 ```go
 func (s *Suite) TestCancelledContext()
@@ -130,8 +137,17 @@ func (s *Suite) TestCancelledContext()
 
 TestCancelledContext checks that a call with a cancelled context fails with its error and does not create a key.
 
+<a name="Suite.TestDescription"></a>
+### func \(\*Suite\) [TestDescription](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L658>)
+
+```go
+func (s *Suite) TestDescription()
+```
+
+TestDescription checks the type and the region of the provider, and that a Crypto lists it.
+
 <a name="Suite.TestDestroyKey"></a>
-### func \(\*Suite\) [TestDestroyKey](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L804>)
+### func \(\*Suite\) [TestDestroyKey](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L820>)
 
 ```go
 func (s *Suite) TestDestroyKey()
@@ -140,7 +156,7 @@ func (s *Suite) TestDestroyKey()
 TestDestroyKey checks that a destroyed key is gone, or is no longer enabled on a backend that defers the destruction.
 
 <a name="Suite.TestFields"></a>
-### func \(\*Suite\) [TestFields](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L467>)
+### func \(\*Suite\) [TestFields](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L471>)
 
 ```go
 func (s *Suite) TestFields()
@@ -149,7 +165,7 @@ func (s *Suite) TestFields()
 TestFields checks that a listing fills the groups its field mask selects.
 
 <a name="Suite.TestFilters"></a>
-### func \(\*Suite\) [TestFilters](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L320>)
+### func \(\*Suite\) [TestFilters](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L324>)
 
 ```go
 func (s *Suite) TestFilters()
@@ -158,7 +174,7 @@ func (s *Suite) TestFilters()
 TestFilters checks every filter condition against the keys of the run.
 
 <a name="Suite.TestGetKey"></a>
-### func \(\*Suite\) [TestGetKey](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L654>)
+### func \(\*Suite\) [TestGetKey](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L670>)
 
 ```go
 func (s *Suite) TestGetKey()
@@ -167,7 +183,7 @@ func (s *Suite) TestGetKey()
 TestGetKey checks that a key is loaded by its ID and exported in a form that names it.
 
 <a name="Suite.TestInvalidRequests"></a>
-### func \(\*Suite\) [TestInvalidRequests](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L553>)
+### func \(\*Suite\) [TestInvalidRequests](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L557>)
 
 ```go
 func (s *Suite) TestInvalidRequests()
@@ -176,7 +192,7 @@ func (s *Suite) TestInvalidRequests()
 TestInvalidRequests checks the requests no provider accepts.
 
 <a name="Suite.TestKeyInfo"></a>
-### func \(\*Suite\) [TestKeyInfo](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L618>)
+### func \(\*Suite\) [TestKeyInfo](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L622>)
 
 ```go
 func (s *Suite) TestKeyInfo()
@@ -185,7 +201,7 @@ func (s *Suite) TestKeyInfo()
 TestKeyInfo checks the description of every key, with and without its public key.
 
 <a name="Suite.TestKeyNotFound"></a>
-### func \(\*Suite\) [TestKeyNotFound](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L677>)
+### func \(\*Suite\) [TestKeyNotFound](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L693>)
 
 ```go
 func (s *Suite) TestKeyNotFound()
@@ -194,7 +210,7 @@ func (s *Suite) TestKeyNotFound()
 TestKeyNotFound checks the error for a key the provider does not have.
 
 <a name="Suite.TestNotSupported"></a>
-### func \(\*Suite\) [TestNotSupported](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L590>)
+### func \(\*Suite\) [TestNotSupported](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L594>)
 
 ```go
 func (s *Suite) TestNotSupported()
@@ -203,7 +219,7 @@ func (s *Suite) TestNotSupported()
 TestNotSupported checks that what the backend cannot do is an error, not an empty result or a key of another kind.
 
 <a name="Suite.TestPageToken"></a>
-### func \(\*Suite\) [TestPageToken](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L515>)
+### func \(\*Suite\) [TestPageToken](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L519>)
 
 ```go
 func (s *Suite) TestPageToken()
@@ -212,7 +228,7 @@ func (s *Suite) TestPageToken()
 TestPageToken checks that a page token is opaque state of one listing: it is rejected with another filter, another field mask, or when it is not a token.
 
 <a name="Suite.TestPaging"></a>
-### func \(\*Suite\) [TestPaging](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L300>)
+### func \(\*Suite\) [TestPaging](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L304>)
 
 ```go
 func (s *Suite) TestPaging()
@@ -221,7 +237,7 @@ func (s *Suite) TestPaging()
 TestPaging checks that a full listing returns every key once at every page size, by pages and through AllKeys.
 
 <a name="Suite.TestSignContext"></a>
-### func \(\*Suite\) [TestSignContext](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L724>)
+### func \(\*Suite\) [TestSignContext](<https://github.com/effective-security/xpki/blob/main/internal/provtest/testsuite.go#L740>)
 
 ```go
 func (s *Suite) TestSignContext()
