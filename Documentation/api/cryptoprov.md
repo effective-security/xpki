@@ -18,7 +18,7 @@ This package abstracts cryptographic operations to support:
 
 The package handles key generation, signing, encryption, and key management operations in a provider\-agnostic way, allowing applications to switch between different cryptographic backends without code changes. Keys are RSA, ECDSA or ML\-DSA \(FIPS 204, post\-quantum\); an ML\-DSA signer signs messages rather than digests, see MLDSASignerOptions.
 
-Configuration is a small JSON or YAML token config whose Manufacturer field selects a loader registered with Register; provider packages register themselves in init\(\), so import them for side effects before calling Load. An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
+Configuration is a small JSON or YAML token config whose Manufacturer field selects a loader registered with Register; provider packages register themselves in init\(\), so import them for side effects before calling Load. LoadProviderFromConfig loads one provider from a TokenConfig that is not a file, such as a configuration read with LoadTokenConfig and wrapped to supply a PIN the operator typed. An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
 
 The build of a binary may leave out a provider that its source imports: the tags xpki\_without\_pkcs11 \(crypto11, which a build without cgo leaves out too\), xpki\_without\_aws \(awskmscrypto\) and xpki\_without\_gcp \(gcpkmscrypto\) replace the package with a stub that links nothing of its SDK. The stub keeps the loader registered, so a token config that names the provider fails in Load with ErrProviderExcluded and the reason. A build with no tag has every imported provider.
 
@@ -30,7 +30,21 @@ for _, p := range crypto.Providers() {
 }
 ```
 
-A Provider creates and loads keys \(KeyGenerator\). A provider that is also a KeyManager lists its keys by page and filter, describes one with the fields a mask selects and destroys it; every provider of this module is one. A listing never returns a public key: KeyInfo does, on request.
+A Provider creates and loads keys \(KeyGenerator\). A provider that is also a KeyManager lists its keys by page and filter, describes one with the fields a mask selects and destroys it; every provider of this module is one. A listing never returns a public key: KeyInfo does, on request. SelectTokens picks the tokens of a provider by serial number and label, as hsm\-tool hsm key does, each with the KeyManager of its keys:
+
+```
+tokens, err := cryptoprov.SelectTokens(ctx, provider, cryptoprov.TokenSelector{Label: "ca"})
+if err != nil {
+	return err // errors.Is(err, cryptoprov.ErrTokenNotFound) when none matches
+}
+for _, token := range tokens {
+	info, err := token.Keys.KeyInfo(ctx, keyID, cryptoprov.KeyFieldMetadata)
+	if err != nil {
+		return err
+	}
+	fmt.Println(token.Info.Serial, info.Label, info.Meta[cryptoprov.MetaExtractable])
+}
+```
 
 A key of these providers is also a ContextSigner, whose SignContext a KMS request or a PKCS\#11 session wait honours. SignContext signs with any crypto.Signer under a context, and BindContext hands one to an API that only calls Sign:
 
@@ -125,14 +139,20 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
   - [func ParsePrivateKeyURI\(uri string\) \(PrivateKeyURI, error\)](<#ParsePrivateKeyURI>)
 - [type Provider](<#Provider>)
   - [func LoadProvider\(configLocation string\) \(Provider, error\)](<#LoadProvider>)
+  - [func LoadProviderFromConfig\(cfg TokenConfig\) \(Provider, error\)](<#LoadProviderFromConfig>)
 - [type ProviderLoader](<#ProviderLoader>)
   - [func Unregister\(manufacturer string\) \(ProviderLoader, error\)](<#Unregister>)
 - [type ProviderType](<#ProviderType>)
+- [type SelectedToken](<#SelectedToken>)
+  - [func SelectTokens\(ctx context.Context, prov Provider, sel TokenSelector\) \(\[\]SelectedToken, error\)](<#SelectTokens>)
 - [type TokenConfig](<#TokenConfig>)
   - [func LoadTokenConfig\(filename string\) \(TokenConfig, error\)](<#LoadTokenConfig>)
   - [func ParseTokenURI\(uri string\) \(TokenConfig, error\)](<#ParseTokenURI>)
 - [type TokenInfo](<#TokenInfo>)
 - [type TokenManager](<#TokenManager>)
+- [type TokenSelector](<#TokenSelector>)
+  - [func \(s TokenSelector\) IsDefault\(\) bool](<#TokenSelector.IsDefault>)
+  - [func \(s TokenSelector\) Match\(token TokenInfo\) bool](<#TokenSelector.Match>)
 
 
 ## Constants
@@ -149,6 +169,25 @@ const (
     // MaxPageSize is the largest page a provider returns; a larger
     // ListKeysRequest.PageSize is cut to it.
     MaxPageSize = 1000
+)
+```
+
+<a name="MetaExtractable"></a>The KeyInfo.Meta keys of the protection attributes of a PKCS\#11 key, which crypto11 fills with KeyFieldMetadata from the CK\_BBOOL attribute of the same name: "true" or "false" \(strconv.FormatBool\). A key that is missing means the token did not report the attribute; the other providers of this module do not set them, since a KMS key never leaves the service. Together they show whether the value of a key can leave the token: a key that is not extractable and sensitive cannot be read in plain or wrapped now, and one that is never extractable and always sensitive never could, which is what a key generated on the token with the template of crypto11 reports.
+
+```go
+const (
+    // MetaExtractable is CKA_EXTRACTABLE: the key can be wrapped and so
+    // exported from the token.
+    MetaExtractable = "extractable"
+    // MetaSensitive is CKA_SENSITIVE: the value of the key cannot be read
+    // in plain.
+    MetaSensitive = "sensitive"
+    // MetaAlwaysSensitive is CKA_ALWAYS_SENSITIVE: the key has been
+    // sensitive since it was created or imported.
+    MetaAlwaysSensitive = "always_sensitive"
+    // MetaNeverExtractable is CKA_NEVER_EXTRACTABLE: the key has never
+    // been extractable.
+    MetaNeverExtractable = "never_extractable"
 )
 ```
 
@@ -229,8 +268,14 @@ var ErrNotSupported = errors.New("not supported by the provider")
 var ErrProviderExcluded = errors.New("provider is excluded from this build")
 ```
 
+<a name="ErrTokenNotFound"></a>ErrTokenNotFound is the cause of the error SelectTokens returns when no token of the provider matches the selector.
+
+```go
+var ErrTokenNotFound = errors.New("token not found")
+```
+
 <a name="AllKeys"></a>
-## func [AllKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L522>)
+## func [AllKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L550>)
 
 ```go
 func AllKeys(ctx context.Context, km KeyManager, req *ListKeysRequest) iter.Seq2[*KeyInfo, error]
@@ -272,7 +317,7 @@ func DecryptContext(ctx context.Context, decrypter crypto.Decrypter, rand io.Rea
 DecryptContext decrypts ciphertext with decrypter under ctx. A ContextDecrypter gets ctx through DecryptContext; any other decrypter is called through Decrypt after ctx is checked.
 
 <a name="ECDSACurve"></a>
-## func [ECDSACurve](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L633>)
+## func [ECDSACurve](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L661>)
 
 ```go
 func ECDSACurve(size int) (elliptic.Curve, error)
@@ -353,7 +398,7 @@ func MarkError(err, sentinel error) error
 MarkError returns err with sentinel as an additional identity: errors.Is\(result, sentinel\) is true, with the standard library as with cockroachdb/errors, the message is that of err, and errors.As still finds the causes of err. A provider uses it to report a backend error, such as the "not found" of a KMS, as ErrKeyNotFound without losing the service error. A nil err stays nil.
 
 <a name="NewPageToken"></a>
-## func [NewPageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L444>)
+## func [NewPageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L472>)
 
 ```go
 func NewPageToken(req *ListKeysRequest, cursor PageCursor) (string, error)
@@ -455,7 +500,7 @@ type Crypto struct {
 ```
 
 <a name="Load"></a>
-### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L100>)
+### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L117>)
 
 ```go
 func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error)
@@ -554,7 +599,7 @@ func (c *Crypto) TLSKeyPair(ctx context.Context, certPEMBlock, keyPEMBlock []byt
 TLSKeyPair parses a public/private key pair from PEM encoded data. The key may be a PEM private key or a pkcs11: URI resolved through the registered providers with ctx. On successful return, Certificate.Leaf holds the parsed leaf certificate. An error is returned when the private key does not match the leaf certificate's public key.
 
 <a name="GenerateKeyRequest"></a>
-## type [GenerateKeyRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L563-L580>)
+## type [GenerateKeyRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L591-L608>)
 
 GenerateKeyRequest asks KeyGenerator.GenerateKey for a new key.
 
@@ -580,7 +625,7 @@ type GenerateKeyRequest struct {
 ```
 
 <a name="GenerateKeyRequest.KeyUsage"></a>
-### func \(\*GenerateKeyRequest\) [KeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L584>)
+### func \(\*GenerateKeyRequest\) [KeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L612>)
 
 ```go
 func (r *GenerateKeyRequest) KeyUsage() KeyUsage
@@ -589,7 +634,7 @@ func (r *GenerateKeyRequest) KeyUsage() KeyUsage
 KeyUsage returns the usage of the key to create: Usage, or KeyUsageSign when it is zero.
 
 <a name="GenerateKeyRequest.Validate"></a>
-### func \(\*GenerateKeyRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L596>)
+### func \(\*GenerateKeyRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L624>)
 
 ```go
 func (r *GenerateKeyRequest) Validate() error
@@ -645,7 +690,7 @@ func (f KeyFields) Validate() error
 Validate reports a mask with a group this version does not know, which a provider must not silently ignore.
 
 <a name="KeyFilter"></a>
-## type [KeyFilter](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L259-L273>)
+## type [KeyFilter](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L287-L301>)
 
 KeyFilter keeps the keys that pass every condition that is set; the zero filter keeps every key the backend lists.
 
@@ -668,7 +713,7 @@ type KeyFilter struct {
 ```
 
 <a name="KeyFilter.Fields"></a>
-### func \(\*KeyFilter\) [Fields](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L283>)
+### func \(\*KeyFilter\) [Fields](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L311>)
 
 ```go
 func (f *KeyFilter) Fields() KeyFields
@@ -677,7 +722,7 @@ func (f *KeyFilter) Fields() KeyFields
 Fields returns the KeyInfo groups Match reads for the conditions that are set, which a provider has to fill before it can evaluate the filter itself.
 
 <a name="KeyFilter.IsZero"></a>
-### func \(\*KeyFilter\) [IsZero](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L276>)
+### func \(\*KeyFilter\) [IsZero](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L304>)
 
 ```go
 func (f *KeyFilter) IsZero() bool
@@ -686,7 +731,7 @@ func (f *KeyFilter) IsZero() bool
 IsZero reports whether the filter has no condition.
 
 <a name="KeyFilter.Match"></a>
-### func \(\*KeyFilter\) [Match](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L299>)
+### func \(\*KeyFilter\) [Match](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L327>)
 
 ```go
 func (f *KeyFilter) Match(key *KeyInfo) bool
@@ -722,7 +767,7 @@ type KeyGenerator interface {
 ```
 
 <a name="KeyInfo"></a>
-## type [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L202-L255>)
+## type [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L202-L259>)
 
 KeyInfo describes a key. A call fills ID and Name, the groups its KeyFields select and whatever else the provider has without another request; a field that was neither selected nor free is zero. The design document Documentation/design/keymanager.md has the source of each field per provider.
 
@@ -777,8 +822,12 @@ type KeyInfo struct {
 
     // Meta carries provider-specific details for display, such as the
     // native usage, origin and algorithm names. For an ML-DSA key it has
-    // MetaParameterSet, for example "ML-DSA-65". Do not parse it: the typed
-    // fields above carry what callers decide on.
+    // MetaParameterSet, for example "ML-DSA-65", and for a PKCS#11 key the
+    // protection attributes MetaExtractable, MetaSensitive,
+    // MetaAlwaysSensitive and MetaNeverExtractable (KeyFieldMetadata). The
+    // entries under these constants have the values their documentation
+    // gives, and a caller may read them; do not parse any other entry: the
+    // typed fields above carry what callers decide on.
     Meta map[string]string
 }
 ```
@@ -896,7 +945,7 @@ func (u KeyUsage) String() string
 String returns "sign", "encrypt", "sign,encrypt", or "" for no usage.
 
 <a name="ListKeysRequest"></a>
-## type [ListKeysRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L343-L355>)
+## type [ListKeysRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L371-L383>)
 
 ListKeysRequest asks KeyManager.ListKeys for one page of keys.
 
@@ -917,7 +966,7 @@ type ListKeysRequest struct {
 ```
 
 <a name="ListKeysRequest.Limit"></a>
-### func \(\*ListKeysRequest\) [Limit](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L379>)
+### func \(\*ListKeysRequest\) [Limit](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L407>)
 
 ```go
 func (r *ListKeysRequest) Limit(defaultSize int) int
@@ -926,7 +975,7 @@ func (r *ListKeysRequest) Limit(defaultSize int) int
 Limit returns the number of keys a page of the request holds at most: PageSize, defaultSize \(or DefaultPageSize\) when it is zero, and never more than MaxPageSize.
 
 <a name="ListKeysRequest.Validate"></a>
-### func \(\*ListKeysRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L360>)
+### func \(\*ListKeysRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L388>)
 
 ```go
 func (r *ListKeysRequest) Validate() error
@@ -935,7 +984,7 @@ func (r *ListKeysRequest) Validate() error
 Validate reports a request no provider accepts: a negative page size, a field mask that asks a listing for the public key or has unknown groups, or an invalid filter. The page token is checked by the provider it is for.
 
 <a name="ListKeysResponse"></a>
-## type [ListKeysResponse](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L391-L398>)
+## type [ListKeysResponse](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L419-L426>)
 
 ListKeysResponse is one page of a listing.
 
@@ -951,7 +1000,7 @@ type ListKeysResponse struct {
 ```
 
 <a name="PageKeys"></a>
-### func [PageKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L481>)
+### func [PageKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L509>)
 
 ```go
 func PageKeys(req *ListKeysRequest, keys []KeyInfo) (*ListKeysResponse, error)
@@ -960,7 +1009,7 @@ func PageKeys(req *ListKeysRequest, keys []KeyInfo) (*ListKeysResponse, error)
 PageKeys answers req from keys, the complete list of a provider that holds its keys in memory, in a stable order: it validates the request, skips the candidates the page token has passed, applies the filter and returns at most a page with the token of the next one. Every key must have the groups the filter reads; the keys are returned as they are, whatever req.Fields selects. The token is an offset in keys, so a key added or removed between two pages can be repeated or missed.
 
 <a name="PageCursor"></a>
-## type [PageCursor](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L403-L413>)
+## type [PageCursor](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L431-L441>)
 
 PageCursor is where a listing resumes. A provider keeps it in ListKeysResponse.NextPageToken with NewPageToken and reads it back from the next request with ParsePageToken; callers treat the token as opaque.
 
@@ -979,7 +1028,7 @@ type PageCursor struct {
 ```
 
 <a name="ParsePageToken"></a>
-### func [ParsePageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L456>)
+### func [ParsePageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L484>)
 
 ```go
 func ParsePageToken(req *ListKeysRequest) (PageCursor, error)
@@ -1050,13 +1099,24 @@ type Provider interface {
 ```
 
 <a name="LoadProvider"></a>
-### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L74>)
+### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L75>)
 
 ```go
 func LoadProvider(configLocation string) (Provider, error)
 ```
 
-LoadProvider load a single provider
+LoadProvider reads the token configuration at configLocation with LoadTokenConfig and loads its provider with LoadProviderFromConfig.
+
+<a name="LoadProviderFromConfig"></a>
+### func [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L93>)
+
+```go
+func LoadProviderFromConfig(cfg TokenConfig) (Provider, error)
+```
+
+LoadProviderFromConfig loads the provider of a token configuration that is not a file: it calls the loader registered for cfg.Manufacturer\(\) with cfg as it is. An application uses it to supply what the file does not have, such as a PIN typed by the operator, by wrapping the TokenConfig that LoadTokenConfig returned; nothing is written to disk. The PIN is used as given: a "file:" prefix is resolved by LoadTokenConfig only.
+
+A manufacturer without a loader is an error, and so is a nil cfg, typed nil included. The error of the loader is returned unchanged, so a provider the build left out fails with ErrProviderExcluded.
 
 <a name="ProviderLoader"></a>
 ## type [ProviderLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L22>)
@@ -1101,6 +1161,33 @@ const (
     ProviderTypeInMemory ProviderType = "inmem"
 )
 ```
+
+<a name="SelectedToken"></a>
+## type [SelectedToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/tokens.go#L44-L49>)
+
+SelectedToken is a token that SelectTokens selected, with the KeyManager of its keys.
+
+```go
+type SelectedToken struct {
+    // Info describes the token.
+    Info TokenInfo
+    // Keys manages the keys of the token.
+    Keys KeyManager
+}
+```
+
+<a name="SelectTokens"></a>
+### func [SelectTokens](<https://github.com/effective-security/xpki/blob/main/cryptoprov/tokens.go#L64>)
+
+```go
+func SelectTokens(ctx context.Context, prov Provider, sel TokenSelector) ([]SelectedToken, error)
+```
+
+SelectTokens returns the tokens of prov that sel selects, in the order the provider lists them, each with the KeyManager of its keys: prov itself for the token it is logged in to, and TokenManager.Token for another one, which shows what the token gives a session that is not logged in.
+
+A provider that is not a TokenManager, such as a KMS or the in\-memory provider, is one token, described by its manufacturer and model: it is current and has no serial number or label, so only the zero selector selects it.
+
+A provider that is not a KeyManager is a wrapped ErrNotSupported. When no token matches, the error is ErrTokenNotFound \(errors.Is\) and names the selector. ctx bounds the listing of the tokens.
 
 <a name="TokenConfig"></a>
 ## type [TokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L21-L43>)
@@ -1194,5 +1281,37 @@ type TokenManager interface {
     Token(slotID uint) (KeyManager, error)
 }
 ```
+
+<a name="TokenSelector"></a>
+## type [TokenSelector](<https://github.com/effective-security/xpki/blob/main/cryptoprov/tokens.go#L20-L25>)
+
+TokenSelector names the tokens of a provider that an operation works on, by serial number and label, as the \-\-serial and \-\-token flags of hsm\-tool hsm key do. A token matches when it has the Serial and the Label of the selector, where an empty field matches any value; the zero selector names the token the provider is logged in to \(TokenInfo.Current\). A field matches the token value exactly, as the token configuration of crypto11 selects its token.
+
+```go
+type TokenSelector struct {
+    // Serial is the serial number of the token; empty matches any.
+    Serial string
+    // Label is the label of the token; empty matches any.
+    Label string
+}
+```
+
+<a name="TokenSelector.IsDefault"></a>
+### func \(TokenSelector\) [IsDefault](<https://github.com/effective-security/xpki/blob/main/cryptoprov/tokens.go#L29>)
+
+```go
+func (s TokenSelector) IsDefault() bool
+```
+
+IsDefault reports whether s is the zero selector, which names the token the provider is logged in to.
+
+<a name="TokenSelector.Match"></a>
+### func \(TokenSelector\) [Match](<https://github.com/effective-security/xpki/blob/main/cryptoprov/tokens.go#L34>)
+
+```go
+func (s TokenSelector) Match(token TokenInfo) bool
+```
+
+Match reports whether s selects token.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

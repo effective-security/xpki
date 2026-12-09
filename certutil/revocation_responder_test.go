@@ -1,4 +1,4 @@
-package cli_test
+package certutil_test
 
 import (
 	"context"
@@ -10,18 +10,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/effective-security/xpki/v2/cmd/xpki-tool/cli"
+	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/testca"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ocsp"
 )
 
-// TestOCSPValidationResponder accepts a response only from a responder the
+// TestCheckOCSP_Responder checks that CheckOCSP accepts a response only from a responder the
 // issuer authorized (ROADMAP item 11): the CA itself, or a certificate it
 // issued with the OCSP signing extended key usage. Before, any certificate of
 // the CA, such as a client certificate, could sign a good status.
-func TestOCSPValidationResponder(t *testing.T) {
+func TestCheckOCSP_Responder(t *testing.T) {
 	t.Parallel()
 	ca := testca.NewEntity(
 		testca.Subject(pkix.Name{CommonName: "Responder CA"}),
@@ -68,7 +68,7 @@ func TestOCSPValidationResponder(t *testing.T) {
 			require.NoError(t, err)
 			response.Store(&der)
 
-			status, raw, err := cli.OCSPValidation(context.Background(), client, leaf.Certificate, ca.Certificate, server.URL)
+			status, raw, err := certutil.CheckOCSP(context.Background(), client, leaf.Certificate, ca.Certificate, server.URL)
 			assert.Equal(t, der, raw)
 			if tc.want == "" {
 				require.NoError(t, err)

@@ -15,4 +15,15 @@
 //		return err
 //	}
 //	chain, err := b.BundleContext(ctx, []*x509.Certificate{leaf}, nil)
+//
+// CheckOCSP and CheckCRL ask the OCSP responder or the CRL distribution
+// point of a certificate for its revocation status and verify the answer
+// against the issuer; FetchCRL downloads and parses a CRL. They take a
+// context and an HTTP client, and bound the time and the size of a
+// response:
+//
+//	status, der, err := certutil.CheckOCSP(ctx, client, leaf, issuer, leaf.OCSPServer[0])
+//	if err == nil && status == ocsp.Revoked {
+//		// ...
+//	}
 package certutil

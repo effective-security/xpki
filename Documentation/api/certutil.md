@@ -21,11 +21,22 @@ if err != nil {
 chain, err := b.BundleContext(ctx, []*x509.Certificate{leaf}, nil)
 ```
 
+CheckOCSP and CheckCRL ask the OCSP responder or the CRL distribution point of a certificate for its revocation status and verify the answer against the issuer; FetchCRL downloads and parses a CRL. They take a context and an HTTP client, and bound the time and the size of a response:
+
+```
+status, der, err := certutil.CheckOCSP(ctx, client, leaf, issuer, leaf.OCSPServer[0])
+if err == nil && status == ocsp.Revoked {
+	// ...
+}
+```
+
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func BuildBundle\(c \*Chain\) \(bundle \*Bundle, status \*BundleStatus, err error\)](<#BuildBundle>)
+- [func CheckCRL\(ctx context.Context, client \*http.Client, crt, issuer \*x509.Certificate, url string\) \(int, \[\]byte, error\)](<#CheckCRL>)
+- [func CheckOCSP\(ctx context.Context, client \*http.Client, crt, issuer \*x509.Certificate, url string\) \(int, \[\]byte, error\)](<#CheckOCSP>)
 - [func CreateOCSPRequest\(crt, issuer \*x509.Certificate, hash crypto.Hash\) \(\[\]byte, error\)](<#CreateOCSPRequest>)
 - [func CreateOCSPResponse\(ctx context.Context, issuer, responderCert \*x509.Certificate, template ocsp.Response, signer crypto.Signer\) \(\[\]byte, error\)](<#CreateOCSPResponse>)
 - [func CreatePoolFromPEM\(pemBytes \[\]byte\) \(\*x509.CertPool, error\)](<#CreatePoolFromPEM>)
@@ -35,6 +46,7 @@ chain, err := b.BundleContext(ctx, []*x509.Certificate{leaf}, nil)
 - [func EncodeToPEM\(out io.Writer, withComments bool, certs ...\*x509.Certificate\) error](<#EncodeToPEM>)
 - [func EncodeToPEMString\(withComments bool, certs ...\*x509.Certificate\) \(string, error\)](<#EncodeToPEMString>)
 - [func ExpiryTime\(chain \[\]\*x509.Certificate\) \(notAfter time.Time\)](<#ExpiryTime>)
+- [func FetchCRL\(ctx context.Context, client \*http.Client, url string\) \(\*x509.RevocationList, \[\]byte, error\)](<#FetchCRL>)
 - [func FindExtension\(list \[\]pkix.Extension, oid asn1.ObjectIdentifier\) \*pkix.Extension](<#FindExtension>)
 - [func FindExtensionValue\(list \[\]pkix.Extension, oid asn1.ObjectIdentifier\) \[\]byte](<#FindExtensionValue>)
 - [func FindIssuer\(crt \*x509.Certificate, chain \[\]\*x509.Certificate, root \*x509.Certificate\) \*x509.Certificate](<#FindIssuer>)
@@ -135,6 +147,23 @@ const (
 )
 ```
 
+<a name="DefaultRevocationTimeout"></a>
+
+```go
+const (
+    // DefaultRevocationTimeout bounds one request of CheckOCSP, CheckCRL and
+    // FetchCRL when the client has no Timeout, and is the Timeout of the
+    // client they use when they are given none.
+    DefaultRevocationTimeout = 10 * time.Second
+    // MaxOCSPResponseSize is the largest OCSP response CheckOCSP reads; a
+    // larger one is an error, not truncated.
+    MaxOCSPResponseSize = 1 << 20
+    // MaxCRLSize is the largest CRL FetchCRL and CheckCRL read; a larger one
+    // is an error, not truncated.
+    MaxCRLSize = 64 << 20
+)
+```
+
 ## Variables
 
 <a name="ErrNoCertificates"></a>ErrNoCertificates is returned, wrapped, when a Bundler or BuildBundle is given no certificate to bundle.
@@ -158,8 +187,32 @@ func BuildBundle(c *Chain) (bundle *Bundle, status *BundleStatus, err error)
 
 BuildBundle returns the Bundle and BundleStatus of a Chain built by a Bundler. A nil c or c.Cert returns an error; a nil c.Status is treated as an empty status, and a nil c.Root \(a Force chain\) leaves RootCert and RootCertPEM empty \(XPKI\-042\).
 
+<a name="CheckCRL"></a>
+## func [CheckCRL](<https://github.com/effective-security/xpki/blob/main/certutil/revocation.go#L111>)
+
+```go
+func CheckCRL(ctx context.Context, client *http.Client, crt, issuer *x509.Certificate, url string) (int, []byte, error)
+```
+
+CheckCRL downloads the CRL at url and returns the revocation status of crt in it, ocsp.Revoked when the CRL lists the serial number of crt and ocsp.Good when it does not, with the DER of the CRL.
+
+issuer must have issued crt \(its subject is the issuer name of crt and its key signed crt\), or the call fails before any request. The CRL must be a CRL of issuer: issued under the subject name of issuer and signed by it. It must not be past its NextUpdate, and it must cover crt \(checkCRLScope\): a delta CRL, an indirect CRL, a CRL with an issuing distribution point that leaves crt out or covers only some reasons, and a CRL or an entry with a critical extension this function does not process cannot say that crt is good \(RFC 5280, sections 5.2, 5.3 and 6.3.3\). Otherwise the status is ocsp.Unknown with an error, and the DER is returned when the CRL parsed. A nil crt or issuer is an error without a request. client and ctx are as for CheckOCSP.
+
+<a name="CheckOCSP"></a>
+## func [CheckOCSP](<https://github.com/effective-security/xpki/blob/main/certutil/revocation.go#L53>)
+
+```go
+func CheckOCSP(ctx context.Context, client *http.Client, crt, issuer *x509.Certificate, url string) (int, []byte, error)
+```
+
+CheckOCSP asks the OCSP responder at url for the revocation status of crt, which issuer issued, and returns the status, ocsp.Good, ocsp.Revoked or ocsp.Unknown, with the DER response. The request is a POST with a SHA\-256 CertID \(CreateOCSPRequest\), which fails without a request when crt or issuer is nil or issuer did not sign crt.
+
+The response must answer for crt with the CertID of issuer, be signed by issuer or by a responder that issuer authorized \(VerifyOCSPResponder\), and not be past its NextUpdate; otherwise the status is ocsp.Unknown with an error, and the DER response is returned when one was received. A response other than HTTP 200 or larger than MaxOCSPResponseSize is an error.
+
+client may be nil, for a client with DefaultRevocationTimeout; a client without a Timeout is bounded by DefaultRevocationTimeout too, and every request by ctx.
+
 <a name="CreateOCSPRequest"></a>
-## func [CreateOCSPRequest](<https://github.com/effective-security/xpki/blob/main/certutil/ocsp.go#L461>)
+## func [CreateOCSPRequest](<https://github.com/effective-security/xpki/blob/main/certutil/ocsp.go#L474>)
 
 ```go
 func CreateOCSPRequest(crt, issuer *x509.Certificate, hash crypto.Hash) ([]byte, error)
@@ -242,6 +295,15 @@ func ExpiryTime(chain []*x509.Certificate) (notAfter time.Time)
 ```
 
 ExpiryTime returns the time when the certificate chain is expired.
+
+<a name="FetchCRL"></a>
+## func [FetchCRL](<https://github.com/effective-security/xpki/blob/main/certutil/revocation.go#L82>)
+
+```go
+func FetchCRL(ctx context.Context, client *http.Client, url string) (*x509.RevocationList, []byte, error)
+```
+
+FetchCRL downloads the CRL at url and returns it parsed, with its DER. A response other than HTTP 200, larger than MaxCRLSize or that is not a DER CRL is an error. The CRL is not verified: CheckCRL does that. client and ctx are as for CheckOCSP.
 
 <a name="FindExtension"></a>
 ## func [FindExtension](<https://github.com/effective-security/xpki/blob/main/certutil/extensions.go#L20>)

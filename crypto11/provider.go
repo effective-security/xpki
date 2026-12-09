@@ -6,6 +6,7 @@ import (
 	"context"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/cockroachdb/errors"
@@ -19,8 +20,21 @@ import (
 // key whose family cryptoprov has no type for, such as DSA.
 const metaKeyType = "key_type"
 
+// protectionAttributes are the CK_BBOOL attributes that say whether the value
+// of a key can leave the token, with the KeyInfo.Meta key each is reported
+// under. readKeyDetails reads them with the usage and the size.
+var protectionAttributes = []struct {
+	attribute uint
+	meta      string
+}{
+	{pkcs11.CKA_EXTRACTABLE, cryptoprov.MetaExtractable},
+	{pkcs11.CKA_SENSITIVE, cryptoprov.MetaSensitive},
+	{pkcs11.CKA_ALWAYS_SENSITIVE, cryptoprov.MetaAlwaysSensitive},
+	{pkcs11.CKA_NEVER_EXTRACTABLE, cryptoprov.MetaNeverExtractable},
+}
+
 func init() {
-	_ = cryptoprov.Register(registeredManufacturer, LoadProvider)
+	_ = cryptoprov.Register(ProviderName, LoadProvider)
 }
 
 // LoadProvider provides loader for crypto11 provider
@@ -81,19 +95,7 @@ func (lib *PKCS11Lib) ListTokens(ctx context.Context) ([]cryptoprov.TokenInfo, e
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	res := make([]cryptoprov.TokenInfo, len(list))
-	for i, ti := range list {
-		res[i] = cryptoprov.TokenInfo{
-			SlotID:       ti.id,
-			Description:  ti.description,
-			Label:        ti.label,
-			Manufacturer: ti.manufacturer,
-			Model:        ti.model,
-			Serial:       ti.serial,
-			Current:      ti.id == lib.Slot.id,
-		}
-	}
-	return res, nil
+	return tokenInfos(list, &lib.Slot.id), nil
 }
 
 // Token returns the KeyManager of the token in slot slotID. Only the token
@@ -421,9 +423,7 @@ func (lib *PKCS11Lib) keyInfoOfObject(session pkcs11.SessionHandle, handle pkcs1
 	if _, ok := keyTypes[keyType]; ok {
 		key.Type = keyType
 	} else if keyType != "" {
-		key.Meta = map[string]string{
-			metaKeyType: keyType,
-		}
+		setMeta(key, metaKeyType, keyType)
 	}
 	if details {
 		if err := lib.readKeyDetails(session, handle, key); err != nil {
@@ -433,13 +433,17 @@ func (lib *PKCS11Lib) keyInfoOfObject(session pkcs11.SessionHandle, handle pkcs1
 	return key, nil
 }
 
-// readKeyDetails sets the usage of key from CKA_SIGN and CKA_DECRYPT and its
+// readKeyDetails sets the usage of key from CKA_SIGN and CKA_DECRYPT, its
 // size from the attribute of its type: CKA_MODULUS, CKA_EC_PARAMS or
-// CKA_PARAMETER_SET. They are read in one call; when the token refuses one
-// of them (optionalAttributeErrors) they are read one by one and the
-// refused ones are left out.
+// CKA_PARAMETER_SET, and the Meta entries of protectionAttributes. They are
+// read in one call; when the token refuses one of them
+// (optionalAttributeErrors) they are read one by one and the refused ones
+// are left out.
 func (lib *PKCS11Lib) readKeyDetails(session pkcs11.SessionHandle, handle pkcs11.ObjectHandle, key *cryptoprov.KeyInfo) error {
 	types := []uint{pkcs11.CKA_SIGN, pkcs11.CKA_DECRYPT}
+	for _, p := range protectionAttributes {
+		types = append(types, p.attribute)
+	}
 	switch key.Type {
 	case certutil.KeyTypeRSA:
 		types = append(types, pkcs11.CKA_MODULUS)
@@ -479,6 +483,11 @@ func (lib *PKCS11Lib) readKeyDetails(session pkcs11.SessionHandle, handle pkcs11
 	if isTrue(values[pkcs11.CKA_SIGN]) {
 		key.Usage |= cryptoprov.KeyUsageSign
 	}
+	for _, p := range protectionAttributes {
+		if value, ok := values[p.attribute]; ok && len(value) > 0 {
+			setMeta(key, p.meta, strconv.FormatBool(isTrue(value)))
+		}
+	}
 	// only an RSA key decrypts: a token may set CKA_DECRYPT on a key of
 	// another type by default, which grants nothing
 	if key.Type == certutil.KeyTypeRSA && isTrue(values[pkcs11.CKA_DECRYPT]) {
@@ -495,13 +504,19 @@ func (lib *PKCS11Lib) readKeyDetails(session pkcs11.SessionHandle, handle pkcs11
 		if set, err := bytesToUlong(values[ckaParameterSet]); err == nil {
 			if params, ok := mldsaParameterSets[set]; ok {
 				key.Size = mldsaSizes[set]
-				key.Meta = map[string]string{
-					cryptoprov.MetaParameterSet: params.String(),
-				}
+				setMeta(key, cryptoprov.MetaParameterSet, params.String())
 			}
 		}
 	}
 	return nil
+}
+
+// setMeta sets the Meta entry name of key, creating the map.
+func setMeta(key *cryptoprov.KeyInfo, name, value string) {
+	if key.Meta == nil {
+		key.Meta = map[string]string{}
+	}
+	key.Meta[name] = value
 }
 
 // isTrue reports whether value is a CK_BBOOL that is CK_TRUE.

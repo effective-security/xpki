@@ -70,14 +70,31 @@ func Registered() []string {
 	return list
 }
 
-// LoadProvider load a single provider
+// LoadProvider reads the token configuration at configLocation with
+// LoadTokenConfig and loads its provider with LoadProviderFromConfig.
 func LoadProvider(configLocation string) (Provider, error) {
 	tc, err := LoadTokenConfig(configLocation)
 	if err != nil {
 		return nil, err
 	}
+	return LoadProviderFromConfig(tc)
+}
 
-	manufacturer := tc.Manufacturer()
+// LoadProviderFromConfig loads the provider of a token configuration that is
+// not a file: it calls the loader registered for cfg.Manufacturer() with cfg
+// as it is. An application uses it to supply what the file does not have,
+// such as a PIN typed by the operator, by wrapping the TokenConfig that
+// LoadTokenConfig returned; nothing is written to disk. The PIN is used as
+// given: a "file:" prefix is resolved by LoadTokenConfig only.
+//
+// A manufacturer without a loader is an error, and so is a nil cfg, typed
+// nil included. The error of the loader is returned unchanged, so a
+// provider the build left out fails with ErrProviderExcluded.
+func LoadProviderFromConfig(cfg TokenConfig) (Provider, error) {
+	if isNil(cfg) {
+		return nil, errors.New("nil token configuration")
+	}
+	manufacturer := cfg.Manufacturer()
 	lockLoaders.RLock()
 	loader, ok := loaders[manufacturer]
 	lockLoaders.RUnlock()
@@ -85,7 +102,7 @@ func LoadProvider(configLocation string) (Provider, error) {
 		return nil, errors.Errorf("provider not registered: %s", manufacturer)
 	}
 
-	prov, err := loader(tc)
+	prov, err := loader(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +151,7 @@ func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error
 // returning one.
 func closeProviders(providers []Provider) {
 	for _, p := range providers {
-		if isNilProvider(p) {
+		if isNil(p) {
 			continue
 		}
 		if closer, ok := p.(interface{ Close() error }); ok {

@@ -30,4 +30,16 @@
 //		{SPC: "1234"},
 //	})
 //	der, err := ext.GetValue()
+//
+// A CSR profile, the CertificateRequest of a file, is read with
+// DecodeProfile, which rejects a key the request does not have, so that a
+// misspelled or uppercase key ("C:" for the country "c") is an error rather
+// than a certificate without the field:
+//
+//	req := csr.CertificateRequest{
+//		KeyRequest: prov.NewKeyRequest(label, "ECDSA", 256, csr.SigningKey),
+//	}
+//	if err := csr.DecodeProfile(filename, data, &req); err != nil {
+//		return err
+//	}
 package csr

@@ -17,6 +17,9 @@
 // Configuration is a small JSON or YAML token config whose Manufacturer field
 // selects a loader registered with Register; provider packages register
 // themselves in init(), so import them for side effects before calling Load.
+// LoadProviderFromConfig loads one provider from a TokenConfig that is not a
+// file, such as a configuration read with LoadTokenConfig and wrapped to
+// supply a PIN the operator typed.
 // An application that loads its providers from one configuration file uses
 // the cryptoprov/loader package instead, which imports every provider and
 // registers the PKCS#11 loader under the vendor names the file lists.
@@ -43,6 +46,20 @@
 // a KeyManager lists its keys by page and filter, describes one with the
 // fields a mask selects and destroys it; every provider of this module is
 // one. A listing never returns a public key: KeyInfo does, on request.
+// SelectTokens picks the tokens of a provider by serial number and label,
+// as hsm-tool hsm key does, each with the KeyManager of its keys:
+//
+//	tokens, err := cryptoprov.SelectTokens(ctx, provider, cryptoprov.TokenSelector{Label: "ca"})
+//	if err != nil {
+//		return err // errors.Is(err, cryptoprov.ErrTokenNotFound) when none matches
+//	}
+//	for _, token := range tokens {
+//		info, err := token.Keys.KeyInfo(ctx, keyID, cryptoprov.KeyFieldMetadata)
+//		if err != nil {
+//			return err
+//		}
+//		fmt.Println(token.Info.Serial, info.Label, info.Meta[cryptoprov.MetaExtractable])
+//	}
 //
 // A key of these providers is also a ContextSigner, whose SignContext a KMS
 // request or a PKCS#11 session wait honours. SignContext signs with any

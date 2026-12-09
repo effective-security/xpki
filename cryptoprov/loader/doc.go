@@ -35,4 +35,13 @@
 // FromConfig instead, and RegisterPKCS11 registers PKCS#11 manufacturer
 // names without loading anything. The loader registry of cryptoprov is
 // process-global, and so are these registrations.
+//
+// Providers says which providers of the module the binary was built with,
+// and why one was left out, without a configuration:
+//
+//	for _, p := range loader.Providers() {
+//		if !p.Built() {
+//			fmt.Printf("%s (%s): %s\n", p.Type, p.Manufacturer, p.Excluded)
+//		}
+//	}
 package loader

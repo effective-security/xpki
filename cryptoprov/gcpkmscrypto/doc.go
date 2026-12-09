@@ -35,8 +35,10 @@
 //
 //	go build -tags xpki_without_gcp ./...
 //
-// The stub has ProviderName and KmsLoader and nothing else. The loader stays
-// registered, so loading a "GCPKMS" token config fails with an error that
-// is cryptoprov.ErrProviderExcluded and names the tag. Code that uses any
-// other name of this package does not compile with the tag.
+// The stub has ProviderName, ExcludedReason and KmsLoader and nothing else.
+// The loader stays registered, so loading a "GCPKMS" token config fails with an
+// error that is cryptoprov.ErrProviderExcluded and names the tag, and
+// ExcludedReason returns the same reason, which is empty in a build that
+// has the provider. Code that uses any other name of this package does not
+// compile with the tag.
 package gcpkmscrypto

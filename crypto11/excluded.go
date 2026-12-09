@@ -4,13 +4,14 @@ package crypto11
 
 import (
 	"cmp"
+	"context"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 )
 
 func init() {
-	_ = cryptoprov.Register(registeredManufacturer, LoadProvider)
+	_ = cryptoprov.Register(ProviderName, LoadProvider)
 }
 
 // LoadProvider is the loader of a build without the provider: the package
@@ -19,9 +20,17 @@ func init() {
 // and names the manufacturer of cfg, since an application may register the
 // loader under more names than the one of this package.
 func LoadProvider(cfg cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
-	manufacturer := registeredManufacturer
+	manufacturer := ProviderName
 	if cfg != nil {
-		manufacturer = cmp.Or(cfg.Manufacturer(), registeredManufacturer)
+		manufacturer = cmp.Or(cfg.Manufacturer(), ProviderName)
 	}
 	return nil, errors.Wrapf(cryptoprov.ErrProviderExcluded, "%s: %s", manufacturer, excludedReason)
+}
+
+// ListModuleTokens is the token listing of a build without the provider. It
+// loads no module and returns an error that is
+// cryptoprov.ErrProviderExcluded, so an application that offers the tokens
+// of a module compiles in every build.
+func ListModuleTokens(_ context.Context, path string) ([]cryptoprov.TokenInfo, error) {
+	return nil, errors.Wrapf(cryptoprov.ErrProviderExcluded, "PKCS#11 module %s: %s", path, excludedReason)
 }

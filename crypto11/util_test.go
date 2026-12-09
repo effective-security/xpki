@@ -8,6 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rsa"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,52 @@ func Test_ListTokens(t *testing.T) {
 	cancel()
 	_, err = p11lib.ListTokens(ctx)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// Test_ListModuleTokens lists the tokens of the module of the fixture
+// without a PKCS11Lib (xpkitui request U2): the tokens ListTokens returns,
+// none of them current, on the module p11lib keeps open, which the listing
+// shares and leaves open. The fresh-process half is
+// TestLifecycleChild_ListModuleTokens.
+func Test_ListModuleTokens(t *testing.T) {
+	requireP11(t)
+	path := p11lib.Config.Path()
+	refs := moduleRefs(path)
+	require.GreaterOrEqual(t, refs, 1)
+
+	want, err := p11lib.ListTokens(t.Context())
+	require.NoError(t, err)
+	for i := range want {
+		want[i].Current = false
+	}
+	list, err := ListModuleTokens(t.Context(), path)
+	require.NoError(t, err)
+	assert.Equal(t, want, list)
+	assert.Contains(t, labels(list), p11lib.Config.TokenLabel())
+	assert.Equal(t, refs, moduleRefs(path), "the module of p11lib is shared and kept")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = ListModuleTokens(ctx, path)
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = ListModuleTokens(t.Context(), "")
+	require.EqualError(t, err, "crypto11: empty module path")
+
+	missing := filepath.Join(t.TempDir(), "libmissing.so")
+	_, err = ListModuleTokens(t.Context(), missing)
+	require.ErrorIs(t, err, errCannotOpenPKCS11)
+	assert.Contains(t, err.Error(), missing)
+	assert.Equal(t, refs, moduleRefs(path))
+}
+
+// labels returns the labels of tokens.
+func labels(tokens []cryptoprov.TokenInfo) []string {
+	res := make([]string, len(tokens))
+	for i, token := range tokens {
+		res[i] = token.Label
+	}
+	return res
 }
 
 func Test_DestroyKey(t *testing.T) {

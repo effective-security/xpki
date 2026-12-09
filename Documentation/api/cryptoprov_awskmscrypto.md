@@ -42,12 +42,13 @@ The build tag xpki\_without\_aws replaces the package with a stub that does not 
 go build -tags xpki_without_aws ./...
 ```
 
-The stub has ProviderName and KmsLoader and nothing else. The loader stays registered, so loading an "AWSKMS" token config fails with an error that is cryptoprov.ErrProviderExcluded and names the tag. Code that uses any other name of this package does not compile with the tag.
+The stub has ProviderName, ExcludedReason and KmsLoader and nothing else. The loader stays registered, so loading an "AWSKMS" token config fails with an error that is cryptoprov.ErrProviderExcluded and names the tag, and ExcludedReason returns the same reason, which is empty in a build that has the provider. Code that uses any other name of this package does not compile with the tag.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func ExcludedReason\(\) string](<#ExcludedReason>)
 - [func KmsLoader\(tc cryptoprov.TokenConfig\) \(cryptoprov.Provider, error\)](<#KmsLoader>)
 - [func NewSigner\(keyID string, label string, signingAlgorithms \[\]types.SigningAlgorithmSpec, publicKey crypto.PublicKey, kmsClient KmsClient\) crypto.Signer](<#NewSigner>)
 - [type KmsClient](<#KmsClient>)
@@ -101,6 +102,15 @@ var TaggingClientFactory = func(cfg aws.Config, optFns ...func(*resourcegroupsta
     return resourcegroupstaggingapi.NewFromConfig(cfg, optFns...)
 }
 ```
+
+<a name="ExcludedReason"></a>
+## func [ExcludedReason](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/name.go#L14>)
+
+```go
+func ExcludedReason() string
+```
+
+ExcludedReason returns why the build left the provider out: "build tag xpki\_without\_aws". It is empty in a build that has the provider. It is the reason that the error of KmsLoader gives in such a build, for an application that shows what its build has before it loads a configuration.
 
 <a name="KmsLoader"></a>
 ## func [KmsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L903>)

@@ -39,7 +39,7 @@ if err != nil {
 sig, err := key.Sign(rand.Reader, digest, crypto.SHA256)
 ```
 
-A PKCS11Lib is the cryptoprov.Provider and cryptoprov.KeyManager of the token it is logged in to, and a cryptoprov.TokenManager for the other tokens of the module. The methods that take a context wait for a session no longer than it allows; a PKCS\#11 call that has started is not interrupted, and Sign and Decrypt, which have no context, wait without a deadline.
+A PKCS11Lib is the cryptoprov.Provider and cryptoprov.KeyManager of the token it is logged in to, and a cryptoprov.TokenManager for the other tokens of the module. ListModuleTokens lists the tokens of a module without a token configuration and without a login, for an application that lets the operator choose the token of a configuration. KeyInfo and a listing with cryptoprov.KeyFieldMetadata report the protection attributes of a key in KeyInfo.Meta \(cryptoprov.MetaExtractable, MetaSensitive, MetaAlwaysSensitive, MetaNeverExtractable\). The methods that take a context wait for a session no longer than it allows; a PKCS\#11 call that has started is not interrupted, and Sign and Decrypt, which have no context, wait without a deadline.
 
 ### Builds without PKCS\\\#11
 
@@ -50,7 +50,7 @@ go build -tags xpki_without_pkcs11 ./...
 CGO_ENABLED=0 go build ./...
 ```
 
-The stub has LoadProvider and nothing else. It is registered for the "SoftHSM" manufacturer as in a full build, so loading the configuration of a PKCS\#11 token fails with an error that is cryptoprov.ErrProviderExcluded and says whether the tag or cgo left the provider out. Code that uses any other name of this package does not compile in such a build.
+The stub has ProviderName, ExcludedReason, LoadProvider and ListModuleTokens and nothing else. LoadProvider is registered for the "SoftHSM" manufacturer as in a full build, so loading the configuration of a PKCS\#11 token fails with an error that is cryptoprov.ErrProviderExcluded and says whether the tag or cgo left the provider out; ListModuleTokens fails the same way without loading a module, and ExcludedReason returns the reason, which is empty in a build that has the provider. Code that uses any other name of this package does not compile in such a build.
 
 This package is based on github.com/ThalesIgnite/crypto11 with modifications for integration with the xpki ecosystem.
 
@@ -59,6 +59,8 @@ This package is based on github.com/ThalesIgnite/crypto11 with modifications for
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func ConvertToPublic\(priv crypto.PrivateKey\) \(crypto.PublicKey, error\)](<#ConvertToPublic>)
+- [func ExcludedReason\(\) string](<#ExcludedReason>)
+- [func ListModuleTokens\(ctx context.Context, path string\) \(\_ \[\]cryptoprov.TokenInfo, err error\)](<#ListModuleTokens>)
 - [func LoadProvider\(cfg cryptoprov.TokenConfig\) \(cryptoprov.Provider, error\)](<#LoadProvider>)
 - [func UlongToBytes\(n uint\) \[\]byte](<#UlongToBytes>)
 - [type KeyIdentifier](<#KeyIdentifier>)
@@ -139,6 +141,12 @@ This package is based on github.com/ThalesIgnite/crypto11 with modifications for
 const DefaultMaxSessions = 1024
 ```
 
+<a name="ProviderName"></a>ProviderName is the manufacturer name the package registers LoadProvider under: a token config with this Manufacturer selects the PKCS\#11 provider. A token of another manufacturer is loaded by registering LoadProvider under that name with cryptoprov.Register, or with loader.RegisterPKCS11. A build without the provider registers the name too, with a loader that fails with cryptoprov.ErrProviderExcluded.
+
+```go
+const ProviderName = "SoftHSM"
+```
+
 ## Variables
 
 <a name="AttributeNames"></a>AttributeNames maps PKCS11 attribute to string
@@ -185,8 +193,28 @@ func ConvertToPublic(priv crypto.PrivateKey) (crypto.PublicKey, error)
 
 ConvertToPublic converts a private key interface to crypto.PublicKey type
 
+<a name="ExcludedReason"></a>
+## func [ExcludedReason](<https://github.com/effective-security/xpki/blob/main/crypto11/name.go#L16>)
+
+```go
+func ExcludedReason() string
+```
+
+ExcludedReason returns why the build left the PKCS\#11 provider out: "build tag xpki\_without\_pkcs11", or "built without cgo" when only cgo is missing. It is empty in a build that has the provider. It is the reason that the error of LoadProvider gives in such a build, for an application that shows what its build has before it loads a configuration.
+
+<a name="ListModuleTokens"></a>
+## func [ListModuleTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/util.go#L97>)
+
+```go
+func ListModuleTokens(ctx context.Context, path string) (_ []cryptoprov.TokenInfo, err error)
+```
+
+ListModuleTokens returns the tokens of the PKCS\#11 module at path that have a serial number or a label, for an application that lets the operator choose the token of a configuration. It needs no token configuration: it selects no token, opens no session and logs in to nothing, so no PIN is asked for and no retry counter changes. No token is Current.
+
+The module is shared with every PKCS11Lib open on the same file, as Init shares it: when none is open, it is loaded and initialized for the call and finalized and unloaded before the call returns. Loading a module runs its code in this process, so an application confirms the path first. ctx is checked before the module is loaded; a PKCS\#11 call that has started is not interrupted.
+
 <a name="LoadProvider"></a>
-## func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L27>)
+## func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L41>)
 
 ```go
 func LoadProvider(cfg cryptoprov.TokenConfig) (cryptoprov.Provider, error)
@@ -288,7 +316,7 @@ Close releases the resources of lib. New operations fail at once, and Close wait
 Close must not be called from inside an operation of lib, which it would wait for forever. Sessions a caller opened with NewSession, and the \*OnSession methods that use them, are not tracked: close those sessions and stop using them before Close.
 
 <a name="PKCS11Lib.CurrentSlotID"></a>
-### func \(\*PKCS11Lib\) [CurrentSlotID](<https://github.com/effective-security/xpki/blob/main/crypto11/util.go#L15>)
+### func \(\*PKCS11Lib\) [CurrentSlotID](<https://github.com/effective-security/xpki/blob/main/crypto11/util.go#L17>)
 
 ```go
 func (lib *PKCS11Lib) CurrentSlotID() uint
@@ -297,7 +325,7 @@ func (lib *PKCS11Lib) CurrentSlotID() uint
 CurrentSlotID returns current slot ID
 
 <a name="PKCS11Lib.DestroyKey"></a>
-### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L176>)
+### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L178>)
 
 ```go
 func (lib *PKCS11Lib) DestroyKey(ctx context.Context, keyID string) error
@@ -515,7 +543,7 @@ func (lib *PKCS11Lib) IdentifyKey(ctx context.Context, priv crypto.PrivateKey) (
 IdentifyKey returns the ID and label for a private key. A key GenerateKey returned carries them; for any other key of this package they are read from the token, and ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.KeyInfo"></a>
-### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L168>)
+### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L170>)
 
 ```go
 func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error)
@@ -524,7 +552,7 @@ func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptopr
 KeyInfo describes the private key with CKA\_ID keyID on the token lib is logged in to: every field of the Metadata and State groups and, with cryptoprov.KeyFieldPublicKey, the PEM public key of its pair. A key the token does not have is a wrapped cryptoprov.ErrKeyNotFound. ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.ListKeys"></a>
-### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L159>)
+### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L161>)
 
 ```go
 func (lib *PKCS11Lib) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error)
@@ -539,7 +567,7 @@ The page token is the offset in the search order of the token, so a key created 
 It uses its own read\-only session rather than a pooled RW one, so a write\-protected token can still be listed. Private keys are visible only to a logged\-in session, and a logged\-out token lists none without an error, so the session state is checked first and the token is logged in again when needed \(XPKI\-110\).
 
 <a name="PKCS11Lib.ListTokens"></a>
-### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L76>)
+### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L90>)
 
 ```go
 func (lib *PKCS11Lib) ListTokens(ctx context.Context) ([]cryptoprov.TokenInfo, error)
@@ -575,7 +603,7 @@ func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error)
 NewSession opens a new RW session on slot. The caller owns the session and must close it with Ctx.CloseSession before Close is called.
 
 <a name="PKCS11Lib.Region"></a>
-### func \(\*PKCS11Lib\) [Region](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L42>)
+### func \(\*PKCS11Lib\) [Region](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L56>)
 
 ```go
 func (lib *PKCS11Lib) Region() string
@@ -584,7 +612,7 @@ func (lib *PKCS11Lib) Region() string
 Region returns cryptoprov.RegionLocal: the PKCS\#11 module runs in the process, wherever the HSM behind it is.
 
 <a name="PKCS11Lib.Token"></a>
-### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L103>)
+### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L105>)
 
 ```go
 func (lib *PKCS11Lib) Token(slotID uint) (cryptoprov.KeyManager, error)
@@ -593,16 +621,16 @@ func (lib *PKCS11Lib) Token(slotID uint) (cryptoprov.KeyManager, error)
 Token returns the KeyManager of the token in slot slotID. Only the token lib is logged in to shows its private keys and is logged in again after a logout \(XPKI\-110\); on another slot the manager sees what the token gives a public session. It fails after Close.
 
 <a name="PKCS11Lib.TokensInfo"></a>
-### func \(\*PKCS11Lib\) [TokensInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/util.go#L20>)
+### func \(\*PKCS11Lib\) [TokensInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/util.go#L23>)
 
 ```go
 func (lib *PKCS11Lib) TokensInfo() ([]*SlotTokenInfo, error)
 ```
 
-TokensInfo returns list of tokens
+TokensInfo returns the tokens of the module that have a serial number or a label.
 
 <a name="PKCS11Lib.Type"></a>
-### func \(\*PKCS11Lib\) [Type](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L36>)
+### func \(\*PKCS11Lib\) [Type](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L50>)
 
 ```go
 func (lib *PKCS11Lib) Type() cryptoprov.ProviderType

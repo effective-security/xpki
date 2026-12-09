@@ -451,6 +451,19 @@ func ocspIssuerHashes(issuer *x509.Certificate, hash crypto.Hash) (nameHash, key
 	return Digest(hash, issuer.RawSubject), Digest(hash, publicKeyInfo.PublicKey.RightAlign()), nil
 }
 
+// checkIssuer returns an error unless issuer issued crt: its subject is the
+// issuer name of crt and its key verifies the signature of crt (SHA-1
+// accepted, no CA policy). Neither may be nil.
+func checkIssuer(crt, issuer *x509.Certificate) error {
+	if !bytes.Equal(crt.RawIssuer, issuer.RawSubject) {
+		return errors.New("invalid chain: issuer does not match")
+	}
+	if err := issuer.CheckSignature(crt.SignatureAlgorithm, crt.RawTBSCertificate, crt.Signature); err != nil {
+		return errors.WithMessage(err, "invalid chain: issuer did not sign the certificate")
+	}
+	return nil
+}
+
 // CreateOCSPRequest returns the DER encoded OCSP request for crt issued by
 // issuer, hashing the issuer name and key with hash. A nil crt or issuer or an
 // unavailable hash returns an error before any work (XPKI-103), and so does
@@ -468,11 +481,8 @@ func CreateOCSPRequest(crt, issuer *x509.Certificate, hash crypto.Hash) ([]byte,
 	if !hash.Available() {
 		return nil, errors.Errorf("hash algorithm is not available: %s", hash)
 	}
-	if !bytes.Equal(crt.RawIssuer, issuer.RawSubject) {
-		return nil, errors.Errorf("invalid chain: issuer does not match")
-	}
-	if err := issuer.CheckSignature(crt.SignatureAlgorithm, crt.RawTBSCertificate, crt.Signature); err != nil {
-		return nil, errors.WithMessage(err, "invalid chain: issuer did not sign the certificate")
+	if err := checkIssuer(crt, issuer); err != nil {
+		return nil, err
 	}
 
 	nameHash, keyHash, err := ocspIssuerHashes(issuer, hash)

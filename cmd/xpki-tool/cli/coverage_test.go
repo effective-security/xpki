@@ -216,89 +216,6 @@ func TestCertificateValidationRevocation(t *testing.T) {
 	}
 }
 
-func TestRevocationValidationFailures(t *testing.T) {
-	f := newRevocationFixture(t, ocsp.Good)
-	client := f.server.Client()
-	client.Timeout = time.Second
-	for _, tc := range []struct{ path, want string }{
-		{"/bad", "failed to parse OCSP"}, {"/expired", "OCSP response is expired"}, {"/short", "unable to download"}, {"://invalid", "unable to create request"},
-	} {
-		t.Run("OCSP "+tc.path, func(t *testing.T) {
-			address := f.server.URL + tc.path
-			if tc.path == "://invalid" {
-				address = tc.path
-			}
-			status, _, err := cli.OCSPValidation(context.Background(), client, f.leaf.Certificate, f.root.Certificate, address)
-			require.ErrorContains(t, err, tc.want)
-			assert.Equal(t, ocsp.Unknown, status)
-		})
-	}
-	for _, tc := range []struct{ path, want string }{
-		{"/bad", "failed to parse CRL"}, {"/wrong-crl", "unable to verify CRL signature"}, {"/short", "unable to download"}, {"://invalid", "unable to create request"},
-	} {
-		t.Run("CRL "+tc.path, func(t *testing.T) {
-			address := f.server.URL + tc.path
-			if tc.path == "://invalid" {
-				address = tc.path
-			}
-			status, err := cli.CRLValidation(context.Background(), client, f.leaf.Certificate, f.root.Certificate, address)
-			require.ErrorContains(t, err, tc.want)
-			assert.Equal(t, ocsp.Unknown, status)
-		})
-	}
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-	_, _, err := cli.OCSPValidation(cancelled, client, f.leaf.Certificate, f.root.Certificate, f.server.URL+"/ocsp")
-	require.ErrorIs(t, err, context.Canceled)
-	_, err = cli.CRLValidation(cancelled, client, f.leaf.Certificate, f.root.Certificate, f.server.URL+"/crl")
-	require.ErrorIs(t, err, context.Canceled)
-	_, _, err = cli.OCSPValidation(context.Background(), client, f.leaf.Certificate, &x509.Certificate{}, f.server.URL)
-	require.Error(t, err)
-	// XPKI-103: a nil certificate or issuer is an input error from
-	// CreateOCSPRequest, with ocsp.Unknown and no HTTP request.
-	var requests atomic.Int32
-	counting := &http.Client{
-		Timeout: time.Second,
-		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-			requests.Add(1)
-			return http.DefaultTransport.RoundTrip(r)
-		}),
-	}
-	for _, tc := range []struct {
-		name        string
-		crt, issuer *x509.Certificate
-		want        string
-	}{
-		{name: "nil issuer", crt: f.leaf.Certificate, issuer: nil, want: "issuer certificate is nil"},
-		{name: "nil certificate", crt: nil, issuer: f.root.Certificate, want: "certificate is nil"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var status int
-			var der []byte
-			var err error
-			require.NotPanics(t, func() {
-				status, der, err = cli.OCSPValidation(context.Background(), counting, tc.crt, tc.issuer, f.server.URL+"/ocsp")
-			})
-			require.EqualError(t, err, tc.want)
-			assert.Equal(t, ocsp.Unknown, status)
-			assert.Nil(t, der)
-			assert.Zero(t, requests.Load())
-		})
-	}
-	// The counting client does reach the server for a valid chain.
-	status, _, err := cli.OCSPValidation(context.Background(), counting, f.leaf.Certificate, f.root.Certificate, f.server.URL+"/ocsp")
-	require.NoError(t, err)
-	assert.Equal(t, ocsp.Good, status)
-	assert.Equal(t, int32(1), requests.Load())
-}
-
-// roundTripFunc adapts a function to http.RoundTripper.
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
-}
-
 // TestOCSPMLDSAResponse reads an ML-DSA signed response, which
 // golang.org/x/crypto/ocsp cannot verify, through every OCSP command.
 func TestOCSPMLDSAResponse(t *testing.T) {
@@ -326,7 +243,7 @@ func TestOCSPMLDSAResponse(t *testing.T) {
 
 	client := server.Client()
 	client.Timeout = 5 * time.Second
-	status, raw, err := cli.OCSPValidation(context.Background(), client, leaf.Certificate, root.Certificate, server.URL+"/ocsp")
+	status, raw, err := certutil.CheckOCSP(context.Background(), client, leaf.Certificate, root.Certificate, server.URL+"/ocsp")
 	require.NoError(t, err)
 	assert.Equal(t, ocsp.Good, status)
 	assert.Equal(t, der, raw)
@@ -342,7 +259,7 @@ func TestOCSPMLDSAResponse(t *testing.T) {
 	}, other)
 	require.NoError(t, err)
 	response.Store(&forged)
-	status, _, err = cli.OCSPValidation(context.Background(), client, leaf.Certificate, root.Certificate, server.URL+"/ocsp")
+	status, _, err = certutil.CheckOCSP(context.Background(), client, leaf.Certificate, root.Certificate, server.URL+"/ocsp")
 	require.ErrorContains(t, err, "failed to parse OCSP")
 	assert.Equal(t, ocsp.Unknown, status)
 	response.Store(&der)
@@ -414,7 +331,7 @@ func TestRevocationFetchAndInfo(t *testing.T) {
 	require.ErrorContains(t, (&cli.CRLFetchCmd{
 		Cert:  badFile,
 		Print: true,
-	}).Run(ctx), "unable to parse CRL")
+	}).Run(ctx), "failed to parse CRL")
 	// XPKI-102: when every endpoint fails, the failure is printed and the
 	// command fails.
 	out.Reset()

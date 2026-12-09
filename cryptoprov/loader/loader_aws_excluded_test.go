@@ -20,4 +20,9 @@ func TestLoad_AWSExcluded(t *testing.T) {
 	assert.EqualError(t, err, "unable to load crypto providers of testdata/providers.yaml: "+
 		"AWSKMS: build tag xpki_without_aws: provider is excluded from this build")
 	assert.Nil(t, crypto)
+
+	aws := loader.Providers()[1]
+	assert.Equal(t, cryptoprov.ProviderTypeAWS, aws.Type)
+	assert.False(t, aws.Built())
+	assert.Equal(t, "build tag xpki_without_aws", aws.Excluded)
 }

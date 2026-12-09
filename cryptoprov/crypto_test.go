@@ -422,3 +422,75 @@ func TestLoadProvider_Registry(t *testing.T) {
 	assertIs(t, err, cryptoprov.ErrDuplicateProvider)
 	assert.EqualError(t, err, "already registered: "+closerManufacturer+": duplicate provider")
 }
+
+// pinConfig is a TokenConfig with a PIN of its own over a configuration read
+// from a file: what an application passes for a PIN the operator typed.
+type pinConfig struct {
+	cryptoprov.TokenConfig
+	pin string
+}
+
+func (c *pinConfig) Pin() string { return c.pin }
+
+// TestLoadProviderFromConfig checks that the loader of the manufacturer gets
+// the configuration as it is, and the errors before a loader is called.
+func TestLoadProviderFromConfig(t *testing.T) {
+	const pin = "typed-pin"
+	file, err := cryptoprov.LoadTokenConfig(writeTokenConfig(t, closerManufacturer, "a"))
+	require.NoError(t, err)
+	cfg := &pinConfig{
+		TokenConfig: file,
+		pin:         pin,
+	}
+
+	_, err = cryptoprov.LoadProviderFromConfig(cfg)
+	assert.EqualError(t, err, "provider not registered: "+closerManufacturer)
+
+	var got cryptoprov.TokenConfig
+	require.NoError(t, cryptoprov.Register(closerManufacturer, func(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
+		got = tc
+		return newNamedProvider(tc.Manufacturer(), tc.Model()), nil
+	}))
+	t.Cleanup(func() {
+		_, err := cryptoprov.Unregister(closerManufacturer)
+		assert.NoError(t, err)
+	})
+
+	p, err := cryptoprov.LoadProviderFromConfig(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, closerManufacturer, p.Manufacturer())
+	assert.Equal(t, "a", p.Model())
+	assert.Same(t, cfg, got, "the loader gets the configuration itself")
+	assert.Equal(t, pin, got.Pin())
+
+	for name, nilCfg := range map[string]cryptoprov.TokenConfig{
+		"nil":       nil,
+		"typed nil": (*pinConfig)(nil),
+	} {
+		got = nil
+		p, err = cryptoprov.LoadProviderFromConfig(nilCfg)
+		assert.EqualError(t, err, "nil token configuration", name)
+		assert.Nil(t, p, name)
+		assert.Nil(t, got, "%s: no loader is called", name)
+	}
+}
+
+// TestLoadProviderFromConfig_LoaderError checks that the error of a loader,
+// such as the one of a provider the build left out, is returned unchanged.
+func TestLoadProviderFromConfig_LoaderError(t *testing.T) {
+	excluded := errors.Wrapf(cryptoprov.ErrProviderExcluded, "%s: %s", closerManufacturer, "build tag")
+	require.NoError(t, cryptoprov.Register(closerManufacturer, func(cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
+		return nil, excluded
+	}))
+	t.Cleanup(func() {
+		_, err := cryptoprov.Unregister(closerManufacturer)
+		assert.NoError(t, err)
+	})
+	file, err := cryptoprov.LoadTokenConfig(writeTokenConfig(t, closerManufacturer, "a"))
+	require.NoError(t, err)
+
+	p, err := cryptoprov.LoadProviderFromConfig(file)
+	assert.Same(t, excluded, err)
+	assertIs(t, err, cryptoprov.ErrProviderExcluded)
+	assert.Nil(t, p)
+}

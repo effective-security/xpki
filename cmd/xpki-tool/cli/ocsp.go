@@ -120,7 +120,7 @@ func (a *OCSPFetchCmd) Run(ctx *Cli) error {
 	)
 	for _, url := range crt.OCSPServer {
 		logger.KV(xlog.DEBUG, "status", "fetching OCSP", "url", url)
-		status, der, err := OCSPValidation(ctx.Context(), client, crt, issuer, url)
+		status, der, err := certutil.CheckOCSP(ctx.Context(), client, crt, issuer, url)
 		if err != nil {
 			_, _ = fmt.Fprintf(w, "%s : ERROR: %s\n", url, err.Error())
 			failures = append(failures, errors.WithMessage(err, url))

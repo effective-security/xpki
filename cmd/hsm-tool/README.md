@@ -68,8 +68,10 @@ Flags:
   -D, --debug                Enable debug mode
   -l, --log-level="error"    Set the logging level (debug|info|warn|error)
 
-      --token=STRING         specifies slot token (optional)
-      --serial=STRING        specifies slot serial (optional)
+      --token=STRING         the label of the token (optional); with --serial,
+                             the token has both
+      --serial=STRING        the serial number of the token (optional); with
+                             --token, the token has both
       --prefix=STRING        specifies key label prefix (optional)
       --label=STRING         specifies the exact key label (optional)
       --usage=STRING         lists keys with one of the usages: sign,encrypt
@@ -107,8 +109,10 @@ Flags:
   -D, --debug                Enable debug mode
   -l, --log-level="error"    Set the logging level (debug|info|warn|error)
 
-      --token=STRING         slot token (optional)
-      --serial=STRING        slot serial (optional)
+      --token=STRING         the label of the token (optional); with --serial,
+                             the token has both
+      --serial=STRING        the serial number of the token (optional); with
+                             --token, the token has both
       --public               print Public Key
       --tags                 print the tags or cloud labels of the key
 ```
@@ -157,8 +161,10 @@ Flags:
   -D, --debug                Enable debug mode
   -l, --log-level="error"    Set the logging level (debug|info|warn|error)
 
-      --token=STRING         specifies slot token (optional)
-      --serial=STRING        specifies slot serial (optional)
+      --token=STRING         the label of the token (optional); with --serial,
+                             the token has both
+      --serial=STRING        the serial number of the token (optional); with
+                             --token, the token has both
 ```
 
 ### hsm-tool csr create
@@ -177,7 +183,8 @@ Flags:
   -D, --debug                 Enable debug mode
   -l, --log-level="error"     Set the logging level (debug|info|warn|error)
 
-      --csr-profile=STRING    file name with CSR profile
+      --csr-profile=STRING    file name with CSR profile, JSON (.json) or YAML;
+                              an unknown key is an error
       --key-label=STRING      name for generated key
       --output=STRING         the optional prefix for output files; if not set,
                               the output will be printed to STDOUT only
@@ -203,7 +210,8 @@ Flags:
       --ca-cert=STRING        file name of the signing CA cert
       --ca-key=STRING         file name of the signing CA key
       --ca-config=STRING      file name with ca-config
-      --csr-profile=STRING    file name with CSR profile
+      --csr-profile=STRING    file name with CSR profile, JSON (.json) or YAML;
+                              an unknown key is an error
       --profile=STRING        certificate profile name from CA config
       --key-label=STRING      name for generated key
       --san=SAN,...           Subject Alt Names for generated cert
