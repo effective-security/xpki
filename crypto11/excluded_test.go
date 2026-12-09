@@ -43,6 +43,8 @@ func tokenConfig(t *testing.T, manufacturer string) string {
 // cryptoprov.ErrProviderExcluded, with the reason of this build.
 func TestExcluded(t *testing.T) {
 	assert.Contains(t, cryptoprov.Registered(), softHSM)
+	assert.Equal(t, softHSM, crypto11.ProviderName)
+	assert.Equal(t, wantReason, crypto11.ExcludedReason())
 
 	prov, err := crypto11.LoadProvider(nil)
 	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)
@@ -75,4 +77,11 @@ func TestExcluded(t *testing.T) {
 	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)
 	assert.EqualError(t, err, otherHSM+excludedSuffix)
 	assert.Nil(t, prov)
+
+	// the tokens of a module are not listed: no module is loaded
+	const module = "/usr/lib/softhsm/libsofthsm2.so"
+	tokens, err := crypto11.ListModuleTokens(t.Context(), module)
+	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)
+	assert.EqualError(t, err, "PKCS#11 module "+module+excludedSuffix)
+	assert.Nil(t, tokens)
 }

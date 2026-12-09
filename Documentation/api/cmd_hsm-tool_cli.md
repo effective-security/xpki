@@ -158,7 +158,7 @@ func (c *Cli) Writer() io.Writer
 Writer returns a writer for control output
 
 <a name="CsrCmd"></a>
-## type [CsrCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L17-L21>)
+## type [CsrCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L14-L18>)
 
 CsrCmd is the parent for CSR command
 
@@ -171,20 +171,20 @@ type CsrCmd struct {
 ```
 
 <a name="CsrCreateCmd"></a>
-## type [CsrCreateCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L24-L28>)
+## type [CsrCreateCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L21-L25>)
 
 CsrCreateCmd specifies flags for Create command
 
 ```go
 type CsrCreateCmd struct {
-    CsrProfile string `required:"" help:"file name with CSR profile"`
+    CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json) or YAML; an unknown key is an error"`
     KeyLabel   string `required:"" help:"name for generated key"`
     Output     string `help:"the optional prefix for output files; if not set, the output will be printed to STDOUT only"`
 }
 ```
 
 <a name="CsrCreateCmd.Run"></a>
-### func \(\*CsrCreateCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L31>)
+### func \(\*CsrCreateCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L28>)
 
 ```go
 func (a *CsrCreateCmd) Run(ctx *Cli) error
@@ -193,7 +193,7 @@ func (a *CsrCreateCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="CsrSignCmd"></a>
-## type [CsrSignCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L207-L221>)
+## type [CsrSignCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L194-L208>)
 
 CsrSignCmd signs certificate request
 
@@ -216,7 +216,7 @@ type CsrSignCmd struct {
 ```
 
 <a name="CsrSignCmd.Run"></a>
-### func \(\*CsrSignCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L224>)
+### func \(\*CsrSignCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L211>)
 
 ```go
 func (a *CsrSignCmd) Run(ctx *Cli) error
@@ -225,7 +225,7 @@ func (a *CsrSignCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="GenCertCmd"></a>
-## type [GenCertCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L76-L88>)
+## type [GenCertCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L68-L80>)
 
 GenCertCmd specifies flags for GenCert command
 
@@ -235,7 +235,7 @@ type GenCertCmd struct {
     CACert     string   `help:"file name of the signing CA cert"`
     CAKey      string   `help:"file name of the signing CA key"`
     CAConfig   string   `required:"" help:"file name with ca-config"`
-    CsrProfile string   `required:"" help:"file name with CSR profile"`
+    CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json) or YAML; an unknown key is an error"`
     Profile    string   `required:"" help:"certificate profile name from CA config"`
     KeyLabel   string   `required:"" help:"name for generated key"`
     San        []string `help:"Subject Alt Names for generated cert"`
@@ -246,7 +246,7 @@ type GenCertCmd struct {
 ```
 
 <a name="GenCertCmd.Run"></a>
-### func \(\*GenCertCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L91>)
+### func \(\*GenCertCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L83>)
 
 ```go
 func (a *GenCertCmd) Run(ctx *Cli) error
@@ -255,7 +255,7 @@ func (a *GenCertCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="HsmCmd"></a>
-## type [HsmCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L24-L26>)
+## type [HsmCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L23-L25>)
 
 HsmCmd is the parent for HSM command
 
@@ -266,7 +266,7 @@ type HsmCmd struct {
 ```
 
 <a name="HsmGenKeyCmd"></a>
-## type [HsmGenKeyCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L379-L386>)
+## type [HsmGenKeyCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L297-L304>)
 
 HsmGenKeyCmd generates key
 
@@ -282,7 +282,7 @@ type HsmGenKeyCmd struct {
 ```
 
 <a name="HsmGenKeyCmd.Run"></a>
-### func \(\*HsmGenKeyCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L389>)
+### func \(\*HsmGenKeyCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L307>)
 
 ```go
 func (a *HsmGenKeyCmd) Run(ctx *Cli) error
@@ -291,22 +291,22 @@ func (a *HsmGenKeyCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="HsmKeyInfoCmd"></a>
-## type [HsmKeyInfoCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L328-L334>)
+## type [HsmKeyInfoCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L250-L256>)
 
 HsmKeyInfoCmd prints the key info
 
 ```go
 type HsmKeyInfoCmd struct {
     ID     string `kong:"arg" required:"" help:"key ID"`
-    Token  string `help:"slot token (optional)"`
-    Serial string `help:"slot serial (optional)"`
+    Token  string `help:"the label of the token (optional); with --serial, the token has both"`
+    Serial string `help:"the serial number of the token (optional); with --token, the token has both"`
     Public bool   `help:"print Public Key"`
     Tags   bool   `help:"print the tags or cloud labels of the key"`
 }
 ```
 
 <a name="HsmKeyInfoCmd.Run"></a>
-### func \(\*HsmKeyInfoCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L337>)
+### func \(\*HsmKeyInfoCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L259>)
 
 ```go
 func (a *HsmKeyInfoCmd) Run(ctx *Cli) error
@@ -315,14 +315,14 @@ func (a *HsmKeyInfoCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="HsmLsKeyCmd"></a>
-## type [HsmLsKeyCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L60-L71>)
+## type [HsmLsKeyCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L59-L70>)
 
 HsmLsKeyCmd prints Keys
 
 ```go
 type HsmLsKeyCmd struct {
-    Token  string            `help:"specifies slot token (optional)"`
-    Serial string            `help:"specifies slot serial (optional)"`
+    Token  string            `help:"the label of the token (optional); with --serial, the token has both"`
+    Serial string            `help:"the serial number of the token (optional); with --token, the token has both"`
     Prefix string            `help:"specifies key label prefix (optional)"`
     Label  string            `help:"specifies the exact key label (optional)"`
     Usage  string            `help:"lists keys with one of the usages: sign,encrypt (optional)"`
@@ -335,7 +335,7 @@ type HsmLsKeyCmd struct {
 ```
 
 <a name="HsmLsKeyCmd.Run"></a>
-### func \(\*HsmLsKeyCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L253>)
+### func \(\*HsmLsKeyCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L171>)
 
 ```go
 func (a *HsmLsKeyCmd) Run(ctx *Cli) error
@@ -344,20 +344,20 @@ func (a *HsmLsKeyCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="HsmRmKeyCmd"></a>
-## type [HsmRmKeyCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L443-L447>)
+## type [HsmRmKeyCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L361-L365>)
 
 HsmRmKeyCmd deletes key
 
 ```go
 type HsmRmKeyCmd struct {
     ID     string `kong:"arg" required:"" help:"specifies key ID"`
-    Token  string `help:"specifies slot token (optional)"`
-    Serial string `help:"specifies slot serial (optional)"`
+    Token  string `help:"the label of the token (optional); with --serial, the token has both"`
+    Serial string `help:"the serial number of the token (optional); with --token, the token has both"`
 }
 ```
 
 <a name="HsmRmKeyCmd.Run"></a>
-### func \(\*HsmRmKeyCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L450>)
+### func \(\*HsmRmKeyCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L368>)
 
 ```go
 func (a *HsmRmKeyCmd) Run(ctx *Cli) error
@@ -366,7 +366,7 @@ func (a *HsmRmKeyCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="KeysCmd"></a>
-## type [KeysCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L30-L35>)
+## type [KeysCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/hsm.go#L29-L34>)
 
 KeysCmd is the parent of the key commands, "hsm key list", "info", "generate" and "remove".
 

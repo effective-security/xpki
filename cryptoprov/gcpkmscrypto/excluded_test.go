@@ -26,6 +26,7 @@ func TestExcluded(t *testing.T) {
 	t.Parallel()
 
 	assert.Contains(t, cryptoprov.Registered(), gcpkmscrypto.ProviderName)
+	assert.Equal(t, "build tag xpki_without_gcp", gcpkmscrypto.ExcludedReason())
 
 	prov, err := gcpkmscrypto.KmsLoader(nil)
 	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)

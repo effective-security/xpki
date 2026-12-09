@@ -35,7 +35,12 @@
 //
 // A PKCS11Lib is the cryptoprov.Provider and cryptoprov.KeyManager of the
 // token it is logged in to, and a cryptoprov.TokenManager for the other
-// tokens of the module. The methods that take a context wait for a session
+// tokens of the module. ListModuleTokens lists the tokens of a module
+// without a token configuration and without a login, for an application
+// that lets the operator choose the token of a configuration. KeyInfo and a
+// listing with cryptoprov.KeyFieldMetadata report the protection attributes
+// of a key in KeyInfo.Meta (cryptoprov.MetaExtractable, MetaSensitive,
+// MetaAlwaysSensitive, MetaNeverExtractable). The methods that take a context wait for a session
 // no longer than it allows; a PKCS#11 call that has started is not
 // interrupted, and Sign and Decrypt, which have no context, wait without a
 // deadline.
@@ -50,12 +55,15 @@
 //	go build -tags xpki_without_pkcs11 ./...
 //	CGO_ENABLED=0 go build ./...
 //
-// The stub has LoadProvider and nothing else. It is registered for the
+// The stub has ProviderName, ExcludedReason, LoadProvider and
+// ListModuleTokens and nothing else. LoadProvider is registered for the
 // "SoftHSM" manufacturer as in a full build, so loading the configuration
 // of a PKCS#11 token fails with an error that is
 // cryptoprov.ErrProviderExcluded and says whether the tag or cgo left the
-// provider out. Code that uses any other name of this package does not
-// compile in such a build.
+// provider out; ListModuleTokens fails the same way without loading a
+// module, and ExcludedReason returns the reason, which is empty in a build
+// that has the provider. Code that uses any other name of this package does
+// not compile in such a build.
 //
 // This package is based on github.com/ThalesIgnite/crypto11 with
 // modifications for integration with the xpki ecosystem.

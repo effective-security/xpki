@@ -71,9 +71,11 @@ consumers. Nothing in the library imports `cmd/`.
 | Context on the signing path                | `cryptoprov/sign.go`, `internal/signctx/signctx.go`                                          | `ContextSigner` (`SignContext`), `ContextDecrypter` (`DecryptContext`), `SignContext`, `DecryptContext`, `BindContext` (for `x509`/`ocsp` calls); `signctx.Sign`, `Decrypt`, `Bind` for `certutil`                                                                                                                                                         |
 | Provider conformance suite                 | `internal/provtest/testsuite.go`                                                             | `Run`, `Config`; run by `inmemcrypto` (through `internal/provtest`), `testprov`, `crypto11`, `awskmscrypto`, `gcpkmscrypto`                                                                                                                                                                                                                                   |
 | ML-DSA signer contract, μ, parameter sets  | `cryptoprov/mldsa.go`                                                                        | `MLDSAParameters`, `MLDSASize`, `MLDSASignerOptions`, `MLDSAMu`, `MLDSA44/65/87`, `MetaParameterSet`, `MLDSAMuSize`                                                                                                                                                                                                                                           |
-| Provider registry / loading                | `cryptoprov/loader.go`                                                                       | `Register` (wrapped `ErrDuplicateProvider` for a taken name), `Unregister`, `LoadProvider`, `Load`, `Registered`                                                                                                                                                                                                                                              |
+| Provider registry / loading                | `cryptoprov/loader.go`                                                                       | `Register` (wrapped `ErrDuplicateProvider` for a taken name), `Unregister`, `LoadProvider`, `LoadProviderFromConfig` (a `TokenConfig` that is not a file, such as one with a typed PIN), `Load`, `Registered`                                                                                                                                                  |
 | Application crypto config, PKCS#11 vendor names | `cryptoprov/loader/loader.go` | `CryptoConfig` (`default`, `providers`, `pkcs11_manufacturers`), `LoadConfig`, `FromConfig`, `Load`, `RegisterPKCS11` |
-| Providers of a build (build tags, stubs)   | `cryptoprov/loader.go`, `crypto11/excluded*.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/excluded.go`, `name.go` of the three packages, `scripts/check-provider-deps.sh` | `ErrProviderExcluded`; tags `xpki_without_pkcs11`, `xpki_without_aws`, `xpki_without_gcp`; stub `LoadProvider`/`KmsLoader`; `make test-tags`, `make check-provider-deps`, `make lint-tags` |
+| Providers of a build (build tags, stubs)   | `cryptoprov/loader.go`, `crypto11/excluded*.go`, `crypto11/included.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/{excluded,included}.go`, `name.go` of the three packages, `scripts/check-provider-deps.sh` | `ErrProviderExcluded`; tags `xpki_without_pkcs11`, `xpki_without_aws`, `xpki_without_gcp`; stub `LoadProvider`/`ListModuleTokens`/`KmsLoader`; `ProviderName` and `ExcludedReason` of each package; `make test-tags`, `make check-provider-deps`, `make lint-tags` |
+| Which providers a build has, and why one is left out | `cryptoprov/loader/build.go` | `Providers`, `ProviderBuild` (`Type`, `Manufacturer`, `Excluded`, `Built`) |
+| Token selection by serial number and label | `cryptoprov/tokens.go`                                                                       | `TokenSelector` (`Match`, `IsDefault`), `SelectTokens`, `SelectedToken`, `ErrTokenNotFound`; used by `hsm-tool hsm key`                                                                                                                                                                                                                                      |
 | Multi-provider registry                    | `cryptoprov/provider.go`, `crypto_concurrency_test.go`                                       | `Crypto`, `New`, `Add`, `ByManufacturer`, `Providers`, `Default`, `ErrNilProvider`, `ErrDuplicateProvider`                                                                                                                                                                                                                                                                 |
 | Provider type and region, listing providers | `cryptoprov/provider.go`; `Type`/`Region` in `crypto11/provider.go`, `awskmscrypto/awskmsprov.go`, `gcpkmscrypto/gcpkmsprov.go` (`keyringLocation`), `inmemcrypto/provider.go`, `testprov/provider.go` | `ProviderType`, `ProviderTypePKCS11`/`AWS`/`GCP`/`InMemory`, `RegionLocal`, `Provider.Type`, `Provider.Region`, `Crypto.Providers` |
 | Token config file (JSON/YAML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
@@ -85,7 +87,9 @@ consumers. Nothing in the library imports `cmd/`.
 | PKCS#11 session pool                       | `crypto11/sessions.go`                                                                       | `withSession`, `withSessionCtx` (context-aware borrow), `sessionPool`, `sessionUnusable`, `NewSession`                                                                                                                                                                                                                                                        |
 | PKCS#11 key generation / lookup            | `crypto11/keys.go`, `rsa.go`, `ecdsa.go`, `mldsa.go`                                         | `GenerateKey`, `Generate{RSA,ECDSA,MLDSA}KeyPair*`, `FindKeyPair*`, `GetKey`, `ExportKey`, `IdentifyKey`, `PKCS11Object.Handle()`                                                                                                                                                                                                                             |
 | PKCS#11 signing / decryption               | `crypto11/rsa.go`, `crypto11/ecdsa.go`, `crypto11/mldsa.go`                                  | `PKCS11PrivateKeyRSA.Sign/Decrypt`, `PKCS11PrivateKeyECDSA.Sign`, `PKCS11PrivateKeyMLDSA.Sign` (message, PKCS#11 v3.2)                                                                                                                                                                                                                                        |
-| PKCS#11 token / key listing                | `crypto11/provider.go`, `crypto11/util.go`                                                   | `ListKeys`, `KeyInfo`, `DestroyKey`, `ListTokens`, `Token` (per-slot `KeyManager`), `TokensInfo`, `CurrentSlotID`, `newKeySearch`, `findObjectsWindow`                                                                                                                                                                                                        |
+| PKCS#11 token / key listing                | `crypto11/provider.go`, `crypto11/util.go`                                                   | `ListKeys`, `KeyInfo`, `DestroyKey`, `ListTokens`, `Token` (per-slot `KeyManager`), `TokensInfo`, `CurrentSlotID`, `newKeySearch`, `findObjectsWindow`, `slotTokens`, `tokenInfos`                                                                                                                                                                            |
+| Tokens of a PKCS#11 module without a login | `crypto11/util.go`, `crypto11/excluded.go`                                                   | `ListModuleTokens` (no token config, no session, no login; the module is shared as `Init` shares it)                                                                                                                                                                                                                                                         |
+| Key protection attributes (PKCS#11)        | `cryptoprov/keys.go`, `crypto11/provider.go`                                                 | `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable` in `KeyInfo.Meta`; `protectionAttributes`, `readKeyDetails`, `setMeta`                                                                                                                                                                                                       |
 | AWS KMS                                    | `cryptoprov/awskmscrypto/awskmsprov.go`, `signer.go`                                         | `Init`, `KmsLoader`, `KmsClientFactory`, `KmsClient`, `TaggingClientFactory`, `TaggingClient`, `NewSigner`, `Signer.SigningAlgorithms`, `Provider.GenerateKey`, `KeyInfo`, `DestroyKey`                                                                                                                                                                       |
 | AWS KMS listing planner                    | `cryptoprov/awskmscrypto/listkeys.go`, `metacache.go`                                        | `Provider.ListKeys`, `sources`, `listing.fetch`/`evaluate`/`resolve`, `metadataCache`, token config attributes `TagSearch`, `TaggingEndpoint`, `LabelSearch`, `DescribeConcurrency`, `MetadataCacheSize`                                                                                                                                                      |
 | GCP KMS                                    | `cryptoprov/gcpkmscrypto/gcpkmsprov.go`, `signer.go`                                         | `Init`, `KmsLoader`, `KmsClientFactory` (takes the endpoint), `KmsClient`, `KeyLabelAndID`, `NewSigner`, `Signer.Algorithm`, `Signer.SignatureAlgorithm`, `Crc32c`, `Provider.GenerateKey`, `ListKeys` (`pushdownFilter`), `KeyInfo`, `DestroyKey`, `Close`, `ErrClosed`                                                                                      |
@@ -93,6 +97,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Test-provider key registry                 | `cryptoprov/testprov/provider.go`, `concurrency_test.go`                                     | `Init`, `Loader`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                                          |
 | CSR request types                          | `csr/csr.go`, `csr/extension.go`                                                                                 | `CertificateRequest`, `SignRequest`, `X509Subject`, `X509Name`, `X509Extension` (`Value` or typed `Content`), `NewExtension`, `AllowedFields`                                                                                                                                                                                                                                                              |
 | CSR create / sign / parse                  | `csr/csrprov.go`, `csr/csr.go`                                                               | `NewProvider`, `GenerateKeyAndRequest(ctx, …)`, `CreateRequestAndExportKey(ctx, …)`, `SignRequest`, `Parse`, `ParsePEM`                                                                                                                                                                                                                                       |
+| CSR profile file, strict decoding          | `csr/profile.go`, `csr/extension.go`                                                         | `DecodeProfile` (`.json` or YAML; unknown keys, a second document and trailing data are errors), `strictJSONExtensions`, `X509Extension.unmarshalJSON`, `yamlExtension`                                                                                                                                                                                       |
 | Key request (algo/size/purpose)            | `csr/keyreq.go`                                                                              | `KeyRequest`, `KeyRequest.Validate`, `NewKeyRequest`, `KeyPurpose`, `SigAlgo`, `AlgoRSA/ECDSA/MLDSA`, `MLDSA44/65/87`, `IsPostQuantumAlgo`                                                                                                                                                                                                                    |
 | Subject merge, SAN classification          | `csr/csr.go`, `csr/san.go`                                                                   | `PopulateName`, `ApplySAN`, `ParseSAN`, `FindAttr`                                                                                                                                                                                                                                                                                                            |
 | CRL distribution point extension           | `csr/csr.go`                                                                                 | `EncodeCDP`, `EncodeCDPFull`, `DecodeCDP`, `DecodeCDPFull`, `GeneralName`                                                                                                                                                                                                                                                                                     |
@@ -112,7 +117,8 @@ consumers. Nothing in the library imports `cmd/`.
 | Post-quantum detection                     | `certutil/pqc.go`                                                                            | `IsPostQuantumKey`, `IsPostQuantumCertificate`, `IsPostQuantumSignatureAlgorithm`, `KeyTypeRSA/ECDSA/MLDSA`                                                                                                                                                                                                                                                   |
 | OCSP request, extensions                   | `certutil/ocsp.go`, `certutil/extensions.go`                                                 | `CreateOCSPRequest`, `FindExtension`, `IsOCSPSigner`, `HasOCSPNoCheck`                                                                                                                                                                                                                                                                                        |
 | OCSP response create / verify (ML-DSA too) | `certutil/ocsp.go`                                                                           | `CreateOCSPResponse`, `ParseOCSPResponse`, `ParseOCSPResponseForCert`                                                                                                                                                                                                                                                                                         |
-| OCSP responder authorization, CertID check | `certutil/ocsp.go`                                                                           | `VerifyOCSPResponder` (`checkDelegatedOCSPResponder`, `checkOCSPCertID`, `ocspIssuerHashes`); used by `xpki-tool` `OCSPValidation`                                                                                                                                                                                                                         |
+| OCSP responder authorization, CertID check | `certutil/ocsp.go`                                                                           | `VerifyOCSPResponder` (`checkDelegatedOCSPResponder`, `checkOCSPCertID`, `ocspIssuerHashes`); used by `CheckOCSP`                                                                                                                                                                                                                                         |
+| Revocation checks over HTTP (OCSP, CRL)    | `certutil/revocation.go`                                                                     | `CheckOCSP`, `CheckCRL`, `FetchCRL`, `fetchHTTP`, `DefaultRevocationTimeout`, `MaxOCSPResponseSize`, `MaxCRLSize`; used by `xpki-tool cert validate --revocation`, `ocsp fetch`, `crl fetch`                                                                                                                                                                 |
 | Randomness                                 | `certutil/random.go`                                                                         | `Random`, `RandomString`, `RandReader`                                                                                                                                                                                                                                                                                                                        |
 | JWT provider (sign + verify)               | `jwt/jwt.go`                                                                                 | `ProviderConfig`, `LoadProvider(ctx, …)`, `NewProvider(ctx, …)`, `MustNewProvider(ctx, …)`, `NewProviderFromCryptoSigner`, `NewProviderWithSymmetricKey`, `WithHeaders`                                                                                                                                                                                       |
 | JWT signing internals                      | `jwt/sign.go`                                                                                | `NewSignerInfo`, `VerifySignature`, `mldsaParameterSets`, `mldsaKeyFits`                                                                                                                                                                                                                                                                                      |
@@ -147,7 +153,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Test CA fixtures                           | `testca/entity.go`, `configuration.go`, `mkcert.go`, `testca.go`, `utils.go`                 | `NewEntity`, options (`MLDSAKey`), `MakeSelfCert*`, `MakeValidCertsChainTSA`, `ToPEM`, `GenerateMLDSAKeyInPEM`                                                                                                                                                                                                                                                |
 | Concurrent test CA names / serials         | `testca/configuration.go`, `entity.go`, `concurrency_test.go`                                | `NewEntity`, `Entity.Issue`, `Entity.IncrementSN`, `NextSerialNumber`                                                                                                                                                                                                                                                                                         |
 | CLI: HSM/KMS key management                | `cmd/hsm-tool/cli/hsm.go`, `csr.go`, `cli.go`                                                | `Cli`, `HsmListCmd`… , `CsrCreateCmd`…                                                                                                                                                                                                                                                                                                                        |
-| CLI: PKI inspection                        | `cmd/xpki-tool/cli/certs.go`, `crl.go`, `ocsp.go`, `csr.go`                                  | `CertInfoCmd`, `CertValidateCmd`, `CRL*Cmd`, `OCSP*Cmd`, `OCSPValidation`, `CRLValidation`                                                                                                                                                                                                                                                                    |
+| CLI: PKI inspection                        | `cmd/xpki-tool/cli/certs.go`, `crl.go`, `ocsp.go`, `csr.go`                                  | `CertInfoCmd`, `CertValidateCmd`, `CRL*Cmd`, `OCSP*Cmd` (revocation through `certutil.CheckOCSP`, `CheckCRL`, `FetchCRL`)                                                                                                                                                                                                                                     |
 
 ## Package cryptoprov
 
@@ -163,10 +169,11 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 
 | File          | Role                                                                                                                                                                                                                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `provider.go` | Interfaces (`Provider`, `KeyGenerator`, `KeyManager`, `TokenManager`), `ProviderType` and its constants, `RegionLocal`, `Crypto` (`New`, `Add`, `ByManufacturer`, `Providers`, `Default`), `ErrNilProvider`, `ErrDuplicateProvider` |
-| `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
+| `provider.go` | Interfaces (`Provider`, `KeyGenerator`, `KeyManager`, `TokenManager`), `ProviderType` and its constants, `RegionLocal`, `Crypto` (`New`, `Add`, `ByManufacturer`, `Providers`, `Default`), `ErrNilProvider`, `ErrDuplicateProvider`, `isNil` (nil or typed nil) |
+| `tokens.go`   | `TokenSelector` (serial and label, both when both are set; empty is the current token), `SelectTokens` (a non-`TokenManager` is one current token), `SelectedToken`, `ErrTokenNotFound` (marked on the error that names the selector) |
+| `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the `KeyInfo.Meta` names `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
 | `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity                                                                                                                                                                                                                                      |
-| `loader.go`   | `loaders` map + `lockLoaders`; `Register` (a taken name is a wrapped `ErrDuplicateProvider`), `Unregister`, `Registered`, `LoadProvider`, `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
+| `loader.go`   | `loaders` map + `lockLoaders`; `Register` (a taken name is a wrapped `ErrDuplicateProvider`), `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig` (no file; a nil or typed nil config is an error), `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
 | `config.go`   | `TokenConfig` interface, JSON/YAML struct, `LoadTokenConfig` with `file:` PIN resolution (absolute, cwd, config dir)                                                                                                                                                                                   |
 | `uri.go`      | RFC 7512 parser (`parsePKCS11URI`), `ParseTokenURI`, `ParsePrivateKeyURI`, `pin-value` redaction                                                                                                                                                                                                       |
 | `utils.go`    | `Crypto.LoadPrivateKey` (PEM or `pkcs11:` URI), `ParsePrivateKeyPEM*`, `ParsePrivateKeyDER`, `LoadTLSKeyPair`, `TLSKeyPair`                                                                                                                                                                            |
@@ -334,17 +341,21 @@ reasons are in
 
 | Package                   | Left out by                               | `//go:build` of its files     | Stub files                                                         | The stub exports            |
 | ------------------------- | ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------ | --------------------------- |
-| `crypto11`                | `xpki_without_pkcs11`, or `CGO_ENABLED=0` | `cgo && !xpki_without_pkcs11` | `excluded.go`, `excluded_tag.go`, `excluded_nocgo.go` (the reason) | `LoadProvider`              |
-| `cryptoprov/awskmscrypto` | `xpki_without_aws`                        | `!xpki_without_aws`           | `excluded.go`                                                      | `ProviderName`, `KmsLoader` |
-| `cryptoprov/gcpkmscrypto` | `xpki_without_gcp`                        | `!xpki_without_gcp`           | `excluded.go`                                                      | `ProviderName`, `KmsLoader` |
+| `crypto11`                | `xpki_without_pkcs11`, or `CGO_ENABLED=0` | `cgo && !xpki_without_pkcs11` | `excluded.go`, `excluded_tag.go`, `excluded_nocgo.go` (the reason) | `ProviderName`, `ExcludedReason`, `LoadProvider`, `ListModuleTokens` |
+| `cryptoprov/awskmscrypto` | `xpki_without_aws`                        | `!xpki_without_aws`           | `excluded.go`                                                      | `ProviderName`, `ExcludedReason`, `KmsLoader` |
+| `cryptoprov/gcpkmscrypto` | `xpki_without_gcp`                        | `!xpki_without_gcp`           | `excluded.go`                                                      | `ProviderName`, `ExcludedReason`, `KmsLoader` |
 
 - Every `.go` file of the three packages, tests included, has the constraint
   of the table (`module_dl_unix.go` and `module_dl_other.go` add `unix` and
   `!unix` to it). The exceptions are `doc.go` and `name.go`, which every
-  build compiles: `name.go` holds the manufacturer name (`ProviderName`;
-  `registeredManufacturer` in `crypto11`). A new file in one of these
-  packages needs the constraint, or `make lint` fails
-  (`check-provider-deps`).
+  build compiles: `name.go` holds the manufacturer name (`ProviderName`)
+  and `ExcludedReason`, which returns the `excludedReason` constant: the
+  reason of the stub, or `""` from `included.go`, which has the package
+  constraint. A new file in one of these packages needs the constraint, or
+  `make lint` fails (`check-provider-deps`).
+- `loader.Providers` (`cryptoprov/loader/build.go`) reads `ExcludedReason`
+  of the three packages, so an application learns which providers its
+  binary has without loading a configuration; `inmem` is always built.
 - The stub registers its loader for the same manufacturer name from
   `init()`, so `Registered` lists the name, and the loader returns
   `errors.Wrapf(cryptoprov.ErrProviderExcluded, "%s: %s", manufacturer, reason)`.
@@ -395,7 +406,11 @@ duplicate, a copy), and registers a throwaway loader
 `Load` close-on-error tests; no test unregisters a built-in loader.
 `TestLoad_ExcludedProvider` registers a loader that fails as a stub does and
 asserts that `LoadProvider` and `Load` return its error unchanged and close
-what they had loaded. `TestRegistered` (`provider_test.go`) expects the four
+what they had loaded. `TestLoadProviderFromConfig` checks that the loader
+gets the config as given (a wrapper with a typed PIN) and that a nil or
+typed nil config fails without calling a loader; `tokens_test.go` covers
+`TokenSelector.Match` and `SelectTokens` on a fake `TokenManager` and on a
+single-token provider. `TestRegistered` (`provider_test.go`) expects the four
 manufacturer names in every build, since a stub registers too.
 `TestLoad_KMSProviders` (`provider_kms_test.go`, built with neither
 `xpki_without_aws` nor `xpki_without_gcp`) loads the self-registered AWS (lazy client) and GCP
@@ -423,6 +438,7 @@ code each application repeated (blank imports of the providers,
 | File        | Role                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `loader.go` | `CryptoConfig`, `LoadConfig` (JSON/YAML, strict, locations relative to the file), `FromConfig`, `Load`, `RegisterPKCS11`, `resolveLocation`, `notPKCS11` |
+| `build.go`  | `Providers` (a new slice per call: `pkcs11`, `aws`, `gcp`, `inmem`), `ProviderBuild` (`Type`, `Manufacturer`, `Excluded`, `Built`) |
 | `doc.go`    | Package comment with a YAML sample and the call                                                                                                           |
 
 Invariants:
@@ -456,7 +472,10 @@ Test layout: `loader_test.go` is fixture-free and in every build (config
 parsing and a table of locations, decode errors, in-memory loads, load
 errors, `RegisterPKCS11` validation and idempotence, a concurrent
 registration race test); tests register names `xpki-loader-test-*` and
-unregister them. `loader_kms_test.go` (`!xpki_without_aws`) loads
+unregister them; its `TestProviders` checks `Providers` in every build (a
+provider that is not built fails to load with its `Excluded` reason), and
+`loader_full_test.go` (the three provider constraints) that a full build
+has them all. `loader_kms_test.go` (`!xpki_without_aws`) loads
 `testdata/providers.{json,yaml}` (two AWS configs relative to the file,
 `SoftHSM` listed and skipped) and asserts model, type and region without a
 request; then, gated by `testenv.RequireTCP`, it lists one key page on each
@@ -530,27 +549,30 @@ ECDSA and (PKCS#11 v3.2) ML-DSA keys as `crypto.Signer`/`crypto.Decrypter`, with
 key generation/lookup/destroy, token enumeration and HSM randomness. Requires a
 C toolchain (cgo) and dlopens the module named in the config. A build with
 `xpki_without_pkcs11` or without cgo compiles the stub of
-[Providers of a build](#providers-of-a-build) instead: `LoadProvider` only.
+[Providers of a build](#providers-of-a-build) instead: `ProviderName`,
+`ExcludedReason`, `LoadProvider` and `ListModuleTokens`, which fail with
+`cryptoprov.ErrProviderExcluded`.
 
 ### Files
 
 | File                                      | Role                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `doc.go`                                  | Package comment                                                                                                                                                                                                                                                                                                                                                |
-| `name.go`                                 | `registeredManufacturer` (`SoftHSM`), compiled in every build                                                                                                                                                                                                                                                                                                  |
-| `excluded.go`, `excluded_*.go`            | The stub (`!cgo \|\| xpki_without_pkcs11`): `init()` registration and a `LoadProvider` that returns `cryptoprov.ErrProviderExcluded` with the manufacturer of the config; `excludedReason` is `build tag xpki_without_pkcs11` in `excluded_tag.go` and `built without cgo` in `excluded_nocgo.go`                                                              |
+| `name.go`                                 | `ProviderName` (`SoftHSM`), `ExcludedReason`, compiled in every build                                                                                                                                                                                                                                                                                          |
+| `included.go`                             | `excludedReason = ""` in a build with the provider                                                                                                                                                                                                                                                                                                             |
+| `excluded.go`, `excluded_*.go`            | The stub (`!cgo \|\| xpki_without_pkcs11`): `init()` registration, a `LoadProvider` that returns `cryptoprov.ErrProviderExcluded` with the manufacturer of the config, and a `ListModuleTokens` that returns it with the module path; `excludedReason` is `build tag xpki_without_pkcs11` in `excluded_tag.go` and `built without cgo` in `excluded_nocgo.go` |
 | `crypto11.go`                             | Sentinel errors (`errClosed` after Close), `PKCS11Lib`, `PKCS11Object`, `PKCS11PrivateKey`, `Close() error`                                                                                                                                                                                                                                                    |
 | `config.go`                               | `TokenConfig`, `Init` (module ref, `selectToken` by every configured serial/label, login session, unwind on error), `Option`/`WithMaxSessions`, `ConfigureFromFile`, `LoadTokenConfig`                                                                                                                                                                         |
 | `module.go`                               | Process-wide module registry matched by loader handle, else `moduleID`: `openModule`, `module.release` (last ref finalizes and unloads)                                                                                                                                                                                                                        |
 | `module_dl_unix.go`, `module_dl_other.go` | `loadedHandle` (cgo `dlopen`/`dlclose`, `-ldl` on Linux); 0 on non-unix                                                                                                                                                                                                                                                                                        |
 | `sessions.go`                             | `sessionPool` (bounded per slot), `withSession`, `withSessionCtx` (the borrow waits no longer than its context), `NewSession`, lifecycle guard (`acquirePool`/`enter`/`exit`), `sessionOps` test seam                                                                                                                                                          |
-| `provider.go`                             | `cryptoprov` glue: `init()` registration, `LoadProvider`, `Type` (`pkcs11`) and `Region` (`local`); the `KeyManager` (`ListKeys`, `KeyInfo`, `DestroyKey`) and `TokenManager` (`ListTokens`, `Token` returning a per-slot `tokenKeyManager`); `keySearch`/`newKeySearch` (filter to search template), `findObjectsWindow`, `keyInfoOfObject`, `readKeyDetails`, the `keyAttributesRead` test hook        |
+| `provider.go`                             | `cryptoprov` glue: `init()` registration, `LoadProvider`, `Type` (`pkcs11`) and `Region` (`local`); the `KeyManager` (`ListKeys`, `KeyInfo`, `DestroyKey`) and `TokenManager` (`ListTokens`, `Token` returning a per-slot `tokenKeyManager`); `keySearch`/`newKeySearch` (filter to search template), `findObjectsWindow`, `keyInfoOfObject`, `readKeyDetails` (with `protectionAttributes` into `KeyInfo.Meta`), `setMeta`, the `keyAttributesRead` test hook        |
 | `keys.go`                                 | `findKey`, `FindKeyPair*`, `ConvertToPublic`, `GenerateKey`, `GetKey`, `ExportKey`, `IdentifyKey`, `Identify`, `keyError` (marks `cryptoprov.ErrKeyNotFound`)                                                                                                                                                                                                  |
 | `rsa.go`                                  | `PKCS11PrivateKeyRSA`: generate, `Sign` (PKCS#1 v1.5, PSS), `Decrypt` (PKCS#1 v1.5, OAEP), `Validate`                                                                                                                                                                                                                                                          |
 | `ecdsa.go`                                | `PKCS11PrivateKeyECDSA`: curve table (P-224/256/384/521), generate, `Sign` (DER r,s)                                                                                                                                                                                                                                                                           |
 | `mldsa.go`                                | `PKCS11PrivateKeyMLDSA` (PKCS#11 v3.2; constants declared locally since miekg/pkcs11 v1.1.2 lacks them): `GenerateMLDSAKeyPairWithLabel`/`OnSlot` (`CKM_ML_DSA_KEY_PAIR_GEN`, `CKA_PARAMETER_SET` on the public template), public key from `CKA_PARAMETER_SET` + `CKA_VALUE`, `Sign` over the message (`CKM_ML_DSA`, no parameter). Runs on the SoftHSM fixture (2.7.0) and ran against Kryoptic 1.5.4 |
 | `common.go`                               | Attribute/class/type name maps, CK_ULONG codec (`ulongSize`, checked `bytesToUlong`, `keyTypeAndClass`, `UlongToBytes`), ECDSA signature DER helpers, label/ID generation on the held session                                                                                                                                                                  |
-| `util.go`                                 | `CurrentSlotID`, `TokensInfo`, `destroyKeyPairOnSession`, `getPublicKeyPEM` (on a given session)                                                                                                                                                                                                                                                               |
+| `util.go`                                 | `CurrentSlotID`, `TokensInfo`, `ListModuleTokens` (the tokens of a module path, no login), `slotTokens`, `tokenInfos`, `destroyKeyPairOnSession`, `getPublicKeyPEM` (on a given session)                                                                                                                                                                       |
 | `rand.go`                                 | `GenRandom`                                                                                                                                                                                                                                                                                                                                                    |
 
 ### Invariants
@@ -784,10 +806,19 @@ token and is opt-in through `XPKI_PKCS11_V32_CONFIG` (skips otherwise,
 whatever `XPKI_INTEGRATION` says, since CI provisions SoftHSM only). Every test file above
 has the package constraint (`cgo && !xpki_without_pkcs11`). The stub has its
 own: `excluded_test.go` (`TestExcluded`: the registered name, the exact
-error from `LoadProvider`, `cryptoprov.LoadProvider` and `Load`, and the
-manufacturer of a config when the loader is registered for another name),
-with the expected reason in `excluded_tag_test.go` and
-`excluded_nocgo_test.go`; `make test-tags` runs it in both builds.
+error from `LoadProvider`, `cryptoprov.LoadProvider`, `Load` and
+`ListModuleTokens`, the manufacturer of a config when the loader is
+registered for another name, and `ExcludedReason`), with the expected reason
+in `excluded_tag_test.go` and `excluded_nocgo_test.go`; `make test-tags`
+runs it in both builds. `included_test.go` checks that a full build has an
+empty `ExcludedReason`. `protection_test.go` (`TestKeyProtectionMeta`,
+SoftHSM) checks the four protection entries of `KeyInfo.Meta` for generated
+RSA and ECDSA keys and for an extractable key made with a raw
+`GenerateKeyPair`, and that a listing without `KeyFieldMetadata` has none.
+`Test_ListModuleTokens` (`util_test.go`) compares `ListModuleTokens` with
+`ListTokens` and checks that it leaves the module refcount unchanged;
+`TestLifecycle_ListModuleTokens` runs it in a fresh process before any
+`Init`, so it loads and finalizes the module, and while a lib is open.
 
 ## Packages cryptoprov/awskmscrypto, gcpkmscrypto, inmemcrypto, testprov
 
@@ -1155,7 +1186,8 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
 | `san.go`     | `SAN`, `ParseSAN`, `ApplySAN`; DNS and IDNA validation                                                                                                                              |
 | `csrprov.go` | `Provider` over one `cryptoprov.Provider`: `GenerateKeyAndRequest`, `CreateRequestAndExportKey`, `SignRequest`, `DefaultSigAlgo`, `SignatureAlgorithmer`                            |
 | `keyreq.go`  | `KeyRequest` (RSA 2048–4096, ECDSA 256/384/521, ML-DSA 44/65/87, `KeyPurpose`), `Generate`, `SigAlgo`, `NewKeyRequest`, `AlgoRSA/ECDSA/MLDSA`, `IsPostQuantumAlgo`                  |
-| `extension.go` | Typed `X509Extension.Content`: `UnmarshalJSON`, `UnmarshalYAML` (two passes, by the type registered for `id`), `checkContent`, `NewExtension`, `resolveOID` |
+| `extension.go` | Typed `X509Extension.Content`: `UnmarshalJSON` (`unmarshalJSON`, strict for `DecodeProfile`), `UnmarshalYAML` (two passes, by the type registered for `id`; strict under `KnownFields`), `checkContent`, `NewExtension`, `resolveOID` |
+| `profile.go`   | `DecodeProfile`: a CSR profile file into a `CertificateRequest` (`.json` → JSON with `DisallowUnknownFields` and `strictJSONExtensions`, else YAML with `KnownFields(true)`); empty input, a second YAML document that is not empty and data after the JSON object are errors; fields not in the file keep the values of the request, and `null` clears one (JSON `extensions` is a `json.RawMessage` to tell omitted from `null`) |
 | `types.go`   | `OID` (dotted decimals or a registered name; written as dotted decimals), `Duration` (JSON number = seconds, string = Go duration; YAML string only), `BasicConstraints`, policy qualifier constants                                                   |
 
 ### Invariants
@@ -1256,6 +1288,12 @@ conversion errors with generated keys.
 (strict and not) and JSON with the DER each gives, the rejected forms,
 `NewExtension`, names as `OID`, and builds a request from
 `authority/testdata/csrprofiles/shaken_sp.yaml` with `inmemcrypto`.
+`csr/profile_test.go` decodes the same profile from YAML and JSON, tables
+the exact errors of `DecodeProfile` (unknown key at the top, in a name and
+in an extension; a second document; trailing JSON; empty input) and decodes
+every file of `authority/testdata/csrprofiles` strictly.
+`TestDecodeProfile_ExtensionDefaults` checks that an omitted `extensions`
+keeps the caller's extensions and that `null` and `[]` clear them.
 
 ## Package authority
 
@@ -1476,6 +1514,7 @@ Certificate, PEM, key and chain helpers plus a CFSSL-derived bundler.
 | `pqc.go`        | `IsPostQuantumKey` (key, signer, decrypter; nil-safe), `IsPostQuantumSignatureAlgorithm`, `IsPostQuantumCertificate` (key or signature algorithm)                 |
 | `name.go`       | `NameToString` (OpenSSL-style DN)                                                                                                                               |
 | `ocsp.go`       | `CreateOCSPRequest` (nil certificate/issuer or unavailable hash is an error; the issuer must carry crt's issuer name and its key must verify crt's signature, SHA-1 allowed, XPKI-121; CertID with both issuer hashes, XPKI-131); `CreateOCSPResponse`, `ParseOCSPResponse[ForCert]` (ML-DSA, see invariants); `VerifyOCSPResponder` (responder authorization and CertID, see invariants) |
+| `revocation.go` | `CheckOCSP` (POST, SHA-256 CertID, `VerifyOCSPResponder`, `NextUpdate`), `CheckCRL` (`checkIssuer` before the request; CRL issuer name, signature, `NextUpdate`, `checkCRLScope` and `checkIssuingDistributionPoint`: no delta or indirect CRL, IDP scope, no unknown critical CRL or entry extension; then the serial), `FetchCRL`, `fetchHTTP` (status 200, `DefaultRevocationTimeout`, `MaxOCSPResponseSize`, `MaxCRLSize`) |
 | `extensions.go` | `FindExtension*`, `IsOCSPSigner`, `HasOCSPNoCheck`                                                                                                              |
 | `random.go`     | `RandReader`, `Random`, `RandomString` (panic on RNG failure)                                                                                                   |
 
@@ -2117,11 +2156,15 @@ IP addresses and the authority key identifier serial number;
   the key size in bits or the ML-DSA parameter set 44/65/87, the exported
   ML-DSA key is PKCS#8), `hsm key remove <id>`; then `csr create`,
   `csr gen-cert`, `csr sign <csr>`. `hsm key list/info/remove` select a token by
-  `--serial` or `--token` label (`tokenFilter`, `selectTokens`): a provider
-  that is a `cryptoprov.TokenManager` lists its tokens and the default is the
-  current one; any other provider is one token without serial or label.
-  `info` and `remove` fail with `token not found` when a filter matches
-  nothing. `hsm key list` (v2) pages with `cryptoprov.AllKeys` and filters with
+  `--serial` and `--token` label (`cryptoprov.SelectTokens`; with both, a
+  token must have both, v2.1): a provider that is a
+  `cryptoprov.TokenManager` lists its tokens and the default is the current
+  one; any other provider is one token without serial or label. `info` and
+  `remove` fail with `token not found: serial=..., label=...`
+  (`cryptoprov.ErrTokenNotFound`) when the selector matches nothing; `list`
+  prints nothing. `csr create` and `csr gen-cert` read `--csr-profile` with
+  `csr.DecodeProfile`, so an unknown key is an error (`invalid CSR profile:
+  ...`, v2.1). `hsm key list` (v2) pages with `cryptoprov.AllKeys` and filters with
   `--prefix`, `--label`, `--usage sign,encrypt`, `--type RSA,ECDSA,ML-DSA`,
   `--tag name=value`, `--state` and `--limit`; without `--type` or `--all` it
   lists the three PKI key types, and without `--state` the enabled and
@@ -2144,14 +2187,18 @@ IP addresses and the authority key identifier serial number;
   each failure is printed as `<url> : ERROR: ...`; one valid response is a
   success, and when all fail it returns `no valid OCSP response from N
   endpoint(s)` listing each `<url>: <reason>`, XPKI-102). `cert validate
-  --revocation` and `ocsp fetch` read each response with `OCSPValidation`,
-  which requires `certutil.VerifyOCSPResponder` to pass (`invalid OCSP
-  response: …`, status unknown) and the response not to be past
-  `NextUpdate`. HTTP helpers take the CLI context; output paths use
+  --revocation` and `ocsp fetch` read each response with
+  `certutil.CheckOCSP`, which requires `certutil.VerifyOCSPResponder` to pass
+  (`invalid OCSP response: …`, status unknown) and the response not to be
+  past `NextUpdate`; `cert validate --revocation` checks the CRL with
+  `certutil.CheckCRL` and `crl fetch` downloads it with `certutil.FetchCRL`.
+  Requests take the CLI context and the `--timeout` client; output paths use
   `filepath.Join`.
 - Exit codes: kong parse error → 80; `Run` error → 1; panic → 2. `-` as a
   file name reads stdin.
-- Tests: `cmd/hsm-tool/cli` uses testify mocks for providers, plus `csr_test.go`
+- Tests: `cmd/hsm-tool/cli` uses testify mocks for providers
+  (`hsm_test.go`; `TestCsrProfileStrict` runs `csr create` and `csr gen-cert`
+  on `inmem` with an unknown key in YAML and JSON), plus `csr_test.go`
   (`TestCsrSuite`) which needs local-kms on `:14555` (the `:14556` provider
   is loaded lazily and never called) and `authority/testdata` and is gated
   by `testenv.RequireTCP` (XPKI-100); the file is `!xpki_without_aws`; its
@@ -2213,10 +2260,15 @@ checks, CRL/OCSP fetch and inspection, and input/transport errors. Its OCSP
 responder answers per certificate serial, so `TestOCSPFetchEndpointPolicy`
 asserts that `ocsp fetch` fails when every endpoint fails and succeeds when
 one answers (XPKI-102); `cmd/xpki-tool/main_test.go` checks the exit status
-1. It also asserts that a nil certificate or issuer returns the `CreateOCSPRequest` error
-with `ocsp.Unknown` and no HTTP request (XPKI-103). `ocsp_responder_test.go`
-(`TestOCSPValidationResponder`) has `OCSPValidation` accept the CA and an
-OCSP signing responder and reject a client certificate of the same CA.
+1. The checks of the revocation functions themselves are in
+`certutil/revocation_test.go` (`TestCheckRevocation`,
+`TestCheckRevocation_Failures`: HTTP status, size limit, CRL issuer,
+signature and expiry, a nil certificate or issuer without a request,
+XPKI-103), `TestCheckCRL_Scope` (delta and indirect CRLs, each issuing
+distribution point limit, unknown critical extensions, an issuer that did
+not issue the certificate) and `certutil/revocation_responder_test.go`
+(`TestCheckOCSP_Responder`: the CA and an OCSP signing responder are
+accepted, a client certificate of the same CA is not).
 Fixtures use `t.TempDir()`. In
 `cmd/xpki-tool/cli/suite_test.go`, `testSuite.SetupSuite` allocates a unique
 directory on the suite's parent test; Go removes it after all suite subtests

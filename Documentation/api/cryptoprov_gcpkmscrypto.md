@@ -22,13 +22,14 @@ The build tag xpki\_without\_gcp replaces the package with a stub that imports n
 go build -tags xpki_without_gcp ./...
 ```
 
-The stub has ProviderName and KmsLoader and nothing else. The loader stays registered, so loading a "GCPKMS" token config fails with an error that is cryptoprov.ErrProviderExcluded and names the tag. Code that uses any other name of this package does not compile with the tag.
+The stub has ProviderName, ExcludedReason and KmsLoader and nothing else. The loader stays registered, so loading a "GCPKMS" token config fails with an error that is cryptoprov.ErrProviderExcluded and names the tag, and ExcludedReason returns the same reason, which is empty in a build that has the provider. Code that uses any other name of this package does not compile with the tag.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func Crc32c\(data \[\]byte\) uint32](<#Crc32c>)
+- [func ExcludedReason\(\) string](<#ExcludedReason>)
 - [func KeyLabelAndID\(val string\) \(label string, id string\)](<#KeyLabelAndID>)
 - [func KmsLoader\(tc cryptoprov.TokenConfig\) \(cryptoprov.Provider, error\)](<#KmsLoader>)
 - [func NewSigner\(keyID string, label string, publicKey crypto.PublicKey, algorithm kmspb.CryptoKeyVersion\_CryptoKeyVersionAlgorithm, prov \*Provider\) crypto.Signer](<#NewSigner>)
@@ -90,6 +91,15 @@ func Crc32c(data []byte) uint32
 ```
 
 Crc32c computes digest's CRC32C.
+
+<a name="ExcludedReason"></a>
+## func [ExcludedReason](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/name.go#L14>)
+
+```go
+func ExcludedReason() string
+```
+
+ExcludedReason returns why the build left the provider out: "build tag xpki\_without\_gcp". It is empty in a build that has the provider. It is the reason that the error of KmsLoader gives in such a build, for an application that shows what its build has before it loads a configuration.
 
 <a name="KeyLabelAndID"></a>
 ## func [KeyLabelAndID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcpkmscrypto/gcpkmsprov.go#L1380>)

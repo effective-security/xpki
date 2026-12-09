@@ -39,11 +39,23 @@ ext := csr.NewExtension(oid.ExtensionTNAuthList, false, &oid.TNAuthList{
 der, err := ext.GetValue()
 ```
 
+A CSR profile, the CertificateRequest of a file, is read with DecodeProfile, which rejects a key the request does not have, so that a misspelled or uppercase key \("C:" for the country "c"\) is an error rather than a certificate without the field:
+
+```
+req := csr.CertificateRequest{
+	KeyRequest: prov.NewKeyRequest(label, "ECDSA", 256, csr.SigningKey),
+}
+if err := csr.DecodeProfile(filename, data, &req); err != nil {
+	return err
+}
+```
+
 ## Index
 
 - [Constants](<#constants>)
 - [func ApplySAN\(template \*x509.Certificate, names \[\]string\) error](<#ApplySAN>)
 - [func DecodeCDP\(val \[\]byte\) \(\[\]string, error\)](<#DecodeCDP>)
+- [func DecodeProfile\(name string, data \[\]byte, req \*CertificateRequest\) error](<#DecodeProfile>)
 - [func DefaultSigAlgo\(priv crypto.Signer\) x509.SignatureAlgorithm](<#DefaultSigAlgo>)
 - [func EncodeCDP\(cdp \[\]string\) \(\*pkix.Extension, error\)](<#EncodeCDP>)
 - [func EncodeCDPFull\(cdp \[\]string, issuer asn1.RawValue\) \(\*pkix.Extension, error\)](<#EncodeCDPFull>)
@@ -189,6 +201,19 @@ func DecodeCDP(val []byte) ([]string, error)
 ```
 
 DecodeCDP returns list of CDP
+
+<a name="DecodeProfile"></a>
+## func [DecodeProfile](<https://github.com/effective-security/xpki/blob/main/csr/profile.go#L41>)
+
+```go
+func DecodeProfile(name string, data []byte, req *CertificateRequest) error
+```
+
+DecodeProfile decodes a CSR profile, the CertificateRequest that a file such as the \-\-csr\-profile of hsm\-tool describes, from data into req. name is the name of the file data was read from: a name that ends in ".json" is JSON, any other YAML.
+
+Decoding is strict, so that a mistake in the file is not silently a certificate without the field: a key the request does not have is an error at every level \(the subject names, the key request, the extensions and their typed content\). In YAML the error names the line, and keys match exactly, so "C" under names is an error and not the country "c". In JSON, keys match regardless of case, as encoding/json matches them. An empty profile is an error, and so is a second YAML document with content or anything after the JSON value; a YAML stream that ends with an empty document \("\-\-\-" and nothing else\) is accepted.
+
+A field data does not set keeps the value it has in req, and a null clears it, so a caller sets its defaults first: hsm\-tool sets the key label of its flag and an ECDSA P\-256 signing key. The profile is not validated beyond its syntax: the key request and the subject alternative names are checked when the request is created.
 
 <a name="DefaultSigAlgo"></a>
 ## func [DefaultSigAlgo](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L224>)
@@ -907,7 +932,7 @@ type X509Extension struct {
 ```
 
 <a name="NewExtension"></a>
-### func [NewExtension](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L149>)
+### func [NewExtension](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L171>)
 
 ```go
 func NewExtension(id asn1.ObjectIdentifier, critical bool, content oid.ExtensionValue) X509Extension
@@ -925,16 +950,16 @@ func (ext X509Extension) GetValue() ([]byte, error)
 GetValue returns the DER of the extension value: the encoded Content, or the decoded Value. If the prefix of Value is hex or base64, then it's decoded, otherwise hex decoding is tried first then base64.
 
 <a name="X509Extension.UnmarshalJSON"></a>
-### func \(\*X509Extension\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L46>)
+### func \(\*X509Extension\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L56>)
 
 ```go
 func (ext *X509Extension) UnmarshalJSON(data []byte) error
 ```
 
-UnmarshalJSON reads an extension with a raw value or with content, which is decoded into the Go type registered for the extension. Unknown fields of the content are an error.
+UnmarshalJSON reads an extension with a raw value or with content, which is decoded into the Go type registered for the extension. Unknown fields of the content are an error; those of the extension itself are ignored, as encoding/json does, except in DecodeProfile.
 
 <a name="X509Extension.UnmarshalYAML"></a>
-### func \(\*X509Extension\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L105>)
+### func \(\*X509Extension\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/extension.go#L137>)
 
 ```go
 func (ext *X509Extension) UnmarshalYAML(unmarshal func(any) error) error

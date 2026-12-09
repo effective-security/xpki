@@ -297,3 +297,43 @@ func TestRegisterPKCS11_Concurrent(t *testing.T) {
 	}
 	assert.Contains(t, cryptoprov.Registered(), name)
 }
+
+// TestProviders checks the list of the providers of the module against the
+// loaders of this build: a provider the build left out has the reason that
+// its registered loader fails with, and a provider the build has none.
+func TestProviders(t *testing.T) {
+	t.Parallel()
+
+	list := loader.Providers()
+	require.Len(t, list, 4)
+	assert.Equal(t, []cryptoprov.ProviderType{
+		cryptoprov.ProviderTypePKCS11,
+		cryptoprov.ProviderTypeAWS,
+		cryptoprov.ProviderTypeGCP,
+		cryptoprov.ProviderTypeInMemory,
+	}, []cryptoprov.ProviderType{list[0].Type, list[1].Type, list[2].Type, list[3].Type})
+	assert.Equal(t, []string{softHSM, "AWSKMS", "GCPKMS", inmemcrypto.ProviderName},
+		[]string{list[0].Manufacturer, list[1].Manufacturer, list[2].Manufacturer, list[3].Manufacturer})
+	assert.True(t, list[3].Built(), "the in-memory provider is in every build")
+
+	registered := cryptoprov.Registered()
+	dir := t.TempDir()
+	for _, p := range list {
+		assert.Contains(t, registered, p.Manufacturer)
+		assert.Equal(t, p.Excluded == "", p.Built(), p.Manufacturer)
+		if p.Built() {
+			continue
+		}
+		// the stub of an excluded provider fails before it reads anything
+		// but the manufacturer, so the configuration has nothing else
+		file := writeFile(t, dir, p.Manufacturer+".yaml", "manufacturer: "+p.Manufacturer+"\n")
+		prov, err := cryptoprov.LoadProvider(file)
+		require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded, p.Manufacturer)
+		assert.EqualError(t, err, p.Manufacturer+": "+p.Excluded+": "+cryptoprov.ErrProviderExcluded.Error())
+		assert.Nil(t, prov)
+	}
+
+	// a copy on each call
+	list[0].Excluded = "changed"
+	assert.NotEqual(t, "changed", loader.Providers()[0].Excluded)
+}

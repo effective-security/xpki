@@ -10,8 +10,6 @@ Package cli implements the xpki\-tool command tree: csr\-info, cert info/validat
 
 ## Index
 
-- [func CRLValidation\(ctx context.Context, client \*http.Client, crt \*x509.Certificate, issuer \*x509.Certificate, crlURL string\) \(int, error\)](<#CRLValidation>)
-- [func OCSPValidation\(ctx context.Context, client \*http.Client, crt \*x509.Certificate, issuer \*x509.Certificate, rawURL string\) \(int, \[\]byte, error\)](<#OCSPValidation>)
 - [type CRLCmd](<#CRLCmd>)
 - [type CRLFetchCmd](<#CRLFetchCmd>)
   - [func \(a \*CRLFetchCmd\) Run\(ctx \*Cli\) error](<#CRLFetchCmd.Run>)
@@ -41,24 +39,6 @@ Package cli implements the xpki\-tool command tree: csr\-info, cert info/validat
 - [type OCSPInfoCmd](<#OCSPInfoCmd>)
   - [func \(a \*OCSPInfoCmd\) Run\(ctx \*Cli\) error](<#OCSPInfoCmd.Run>)
 
-
-<a name="CRLValidation"></a>
-## func [CRLValidation](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L334>)
-
-```go
-func CRLValidation(ctx context.Context, client *http.Client, crt *x509.Certificate, issuer *x509.Certificate, crlURL string) (int, error)
-```
-
-CRLValidation calls CRL Endpoint and check certificate in CRL
-
-<a name="OCSPValidation"></a>
-## func [OCSPValidation](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L304>)
-
-```go
-func OCSPValidation(ctx context.Context, client *http.Client, crt *x509.Certificate, issuer *x509.Certificate, rawURL string) (int, []byte, error)
-```
-
-OCSPValidation asks the OCSP server at rawURL for the status of crt and returns it with the response. The response must be signed by issuer or a responder issuer authorized \(certutil.VerifyOCSPResponder\), name issuer in its CertID, and not be past its NextUpdate; otherwise the status is ocsp.Unknown with an error.
 
 <a name="CRLCmd"></a>
 ## type [CRLCmd](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/crl.go#L17-L20>)
@@ -117,7 +97,7 @@ func (a *CRLInfoCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="CertInfoCmd"></a>
-## type [CertInfoCmd](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L30-L36>)
+## type [CertInfoCmd](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L26-L32>)
 
 CertInfoCmd specifies flags for CertInfo action
 
@@ -132,7 +112,7 @@ type CertInfoCmd struct {
 ```
 
 <a name="CertInfoCmd.Run"></a>
-### func \(\*CertInfoCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L39>)
+### func \(\*CertInfoCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L35>)
 
 ```go
 func (a *CertInfoCmd) Run(ctx *Cli) error
@@ -141,7 +121,7 @@ func (a *CertInfoCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="CertValidateCmd"></a>
-## type [CertValidateCmd](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L107-L115>)
+## type [CertValidateCmd](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L103-L111>)
 
 CertValidateCmd specifies flags for Validate action
 
@@ -158,7 +138,7 @@ type CertValidateCmd struct {
 ```
 
 <a name="CertValidateCmd.Run"></a>
-### func \(\*CertValidateCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L118>)
+### func \(\*CertValidateCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L114>)
 
 ```go
 func (a *CertValidateCmd) Run(ctx *Cli) error
@@ -167,7 +147,7 @@ func (a *CertValidateCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="CertsCmd"></a>
-## type [CertsCmd](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L24-L27>)
+## type [CertsCmd](<https://github.com/effective-security/xpki/blob/main/cmd/xpki-tool/cli/certs.go#L20-L23>)
 
 CertsCmd provides certificates commands
 

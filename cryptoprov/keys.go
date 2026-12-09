@@ -249,10 +249,38 @@ type KeyInfo struct {
 
 	// Meta carries provider-specific details for display, such as the
 	// native usage, origin and algorithm names. For an ML-DSA key it has
-	// MetaParameterSet, for example "ML-DSA-65". Do not parse it: the typed
-	// fields above carry what callers decide on.
+	// MetaParameterSet, for example "ML-DSA-65", and for a PKCS#11 key the
+	// protection attributes MetaExtractable, MetaSensitive,
+	// MetaAlwaysSensitive and MetaNeverExtractable (KeyFieldMetadata). The
+	// entries under these constants have the values their documentation
+	// gives, and a caller may read them; do not parse any other entry: the
+	// typed fields above carry what callers decide on.
 	Meta map[string]string
 }
+
+// The KeyInfo.Meta keys of the protection attributes of a PKCS#11 key, which
+// crypto11 fills with KeyFieldMetadata from the CK_BBOOL attribute of the
+// same name: "true" or "false" (strconv.FormatBool). A key that is missing
+// means the token did not report the attribute; the other providers of this
+// module do not set them, since a KMS key never leaves the service. Together
+// they show whether the value of a key can leave the token: a key that is
+// not extractable and sensitive cannot be read in plain or wrapped now, and
+// one that is never extractable and always sensitive never could, which is
+// what a key generated on the token with the template of crypto11 reports.
+const (
+	// MetaExtractable is CKA_EXTRACTABLE: the key can be wrapped and so
+	// exported from the token.
+	MetaExtractable = "extractable"
+	// MetaSensitive is CKA_SENSITIVE: the value of the key cannot be read
+	// in plain.
+	MetaSensitive = "sensitive"
+	// MetaAlwaysSensitive is CKA_ALWAYS_SENSITIVE: the key has been
+	// sensitive since it was created or imported.
+	MetaAlwaysSensitive = "always_sensitive"
+	// MetaNeverExtractable is CKA_NEVER_EXTRACTABLE: the key has never
+	// been extractable.
+	MetaNeverExtractable = "never_extractable"
+)
 
 // KeyFilter keeps the keys that pass every condition that is set; the zero
 // filter keeps every key the backend lists.

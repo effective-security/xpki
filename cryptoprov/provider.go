@@ -179,7 +179,7 @@ func keyOf(p Provider) providerKey {
 // providers are added with Add, so a nil entry or a conflicting duplicate
 // fails New.
 func New(defaultProvider Provider, providers []Provider) (*Crypto, error) {
-	if isNilProvider(defaultProvider) {
+	if isNil(defaultProvider) {
 		return nil, errors.Wrap(ErrNilProvider, "default provider is required")
 	}
 
@@ -230,7 +230,7 @@ func (c *Crypto) Providers() []Provider {
 // (XPKI-016), and a nil provider, including a typed nil, returns
 // ErrNilProvider.
 func (c *Crypto) Add(p Provider) error {
-	if isNilProvider(p) {
+	if isNil(p) {
 		return errors.Wrap(ErrNilProvider, "unable to add provider")
 	}
 
@@ -302,17 +302,18 @@ func duplicateProviderError(key providerKey) error {
 	return errors.Wrapf(ErrDuplicateProvider, "manufacturer %q and model %q", key.manufacturer, key.model)
 }
 
-// isNilProvider reports whether p is nil or holds a nil pointer, map, slice,
-// func, channel or interface, on which a Provider method may panic.
-func isNilProvider(p Provider) bool {
-	if p == nil {
+// isNil reports whether v is nil or holds a nil pointer, map, slice, func,
+// channel or interface, on which a method of a Provider or a TokenConfig
+// may panic.
+func isNil(v any) bool {
+	if v == nil {
 		return true
 	}
-	v := reflect.ValueOf(p)
-	switch v.Kind() {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
 	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan,
 		reflect.Interface, reflect.UnsafePointer:
-		return v.IsNil()
+		return rv.IsNil()
 	}
 	return false
 }

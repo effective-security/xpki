@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -44,7 +45,8 @@ func (s *hsmSuite) TestLsKeyFlags() {
 
 	err := cmd.Run(s.ctl)
 	s.Require().Error(err)
-	s.Equal("unsupported command for this crypto provider", err.Error())
+	s.Equal("key management: not supported by the provider", err.Error())
+	s.ErrorIs(err, cryptoprov.ErrNotSupported)
 
 	// with keys and creationTime
 	creationTime := time.Now()
@@ -93,7 +95,7 @@ func (s *hsmSuite) TestLsKeyFlags() {
 	mocked.On("ListTokens").Times(2).Return(nil)
 	mocked.On("ListKeys", "").Times(1).Return(nil)
 	mocked.On("ListKeys", "with_error").Times(1).Return(errors.New("unexpected error"))
-	mocked.On("ListTokens").Times(1).Return(errors.New("token not found"))
+	mocked.On("ListTokens").Times(1).Return(errors.New("token listing failed"))
 	mocked.On("Manufacturer").Return("man123")
 	mocked.On("Model").Return("model123")
 
@@ -124,7 +126,7 @@ func (s *hsmSuite) TestLsKeyFlags() {
 	cmd = HsmLsKeyCmd{}
 	err = cmd.Run(s.ctl)
 	s.Require().Error(err)
-	s.Equal("failed to list tokens: token not found", err.Error())
+	s.Equal("failed to list tokens: token listing failed", err.Error())
 
 	// assert that the expectations were met
 	mocked.AssertExpectations(s.T())
@@ -313,7 +315,8 @@ func (s *hsmSuite) Test_KeyInfo() {
 
 	err := cmd.Run(s.ctl)
 	s.Require().Error(err)
-	s.Equal("unsupported command for this crypto provider", err.Error())
+	s.Equal("key management: not supported by the provider", err.Error())
+	s.ErrorIs(err, cryptoprov.ErrNotSupported)
 
 	// with keys and creationTime
 	creationTime := time.Now()
@@ -343,7 +346,7 @@ func (s *hsmSuite) Test_KeyInfo() {
 		},
 	}
 
-	mocked.On("ListTokens").Times(6).Return(nil)
+	mocked.On("ListTokens").Times(8).Return(nil)
 	mocked.On("KeyInfo", "123", cryptoprov.KeyFieldMetadata|cryptoprov.KeyFieldState|cryptoprov.KeyFieldPublicKey).Times(1).Return(nil)
 	mocked.On("KeyInfo", "123", cryptoprov.KeyFieldMetadata|cryptoprov.KeyFieldState).Return(nil)
 	mocked.On("Manufacturer").Return("man123")
@@ -386,6 +389,15 @@ func (s *hsmSuite) Test_KeyInfo() {
 	err = cmd.Run(s.ctl)
 	s.Require().Error(err)
 	s.Equal(`token not found: serial="unknown_serial", label=""`, err.Error())
+
+	// both flags select the token that has both
+	cmd.Token = "label123"
+	cmd.Serial = "serial123-30589673"
+	s.Require().NoError(cmd.Run(s.ctl))
+	cmd.Serial = "unknown_serial"
+	err = cmd.Run(s.ctl)
+	s.Require().ErrorIs(err, cryptoprov.ErrTokenNotFound)
+	s.Equal(`token not found: serial="unknown_serial", label="label123"`, err.Error())
 
 	// assert that the expectations were met
 	mocked.AssertExpectations(s.T())
@@ -475,7 +487,8 @@ func (s *hsmSuite) Test_RmKey() {
 
 	err := cmd.Run(s.ctl)
 	s.Require().Error(err)
-	s.Equal("unsupported command for this crypto provider", err.Error())
+	s.Equal("key management: not supported by the provider", err.Error())
+	s.ErrorIs(err, cryptoprov.ErrNotSupported)
 
 	// with keys and creationTime
 	creationTime := time.Now()
@@ -665,4 +678,52 @@ func (m *mockedFull) KeyInfo(_ context.Context, keyID string, fields cryptoprov.
 		}
 	}
 	return nil, args.Error(0)
+}
+
+// TestCsrProfileStrict checks that csr create and csr gencert decode the CSR
+// profile strictly (csr.DecodeProfile): a key the profile does not have,
+// such as the uppercase "C" of a subject, fails before a key is generated,
+// where it was ignored and gave a certificate without the country.
+func (s *hsmSuite) TestCsrProfileStrict() {
+	write := func(name, body string) string {
+		file := filepath.Join(s.T().TempDir(), name)
+		s.Require().NoError(os.WriteFile(file, []byte(body), 0600))
+		return file
+	}
+	upper := write("upper.yaml", "common_name: Root\nnames:\n  - C: US\n")
+	unknown := write("unknown.json", `{"common_name": "Root", "subject": "x"}`)
+	valid := write("valid.yaml", "common_name: Root\nnames:\n  - c: US\n")
+
+	for _, tc := range []struct {
+		profile string
+		err     string
+	}{
+		{upper, "invalid CSR profile: yaml: unmarshal errors:\n  line 3: field C not found in type csr.X509Name"},
+		{unknown, `invalid CSR profile: json: unknown field "subject"`},
+	} {
+		s.Out.Reset()
+		create := CsrCreateCmd{
+			CsrProfile: tc.profile,
+			KeyLabel:   "strict",
+		}
+		s.EqualError(create.Run(s.ctl), tc.err)
+
+		gen := GenCertCmd{
+			SelfSign:   true,
+			CAConfig:   "../../../authority/testdata/ca-config.dev.yaml",
+			CsrProfile: tc.profile,
+			Profile:    "ROOT",
+			KeyLabel:   "strict",
+		}
+		s.EqualError(gen.Run(s.ctl), tc.err)
+		s.Empty(s.Out.String(), "nothing is created")
+	}
+
+	s.Out.Reset()
+	create := CsrCreateCmd{
+		CsrProfile: valid,
+		KeyLabel:   "strict",
+	}
+	s.Require().NoError(create.Run(s.ctl))
+	s.HasText("-----BEGIN CERTIFICATE REQUEST-----")
 }

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"maps"
@@ -58,8 +57,8 @@ var defaultKeyStates = []cryptoprov.KeyState{
 
 // HsmLsKeyCmd prints Keys
 type HsmLsKeyCmd struct {
-	Token  string            `help:"specifies slot token (optional)"`
-	Serial string            `help:"specifies slot serial (optional)"`
+	Token  string            `help:"the label of the token (optional); with --serial, the token has both"`
+	Serial string            `help:"the serial number of the token (optional); with --token, the token has both"`
 	Prefix string            `help:"specifies key label prefix (optional)"`
 	Label  string            `help:"specifies the exact key label (optional)"`
 	Usage  string            `help:"lists keys with one of the usages: sign,encrypt (optional)"`
@@ -70,95 +69,14 @@ type HsmLsKeyCmd struct {
 	All    bool              `help:"lists keys of every type, including symmetric and MAC keys"`
 }
 
-// tokenFilter selects tokens by serial or label for the HSM commands.
-// An empty serial or label is not a filter value and never matches,
-// so a token whose field happens to equal a sentinel can not be selected.
-type tokenFilter struct {
-	serial string
-	label  string
-	// isDefaultSlot is true when no filter was specified,
-	// in which case only the default (current) slot is used.
-	isDefaultSlot bool
-}
-
-func newTokenFilter(serial, label string) tokenFilter {
-	return tokenFilter{
-		serial:        serial,
-		label:         label,
-		isDefaultSlot: serial == "" && label == "",
+// tokenSelector returns the selector of the --serial and --token flags: the
+// tokens that have both, or the token the provider is logged in to when
+// neither is set.
+func tokenSelector(serial, label string) cryptoprov.TokenSelector {
+	return cryptoprov.TokenSelector{
+		Serial: serial,
+		Label:  label,
 	}
-}
-
-// matches returns true if the token is selected by the filter
-func (f tokenFilter) matches(token cryptoprov.TokenInfo) bool {
-	if f.isDefaultSlot {
-		return token.Current
-	}
-	return (f.serial != "" && token.Serial == f.serial) ||
-		(f.label != "" && token.Label == f.label)
-}
-
-// errNotFound returns an error describing the filter that matched no token
-func (f tokenFilter) errNotFound() error {
-	return errors.Errorf("token not found: serial=%q, label=%q", f.serial, f.label)
-}
-
-// selectedToken is a token the filter selected, with the manager of its
-// keys.
-type selectedToken struct {
-	info cryptoprov.TokenInfo
-	keys cryptoprov.KeyManager
-}
-
-// selectTokens returns the tokens of prov the filter selects. A provider
-// with several tokens (cryptoprov.TokenManager, a PKCS#11 module) lists
-// them; any other provider is one token without serial or label, which only
-// the default filter selects.
-func selectTokens(ctx context.Context, prov cryptoprov.Provider, filter tokenFilter) ([]selectedToken, error) {
-	keyProv, ok := prov.(cryptoprov.KeyManager)
-	if !ok {
-		return nil, errors.Errorf("unsupported command for this crypto provider")
-	}
-
-	tokenProv, ok := prov.(cryptoprov.TokenManager)
-	if !ok {
-		token := cryptoprov.TokenInfo{
-			Manufacturer: prov.Manufacturer(),
-			Model:        prov.Model(),
-			Current:      true,
-		}
-		if !filter.matches(token) {
-			return nil, nil
-		}
-		return []selectedToken{
-			{
-				info: token,
-				keys: keyProv,
-			},
-		}, nil
-	}
-
-	tokens, err := tokenProv.ListTokens(ctx)
-	if err != nil {
-		return nil, errors.WithMessagef(err, "failed to list tokens")
-	}
-	var selected []selectedToken
-	for _, token := range tokens {
-		if !filter.matches(token) {
-			continue
-		}
-		keys := keyProv
-		if !token.Current {
-			if keys, err = tokenProv.Token(token.SlotID); err != nil {
-				return nil, errors.WithMessagef(err, "failed to open token on slot %d", token.SlotID)
-			}
-		}
-		selected = append(selected, selectedToken{
-			info: token,
-			keys: keys,
-		})
-	}
-	return selected, nil
 }
 
 // splitList returns the values of a list flag, whose elements may be given
@@ -259,24 +177,28 @@ func (a *HsmLsKeyCmd) Run(ctx *Cli) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := selectTokens(ctx.Context(), defprov, newTokenFilter(a.Serial, a.Token))
+	tokens, err := cryptoprov.SelectTokens(ctx.Context(), defprov, tokenSelector(a.Serial, a.Token))
+	if errors.Is(err, cryptoprov.ErrTokenNotFound) {
+		// a listing of the tokens that match is empty
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 
 	out := ctx.Writer()
 	for _, token := range tokens {
-		_, _ = fmt.Fprintf(out, "Slot: %d\n", token.info.SlotID)
-		printIfNotEmpty(out, "  Manufacturer", token.info.Manufacturer)
-		printIfNotEmpty(out, "  Model", token.info.Model)
-		printIfNotEmpty(out, "  Description", token.info.Description)
-		printIfNotEmpty(out, "  Token serial", token.info.Serial)
-		printIfNotEmpty(out, "  Token label", token.info.Label)
+		_, _ = fmt.Fprintf(out, "Slot: %d\n", token.Info.SlotID)
+		printIfNotEmpty(out, "  Manufacturer", token.Info.Manufacturer)
+		printIfNotEmpty(out, "  Model", token.Info.Model)
+		printIfNotEmpty(out, "  Description", token.Info.Description)
+		printIfNotEmpty(out, "  Token serial", token.Info.Serial)
+		printIfNotEmpty(out, "  Token label", token.Info.Label)
 
 		count := 0
-		for key, err := range cryptoprov.AllKeys(ctx.Context(), token.keys, req) {
+		for key, err := range cryptoprov.AllKeys(ctx.Context(), token.Keys, req) {
 			if err != nil {
-				return errors.WithMessagef(err, "failed to list keys on slot %d", token.info.SlotID)
+				return errors.WithMessagef(err, "failed to list keys on slot %d", token.Info.SlotID)
 			}
 			_, _ = fmt.Fprintf(out, "[%d]\n", count)
 			printKey(out, key)
@@ -327,8 +249,8 @@ func printKey(out io.Writer, key *cryptoprov.KeyInfo) {
 // HsmKeyInfoCmd prints the key info
 type HsmKeyInfoCmd struct {
 	ID     string `kong:"arg" required:"" help:"key ID"`
-	Token  string `help:"slot token (optional)"`
-	Serial string `help:"slot serial (optional)"`
+	Token  string `help:"the label of the token (optional); with --serial, the token has both"`
+	Serial string `help:"the serial number of the token (optional); with --token, the token has both"`
 	Public bool   `help:"print Public Key"`
 	Tags   bool   `help:"print the tags or cloud labels of the key"`
 }
@@ -339,13 +261,9 @@ func (a *HsmKeyInfoCmd) Run(ctx *Cli) error {
 	if err != nil {
 		return err
 	}
-	filter := newTokenFilter(a.Serial, a.Token)
-	tokens, err := selectTokens(ctx.Context(), defprov, filter)
+	tokens, err := cryptoprov.SelectTokens(ctx.Context(), defprov, tokenSelector(a.Serial, a.Token))
 	if err != nil {
 		return err
-	}
-	if len(tokens) == 0 {
-		return filter.errNotFound()
 	}
 
 	fields := cryptoprov.KeyFieldMetadata | cryptoprov.KeyFieldState
@@ -358,13 +276,13 @@ func (a *HsmKeyInfoCmd) Run(ctx *Cli) error {
 
 	out := ctx.Writer()
 	for _, token := range tokens {
-		_, _ = fmt.Fprintf(out, "Slot: %d\n", token.info.SlotID)
-		_, _ = fmt.Fprintf(out, "  Description:  %s\n", token.info.Description)
-		_, _ = fmt.Fprintf(out, "  Token serial: %s\n", token.info.Serial)
+		_, _ = fmt.Fprintf(out, "Slot: %d\n", token.Info.SlotID)
+		_, _ = fmt.Fprintf(out, "  Description:  %s\n", token.Info.Description)
+		_, _ = fmt.Fprintf(out, "  Token serial: %s\n", token.Info.Serial)
 
-		key, err := token.keys.KeyInfo(ctx.Context(), a.ID, fields)
+		key, err := token.Keys.KeyInfo(ctx.Context(), a.ID, fields)
 		if err != nil {
-			return errors.WithMessagef(err, "failed to get key on slot %d", token.info.SlotID)
+			return errors.WithMessagef(err, "failed to get key on slot %d", token.Info.SlotID)
 		}
 		printKey(out, key)
 		if key.PublicKey != "" {
@@ -442,8 +360,8 @@ func (a *HsmGenKeyCmd) Run(ctx *Cli) error {
 // HsmRmKeyCmd deletes key
 type HsmRmKeyCmd struct {
 	ID     string `kong:"arg" required:"" help:"specifies key ID"`
-	Token  string `help:"specifies slot token (optional)"`
-	Serial string `help:"specifies slot serial (optional)"`
+	Token  string `help:"the label of the token (optional); with --serial, the token has both"`
+	Serial string `help:"the serial number of the token (optional); with --token, the token has both"`
 }
 
 // Run the command
@@ -452,19 +370,15 @@ func (a *HsmRmKeyCmd) Run(ctx *Cli) error {
 	if err != nil {
 		return err
 	}
-	filter := newTokenFilter(a.Serial, a.Token)
-	tokens, err := selectTokens(ctx.Context(), defprov, filter)
+	tokens, err := cryptoprov.SelectTokens(ctx.Context(), defprov, tokenSelector(a.Serial, a.Token))
 	if err != nil {
 		return err
-	}
-	if len(tokens) == 0 {
-		return filter.errNotFound()
 	}
 
 	// the first selected token, as the key is destroyed once
 	token := tokens[0]
-	if err := token.keys.DestroyKey(ctx.Context(), a.ID); err != nil {
-		return errors.WithMessagef(err, "unable to destroy key %q on slot %d", a.ID, token.info.SlotID)
+	if err := token.Keys.DestroyKey(ctx.Context(), a.ID); err != nil {
+		return errors.WithMessagef(err, "unable to destroy key %q on slot %d", a.ID, token.Info.SlotID)
 	}
 	_, _ = fmt.Fprintf(ctx.Writer(), "destroyed key: %s\n", a.ID)
 	return nil

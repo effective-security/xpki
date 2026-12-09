@@ -93,14 +93,9 @@ func (a *CRLFetchCmd) Run(ctx *Cli) error {
 		crldp := crt.CRLDistributionPoints[0]
 		logger.KV(xlog.DEBUG, "status", "fetching CRL", "url", crldp)
 
-		body, err := download(ctx.Context(), client, crldp)
+		crl, body, err := certutil.FetchCRL(ctx.Context(), client, crldp)
 		if err != nil {
 			return err
-		}
-
-		crl, err := x509.ParseRevocationList(body)
-		if err != nil {
-			return errors.Wrapf(err, "unable to parse CRL")
 		}
 		if a.Print {
 			_, _ = fmt.Fprintf(w, "=================================================\n")

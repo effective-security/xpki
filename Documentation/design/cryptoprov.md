@@ -361,9 +361,9 @@ it had before.
 
 | Tag                                           | Package                   | Constraint on its files       | Left in the stub            | Not linked any more                                 |
 | --------------------------------------------- | ------------------------- | ----------------------------- | --------------------------- | --------------------------------------------------- |
-| `xpki_without_aws`                            | `cryptoprov/awskmscrypto` | `!xpki_without_aws`           | `ProviderName`, `KmsLoader` | the AWS SDK                                         |
-| `xpki_without_gcp`                            | `cryptoprov/gcpkmscrypto` | `!xpki_without_gcp`           | `ProviderName`, `KmsLoader` | the Cloud KMS client, gRPC, protobuf, OpenTelemetry |
-| `xpki_without_pkcs11`, or a build without cgo | `crypto11`                | `cgo && !xpki_without_pkcs11` | `LoadProvider`              | `miekg/pkcs11`, cgo                                 |
+| `xpki_without_aws`                            | `cryptoprov/awskmscrypto` | `!xpki_without_aws`           | `ProviderName`, `ExcludedReason`, `KmsLoader` | the AWS SDK                                         |
+| `xpki_without_gcp`                            | `cryptoprov/gcpkmscrypto` | `!xpki_without_gcp`           | `ProviderName`, `ExcludedReason`, `KmsLoader` | the Cloud KMS client, gRPC, protobuf, OpenTelemetry |
+| `xpki_without_pkcs11`, or a build without cgo | `crypto11`                | `cgo && !xpki_without_pkcs11` | `ProviderName`, `ExcludedReason`, `LoadProvider`, `ListModuleTokens` | `miekg/pkcs11`, cgo                                 |
 
 `inmemcrypto` and `testprov` have no tag: they have no dependency to save.
 
@@ -407,8 +407,16 @@ it had before.
   a default build has every provider, and
   `make build BUILD_FLAGS="-tags xpki_without_gcp"` gives a tool without
   Cloud KMS.
+- **What a build has** (v2.1). `ExcludedReason` in `name.go` of each
+  package returns the reason of its stub, or `""` from `included.go` in a
+  build with the provider, and `cryptoprov/loader.Providers` lists the four
+  providers with it, so an application can show which providers it lacks
+  before a configuration names one. `crypto11.ListModuleTokens` is in the
+  stub too, failing with `ErrProviderExcluded`, for a caller that lists the
+  tokens of a module before it has a configuration.
 - **A new backend** with a large SDK or with cgo follows the same
-  convention: a tag `xpki_without_<name>` and a stub with its loader.
+  convention: a tag `xpki_without_<name>`, a stub with its loader and
+  `ExcludedReason`, and a row in `loader.Providers`.
 - **Checked, not only reviewed.** `make test-tags` vets every package with
   each tag and runs the tests with the three tags and without cgo, with no
   fixture. `scripts/check-provider-deps.sh`, in `make lint`, fails when a

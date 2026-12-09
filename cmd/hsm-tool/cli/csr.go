@@ -1,16 +1,13 @@
 package cli
 
 import (
-	"encoding/json"
 	"os"
-	"strings"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/authority"
 	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/csr"
 	"github.com/effective-security/xpki/v2/x/print"
-	"go.yaml.in/yaml/v3"
 )
 
 // CsrCmd is the parent for CSR command
@@ -22,7 +19,7 @@ type CsrCmd struct {
 
 // CsrCreateCmd specifies flags for Create command
 type CsrCreateCmd struct {
-	CsrProfile string `required:"" help:"file name with CSR profile"`
+	CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json) or YAML; an unknown key is an error"`
 	KeyLabel   string `required:"" help:"name for generated key"`
 	Output     string `help:"the optional prefix for output files; if not set, the output will be printed to STDOUT only"`
 }
@@ -45,13 +42,8 @@ func (a *CsrCreateCmd) Run(ctx *Cli) error {
 		KeyRequest: prov.NewKeyRequest(prefixKeyLabel(a.KeyLabel), "ECDSA", 256, csr.SigningKey),
 	}
 
-	if strings.HasSuffix(a.CsrProfile, "json") {
-		err = json.Unmarshal(csrf, &req)
-	} else {
-		err = yaml.Unmarshal(csrf, &req)
-	}
-	if err != nil {
-		return errors.WithMessage(err, "invalid CSR")
+	if err = csr.DecodeProfile(a.CsrProfile, csrf, &req); err != nil {
+		return errors.WithMessage(err, "invalid CSR profile")
 	}
 
 	var key, csrPEM []byte
@@ -78,7 +70,7 @@ type GenCertCmd struct {
 	CACert     string   `help:"file name of the signing CA cert"`
 	CAKey      string   `help:"file name of the signing CA key"`
 	CAConfig   string   `required:"" help:"file name with ca-config"`
-	CsrProfile string   `required:"" help:"file name with CSR profile"`
+	CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json) or YAML; an unknown key is an error"`
 	Profile    string   `required:"" help:"certificate profile name from CA config"`
 	KeyLabel   string   `required:"" help:"name for generated key"`
 	San        []string `help:"Subject Alt Names for generated cert"`
@@ -119,12 +111,7 @@ func (a *GenCertCmd) Run(ctx *Cli) error {
 		KeyRequest: prov.NewKeyRequest(prefixKeyLabel(a.KeyLabel), "ECDSA", 256, csr.SigningKey),
 	}
 
-	if strings.HasSuffix(a.CsrProfile, "json") {
-		err = json.Unmarshal(csrf, &req)
-	} else {
-		err = yaml.Unmarshal(csrf, &req)
-	}
-	if err != nil {
+	if err = csr.DecodeProfile(a.CsrProfile, csrf, &req); err != nil {
 		return errors.WithMessage(err, "invalid CSR profile")
 	}
 

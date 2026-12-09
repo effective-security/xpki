@@ -1,7 +1,11 @@
 # xpki v2.1 release notes
 
 v2.1 lets an application list the providers of a `cryptoprov.Crypto` and
-ask each for its type and its region, and changes the fixtures of the tests:
+ask each for its type and its region, moves the token selection and the
+revocation checks of the tools into the library, with what a key management
+application needs besides (see
+[For a key management application](#for-a-key-management-application)),
+and changes the fixtures of the tests:
 the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
 post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
 application that uses the providers of this module and builds against v2.0
@@ -94,6 +98,107 @@ crypto, err := loader.Load("/etc/xpki/crypto.yaml")
 `cryptoprov.ErrDuplicateProvider` (`errors.Is`); before, it was an error
 without a sentinel. Its text is now
 `already registered: <name>: duplicate provider`.
+
+### For a key management application
+
+An application that lets an operator choose a token and look at its keys,
+such as a terminal UI over this module, had to copy code out of `hsm-tool`
+and `xpki-tool`, or could not do it at all. v2.1 moves that code into the
+library and adds what was missing:
+
+- **`cryptoprov.LoadProviderFromConfig(TokenConfig)`** loads one provider
+  from a configuration that is not a file: one read with `LoadTokenConfig`
+  and wrapped to supply a PIN the operator typed, or built in code.
+  `LoadProvider(file)` now calls it. A nil configuration, or a typed nil, is
+  an error and calls no loader; a missing loader is
+  `provider not registered: <manufacturer>`; the loader's own error is
+  returned unchanged.
+- **`crypto11.ListModuleTokens(ctx, path)`** lists the slots with a token of
+  a PKCS#11 module before there is a token configuration: no serial, label
+  or PIN, no session and no login. It shares the module with the providers
+  of the process as `Init` does, so it can run while a token of the module is
+  open, and finalizes the module only when it loaded it. `Current` is false
+  in every entry. In a build without PKCS#11 it fails with
+  `ErrProviderExcluded`.
+- **`KeyInfo.Meta` of a PKCS#11 key has its protection attributes** when the
+  call asks for `KeyFieldMetadata`: `cryptoprov.MetaExtractable`,
+  `MetaSensitive`, `MetaAlwaysSensitive` and `MetaNeverExtractable`
+  (`extractable`, `sensitive`, `always_sensitive`, `never_extractable`),
+  each `"true"` or `"false"`, read in the same request as the other
+  attributes. `Meta` stays free-form, but an entry under a documented
+  constant may be read. A key of a KMS has none of them.
+- **`cryptoprov.SelectTokens(ctx, provider, TokenSelector{Serial, Label})`**
+  is the token selection of `hsm-tool hsm key`: the tokens of a
+  `TokenManager` that match, each with the `KeyManager` of its keys, or the
+  current token when the selector is empty. A provider that is not a
+  `TokenManager` is one current token. No match is an error that is
+  `cryptoprov.ErrTokenNotFound`; a provider that is not a `KeyManager` is
+  `ErrNotSupported`.
+- **`csr.DecodeProfile(name, data, &req)`** reads a CSR profile, JSON when
+  the name ends in `.json` and YAML otherwise, and rejects a key the request
+  does not have, at the top, in a name or in an extension, a second YAML
+  document and data after the JSON object. Fields the file does not set keep
+  the values `req` had, such as a key request; a field set to `null` is
+  cleared, `extensions` included, in JSON as in YAML.
+- **`certutil.CheckOCSP`, `CheckCRL` and `FetchCRL`** check the revocation
+  status of a certificate over HTTP; they were `OCSPValidation` and
+  `CRLValidation` of `xpki-tool`. Both bound a request by
+  `DefaultRevocationTimeout` (10 s) when the client has no timeout, and
+  never read more than `MaxOCSPResponseSize` (1 MiB) or `MaxCRLSize`
+  (64 MiB). A response other than HTTP 200 is an error. A nil client is a
+  client with the default timeout. `CheckCRL` returns the DER of the CRL and
+  checks more than `CRLValidation` did, so that it says good only when a
+  CRL of the issuer covers the certificate (RFC 5280, sections 5.2, 5.3 and
+  6.3.3):
+  - the issuer must have issued the certificate (its subject is the issuer
+    name of the certificate and its key signed it), checked before the
+    download, as `CreateOCSPRequest` checks it; before, a valid CRL of an
+    unrelated CA that did not list the serial said good;
+  - the CRL must be issued under the subject name of the issuer and not be
+    past its `NextUpdate`;
+  - a delta CRL, an indirect CRL (an `indirectCRL` issuing distribution
+    point or a `certificateIssuer` entry extension), an issuing distribution
+    point that limits the CRL to some reasons, to attribute certificates, to
+    CA or end entity certificates when the certificate is not one, or to a
+    distribution point that is none of the URIs of the certificate, and an
+    unknown critical extension of the CRL or of an entry give
+    `ocsp.Unknown` with an error. A delta CRL without new entries said good
+    for a certificate its base CRL revoked.
+- **`cryptoprov/loader.Providers()`** says which providers the binary was
+  built with, without a configuration: a `ProviderBuild` for `pkcs11`,
+  `aws`, `gcp` and `inmem`, with its manufacturer and, when the build left it
+  out, the reason (`build tag xpki_without_aws`, `built without cgo`).
+  `crypto11`, `awskmscrypto` and `gcpkmscrypto` each have
+  `ExcludedReason()`, empty in a build with the provider, and `crypto11` now
+  exports `ProviderName` (`SoftHSM`), as the KMS packages did.
+
+### Changes of behavior in the tools
+
+- **`hsm-tool hsm key list|info|remove --serial S --token L`** selects the
+  token that has both the serial number and the label. Before, a token with
+  either matched, so a wrong serial with a right label still selected the
+  token. With one of the two flags nothing changes. A selector that matches
+  nothing still makes `list` print nothing, and `info` and `remove` fail
+  with `token not found: serial="S", label="L"`.
+- **`hsm-tool csr create|gen-cert --csr-profile`** rejects a profile with a
+  key the request does not have, such as `C:` for the country, which is
+  `c:`. Before, the key was ignored and the request had no country. The
+  error names the line or the field, for example
+  `invalid CSR profile: yaml: unmarshal errors:\n  line 3: field C not found in type csr.X509Name`;
+  `csr create` said `invalid CSR` before. Every profile under
+  `authority/testdata/csrprofiles` decodes.
+- **`hsm-tool hsm key` on a provider without key management** fails with
+  `key management: not supported by the provider` (`ErrNotSupported`),
+  which was `unsupported command for this crypto provider`.
+- **`hsm-tool hsm key info` and `list` print the four protection entries**
+  of a PKCS#11 key in its provider details.
+- **`xpki-tool cert validate --revocation`, `ocsp fetch` and `crl fetch`**
+  treat an HTTP status other than 200 and an oversized response as a failed
+  endpoint, and `cert validate --revocation` reports a CRL of another issuer
+  name, past its `NextUpdate`, or that does not cover the certificate
+  (`CheckCRL` above) as an error with status unknown, where it
+  used to report the serial lookup. `crl fetch` reports a malformed CRL as
+  `failed to parse CRL from <url>: ...` (was `unable to parse CRL: ...`).
 
 ## Build and test
 
@@ -249,8 +354,57 @@ a release candidate: move the pin to 4.0.0 when it is released.
   the tokens of the installed SoftHSM.
 - A caller of `scripts/config-softhsm.sh` with the old options uses the new
   ones.
+- Code that called `cli.OCSPValidation` or `cli.CRLValidation` of
+  `cmd/xpki-tool/cli` calls `certutil.CheckOCSP` or `certutil.CheckCRL`;
+  `CheckCRL` returns the DER of the CRL as a second value.
+- A script that runs `hsm-tool hsm key` with both `--serial` and `--token`
+  passes values of one token, or only one of the flags.
+- A CSR profile with a misspelled or uppercase key is fixed before
+  `hsm-tool csr` reads it; check one with
+  `hsm-tool csr create --cfg inmem --csr-profile <file> --key-label test`.
+- Code that matched `unsupported command for this crypto provider` tests
+  `errors.Is(err, cryptoprov.ErrNotSupported)`.
 
 ## Validation
+
+### Key management application
+
+Run on 2026-12-09 on linux/amd64 with Go 1.27.4, the softhsm2pqc token and
+both `local-kms` containers (4.0.0-rc.2), with `XPKI_INTEGRATION=required`:
+
+- `make lint` (0 issues, `check-provider-deps` ok) and `make test-tags` pass.
+  `TestProviders` runs in the full build, with the three tags and without
+  cgo, and checks that a provider a build leaves out fails to load with its
+  `Excluded` reason; `TestExcluded` of `crypto11` checks the stub of
+  `ListModuleTokens`.
+- `make covtest`: every package passes, 94.4% total (9944 of 10530
+  statements). `CheckOCSP`, `CheckCRL`, `FetchCRL`, `SelectTokens`,
+  `LoadProviderFromConfig`, `Providers` and `DecodeProfile` are covered in
+  full.
+- `make test RACE=true`: every package passes.
+- On the SoftHSM token: `TestKeyProtectionMeta` reads the four protection
+  entries of generated RSA and ECDSA keys (sensitive, not extractable) and of
+  a key generated extractable and not sensitive; `Test_ListModuleTokens`
+  lists the same tokens as `ListTokens` and leaves the module refcount as it
+  was; `TestLifecycle_ListModuleTokens` lists in a fresh process before any
+  `Init` and while a lib is open.
+- `hsm-tool csr create --cfg inmem` rejects a profile with `C:` and `O:` with
+  the line of each key, and creates a request from
+  `authority/testdata/csrprofiles/root_ca.yaml`.
+- After the review of pull request 595: `TestCheckCRL_Scope` checks each
+  case of the scope of a CRL, the delta CRL without entries for a revoked
+  certificate included, and an issuer that did not issue the certificate
+  (no request is sent); `TestDecodeProfile_ExtensionDefaults` checks that
+  an omitted `extensions` keeps the extensions of the caller and that `null`
+  and `[]` clear them, and fails on the code before the fix for JSON `null`.
+  `make lint`, `make test-tags` and `make test RACE=true` (with the fixtures)
+  pass on the dependencies of `go.mod` at that time; `checkCRLScope` and
+  `CheckCRL` are covered in full. `make covtest` was not run again.
+
+Not run: a PKCS#11 module of another vendor for `ListModuleTokens` and the
+protection attributes, the revocation functions against a public OCSP
+responder or CRL distribution point (they run against local `httptest`
+servers), and the terminal UI that asked for these functions.
 
 ### Providers, type and region
 

@@ -317,6 +317,44 @@ func TestLifecycleChild(t *testing.T) {
 	assertFinalized(t, path)
 }
 
+func TestLifecycle_ListModuleTokens(t *testing.T) {
+	requireP11(t)
+	runChild(t, "TestLifecycleChild_ListModuleTokens")
+}
+
+// TestLifecycleChild_ListModuleTokens runs only inside runChild: in a
+// process that has no module open, ListModuleTokens loads the module for the
+// call and finalizes it, and with a PKCS11Lib open it shares the module and
+// keeps it.
+func TestLifecycleChild_ListModuleTokens(t *testing.T) {
+	if os.Getenv(childEnv) == "" {
+		t.Skip("runs in a child process started by TestLifecycle_ListModuleTokens")
+	}
+	cfg := loadTestConfig(t)
+	path := cfg.Path()
+	assertFinalized(t, path)
+
+	list, err := ListModuleTokens(t.Context(), path)
+	require.NoError(t, err)
+	assert.Contains(t, labels(list), cfg.TokenLabel())
+	for _, token := range list {
+		assert.False(t, token.Current, token.Label)
+	}
+	assertFinalized(t, path)
+
+	// the configuration of a listed token opens it
+	lib, err := Init(cfg)
+	require.NoError(t, err)
+	again, err := ListModuleTokens(t.Context(), path)
+	require.NoError(t, err)
+	assert.Equal(t, list, again)
+	assert.Equal(t, 1, moduleRefs(path), "the module of lib is kept")
+	_, err = lib.GenRandom(make([]byte, benchRandomSize))
+	require.NoError(t, err)
+	closeLib(t, lib)
+	assertFinalized(t, path)
+}
+
 // An externally initialized module is shared but never finalized here.
 func TestLifecycleChild_ExternalInit(t *testing.T) {
 	if os.Getenv(childEnv) == "" {

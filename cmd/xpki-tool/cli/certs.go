@@ -2,11 +2,8 @@ package cli
 
 import (
 	"bytes"
-	"context"
-	"crypto"
 	"crypto/x509"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,7 +11,6 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/effective-security/xlog"
 	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/x/print"
 	"golang.org/x/crypto/ocsp"
@@ -235,7 +231,7 @@ func (a *CertValidateCmd) Run(ctx *Cli) error {
 				go func(URL string) {
 					defer wg.Done()
 
-					status, _, err := OCSPValidation(reqCtx, client, crt, issuer, URL)
+					status, _, err := certutil.CheckOCSP(reqCtx, client, crt, issuer, URL)
 					revInfoMutex.Lock()
 					if err != nil || status == ocsp.Revoked {
 						revInfo = append(revInfo, &certRevInfo{crt: crt, status: status, err: err, url: URL, revokedType: "OCSP"})
@@ -257,7 +253,7 @@ func (a *CertValidateCmd) Run(ctx *Cli) error {
 				wg.Add(1)
 				go func(URL string) {
 					defer wg.Done()
-					status, err := CRLValidation(reqCtx, client, crt, issuer, URL)
+					status, _, err := certutil.CheckCRL(reqCtx, client, crt, issuer, URL)
 					revInfoMutex.Lock()
 					if err != nil || status == ocsp.Revoked {
 						revInfo = append(revInfo, &certRevInfo{crt: crt, status: status, err: err, url: URL, revokedType: "CRL"})
@@ -296,69 +292,6 @@ func (a *CertValidateCmd) Run(ctx *Cli) error {
 	return nil
 }
 
-// OCSPValidation asks the OCSP server at rawURL for the status of crt and
-// returns it with the response. The response must be signed by issuer or a
-// responder issuer authorized (certutil.VerifyOCSPResponder), name issuer in
-// its CertID, and not be past its NextUpdate; otherwise the status is
-// ocsp.Unknown with an error.
-func OCSPValidation(ctx context.Context, client *http.Client, crt *x509.Certificate, issuer *x509.Certificate, rawURL string) (int, []byte, error) {
-	logger.KV(xlog.DEBUG, "fetching", "ocsp", "url", rawURL)
-
-	req, err := certutil.CreateOCSPRequest(crt, issuer, crypto.SHA256)
-	if err != nil {
-		return ocsp.Unknown, nil, err
-	}
-
-	der, err := postHTTP(ctx, client, rawURL, "application/ocsp-request", bytes.NewReader(req))
-	if err != nil {
-		return ocsp.Unknown, nil, err
-	}
-
-	res, err := certutil.ParseOCSPResponseForCert(der, crt, issuer)
-	if err != nil {
-		logger.KV(xlog.DEBUG, "ocsp", string(der))
-		return ocsp.Unknown, der, errors.WithMessagef(err, "failed to parse OCSP")
-	}
-	if err := certutil.VerifyOCSPResponder(res, issuer); err != nil {
-		return ocsp.Unknown, der, errors.WithMessage(err, "invalid OCSP response")
-	}
-
-	if !res.NextUpdate.IsZero() && res.NextUpdate.Before(time.Now()) {
-		return ocsp.Unknown, der, errors.New("OCSP response is expired")
-	}
-
-	return res.Status, der, nil
-}
-
-// CRLValidation calls CRL Endpoint and check certificate in CRL
-func CRLValidation(ctx context.Context, client *http.Client, crt *x509.Certificate, issuer *x509.Certificate, crlURL string) (int, error) {
-	logger.KV(xlog.DEBUG, "fetching", "crl", "url", crlURL)
-
-	der, err := download(ctx, client, crlURL)
-	if err != nil {
-		return ocsp.Unknown, errors.WithStack(err)
-	}
-
-	// ensure the CRL is valid
-	certList, err := x509.ParseRevocationList(der)
-	if err != nil {
-		logger.KV(xlog.DEBUG, "crl", string(der))
-		return ocsp.Unknown, errors.WithMessagef(err, "failed to parse CRL")
-	}
-
-	err = certList.CheckSignatureFrom(issuer)
-	if err != nil {
-		return ocsp.Unknown, errors.WithMessage(err, "unable to verify CRL signature")
-	}
-
-	for _, cert := range certList.RevokedCertificateEntries {
-		if crt.SerialNumber.Cmp(cert.SerialNumber) == 0 {
-			return ocsp.Revoked, nil
-		}
-	}
-	return ocsp.Good, nil
-}
-
 // certRevInfo stores the information of revoked certificate
 type certRevInfo struct {
 	crt         *x509.Certificate
@@ -392,47 +325,4 @@ func httpClient(proxy string, timeout time.Duration) (*http.Client, error) {
 		}
 	}
 	return c, nil
-}
-
-func postHTTP(ctx context.Context, client *http.Client, url string, contentType string, body io.Reader) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
-	if err != nil {
-		return nil, errors.WithMessagef(err, "unable to create request to %s", url)
-	}
-	req.Header.Set("Content-Type", contentType)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, errors.WithMessagef(err, "unable to post to %s", url)
-	}
-	defer func() {
-		_ = resp.Body.Close()
-	}()
-
-	rbody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, errors.WithMessagef(err, "unable to download from %s", url)
-	}
-
-	return rbody, nil
-}
-
-func download(ctx context.Context, client *http.Client, url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, errors.WithMessagef(err, "unable to create request to %s", url)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, errors.WithMessagef(err, "unable to fetch from %s", url)
-	}
-	defer func() {
-		_ = resp.Body.Close()
-	}()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, errors.WithMessagef(err, "unable to download from %s", url)
-	}
-
-	return body, nil
 }

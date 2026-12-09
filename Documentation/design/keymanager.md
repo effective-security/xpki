@@ -290,7 +290,7 @@ key, err := prov.GenerateKey(ctx, &cryptoprov.GenerateKeyRequest{
 | `CurrentVersionID` | State     | empty                     | empty                                     | the described version                                                  |
 | `Tags`             | Tags      | not supported             | resource tags                             | labels                                                                 |
 | `PublicKey`        | PublicKey | PEM                       | PEM                                       | PEM                                                                    |
-| `Meta`             | any       | `parameter_set`           | native usage, origin, manager, algorithms | native purpose, protection level, algorithm                            |
+| `Meta`             | any       | `parameter_set`; with Metadata `extractable`, `sensitive`, `always_sensitive`, `never_extractable` | native usage, origin, manager, algorithms | native purpose, protection level, algorithm                            |
 
 `Type` is `RSA`, `ECDSA` or `ML-DSA` and `Size` the number
 `csr.KeyRequest.Size` and `certutil.KeyInfo.KeySize` use; a key of another
@@ -299,6 +299,15 @@ A usage other than signing and encryption is zero, with the native name in
 `Meta`. On AWS and Google Cloud that includes secp256k1 and Ed25519 keys,
 which v1 called `ECDSA`. The in-memory providers fill every group on every
 call: usage, tags and creation time are recorded when a key is generated.
+
+`Meta` is free-form, with one exception: an entry under a name that
+`cryptoprov` declares as a constant may be read. `MetaParameterSet` is the
+parameter set of an ML-DSA key. `MetaExtractable`, `MetaSensitive`,
+`MetaAlwaysSensitive` and `MetaNeverExtractable` (v2.1) are `"true"` or
+`"false"`, from `CKA_EXTRACTABLE`, `CKA_SENSITIVE`, `CKA_ALWAYS_SENSITIVE`
+and `CKA_NEVER_EXTRACTABLE`: `crypto11` reads them in the same
+`C_GetAttributeValue` call as the Metadata group, so they cost no request,
+and a key of a KMS has none of them, since a KMS key never leaves it.
 
 ## What a listing costs
 
@@ -403,7 +412,13 @@ keeps its own read-only session and the re-login of XPKI-110.
 
 Slots leave the generic contract (K6). `PKCS11Lib` is the `KeyManager` of
 the token it is logged in to and implements `TokenManager`, so
-`hsm-tool --token/--serial` keeps selecting another token.
+`hsm-tool --token/--serial` keeps selecting another token, through
+`cryptoprov.SelectTokens` since v2.1: a `TokenSelector` with both a serial
+and a label matches a token that has both, and an empty one the current
+token; a provider that is not a `TokenManager` is one current token.
+`crypto11.ListModuleTokens` lists the tokens of a module path before there
+is a token configuration: it shares the module as `Init` does and opens no
+session, so it needs no PIN.
 
 ### In-memory providers
 

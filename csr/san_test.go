@@ -118,7 +118,9 @@ func TestParseSAN_DNS(t *testing.T) {
 		{name: "\uFFFD.example", err: "invalid SAN \"\uFFFD.example\": invalid internationalized DNS name: idna: invalid label \"\uFFFD\""},
 		{name: "-bü.example", err: `invalid SAN "-bü.example": invalid internationalized DNS name: idna: invalid label "-bü"`},
 		{name: "bü cher.example", err: `invalid SAN "bü cher.example": invalid character ' ' in DNS label "xn--b cher-3ya"`},
-		{name: "bü.xn--", err: `invalid SAN "bü.xn--": DNS name has a trailing dot`},
+		// An empty A-label: golang.org/x/net/idna rejects it since v0.64.0
+		// (v0.63.0 turned it into an empty label, a trailing dot).
+		{name: "bü.xn--", err: `invalid SAN "bü.xn--": invalid internationalized DNS name: idna: invalid label ""`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			san, err := csr.ParseSAN([]string{tc.name})

@@ -40,17 +40,32 @@ func (ext X509Extension) checkContent() error {
 	return nil
 }
 
+// jsonExtension is the JSON form of an extension, with its content not yet
+// decoded.
+type jsonExtension struct {
+	ID       OID             `json:"id"`
+	Critical bool            `json:"critical"`
+	Value    string          `json:"value"`
+	Content  json.RawMessage `json:"content"`
+}
+
 // UnmarshalJSON reads an extension with a raw value or with content, which
 // is decoded into the Go type registered for the extension. Unknown fields
-// of the content are an error.
+// of the content are an error; those of the extension itself are ignored,
+// as encoding/json does, except in DecodeProfile.
 func (ext *X509Extension) UnmarshalJSON(data []byte) error {
-	var raw struct {
-		ID       OID             `json:"id"`
-		Critical bool            `json:"critical"`
-		Value    string          `json:"value"`
-		Content  json.RawMessage `json:"content"`
+	return ext.unmarshalJSON(data, false)
+}
+
+// unmarshalJSON is UnmarshalJSON; with strict an unknown field of the
+// extension is an error too.
+func (ext *X509Extension) unmarshalJSON(data []byte, strict bool) error {
+	var raw jsonExtension
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if strict {
+		decoder.DisallowUnknownFields()
 	}
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if err := decoder.Decode(&raw); err != nil {
 		return errors.WithStack(err)
 	}
 	decoded := X509Extension{
@@ -88,6 +103,23 @@ func (p *yamlPresence) UnmarshalYAML(func(any) error) error {
 	return nil
 }
 
+// yamlExtension is the YAML form of an extension, with its content not yet
+// decoded; a strict decoder names the type in the error for an unknown key.
+type yamlExtension struct {
+	ID       OID          `yaml:"id"`
+	Critical bool         `yaml:"critical"`
+	Value    string       `yaml:"value"`
+	Content  yamlPresence `yaml:"content"`
+}
+
+// yamlTypedExtension is the YAML form of an extension with its content.
+type yamlTypedExtension struct {
+	ID       OID         `yaml:"id"`
+	Critical bool        `yaml:"critical"`
+	Value    string      `yaml:"value"`
+	Content  yamlContent `yaml:"content"`
+}
+
 // yamlContent decodes a YAML value into the extension value it holds.
 type yamlContent struct {
 	value oid.ExtensionValue
@@ -105,12 +137,7 @@ func (c *yamlContent) UnmarshalYAML(unmarshal func(any) error) error {
 func (ext *X509Extension) UnmarshalYAML(unmarshal func(any) error) error {
 	// The first pass reads the identifier, which selects the type of the
 	// content; the second decodes the content into that type.
-	var raw struct {
-		ID       OID          `yaml:"id"`
-		Critical bool         `yaml:"critical"`
-		Value    string       `yaml:"value"`
-		Content  yamlPresence `yaml:"content"`
-	}
+	var raw yamlExtension
 	if err := unmarshal(&raw); err != nil {
 		return err
 	}
@@ -124,12 +151,7 @@ func (ext *X509Extension) UnmarshalYAML(unmarshal func(any) error) error {
 		if err != nil {
 			return errors.WithMessagef(err, "extension %s", raw.ID.String())
 		}
-		var typed struct {
-			ID       OID         `yaml:"id"`
-			Critical bool        `yaml:"critical"`
-			Value    string      `yaml:"value"`
-			Content  yamlContent `yaml:"content"`
-		}
+		var typed yamlTypedExtension
 		typed.Content.value = value
 		if err = unmarshal(&typed); err != nil {
 			return errors.Wrapf(err, "extension %s: invalid content", raw.ID.String())
