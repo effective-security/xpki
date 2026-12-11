@@ -43,6 +43,10 @@ func TestParserConfig(t *testing.T) {
 	require.NotNil(t, cfg2.JWKeySet)
 	assert.Equal(t, 2, len(cfg2.JWKeySet.Keys))
 
+	cfgTOML, err := jwt.LoadParserConfig("testdata/oidc_parser.toml")
+	require.NoError(t, err)
+	assert.Equal(t, &cfg2, cfgTOML)
+
 	var cfg3 jwt.ParserConfig
 	err = configloader.UnmarshalAndExpand("testdata/oidc_parser_uri.yaml", &cfg3)
 	require.NoError(t, err)

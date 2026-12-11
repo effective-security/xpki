@@ -12,13 +12,14 @@ require (
 	github.com/aws/smithy-go v1.29.0
 	github.com/cockroachdb/errors v1.14.0
 	github.com/effective-security/metrics v0.10.163
-	github.com/effective-security/x v1.0.113
+	github.com/effective-security/x v1.1.115
 	github.com/effective-security/xlog v1.0.72
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/googleapis/gax-go/v2 v2.27.1
 	github.com/jinzhu/copier v0.4.0
 	github.com/miekg/pkcs11 v1.1.2
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/stretchr/testify v1.12.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.61.0
@@ -26,7 +27,7 @@ require (
 	golang.org/x/oauth2 v0.38.0
 	google.golang.org/api v0.318.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
-	google.golang.org/grpc v1.85.1
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
@@ -61,11 +62,10 @@ require (
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
-	github.com/mitchellh/go-homedir v1.1.0 // indirect
-	github.com/oleiade/reflections v1.1.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
+	github.com/zeebo/xxh3 v1.2.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.73.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 // indirect

@@ -172,6 +172,64 @@ library and adds what was missing:
   `ExcludedReason()`, empty in a build with the provider, and `crypto11` now
   exports `ProviderName` (`SoftHSM`), as the KMS packages did.
 
+- **`authority.ParseConfig(name, data, expander)`** loads a CA configuration
+  from its content: `LoadConfig` without the file. With a nil expander every
+  value is what the content says, so a digest of the content stands for the
+  configuration. With a `configloader.Expander` the values are replaced as it
+  is set up; this one replaces variables of the environment and fails on a
+  `file://` or a `secret://` value:
+
+  ```go
+  cfg, err := authority.ParseConfig(name, data, &configloader.Expander{
+      ReadFile: configloader.FilesIn(),
+  })
+  ```
+
+- **`Issuer.Preview(req)` and `authority.PreviewRoot(profile, cfg, req)`**
+  return the certificate that `Issuer.Sign` and `authority.NewRoot` would
+  make, or the error that refuses it, without a signature: the key of the CA
+  is not used, and no key is made for a root, so an operator can review a
+  certificate before the key signs. The serial number and the validity are
+  those of the call, the signature is empty, and a root has a placeholder
+  public key of its algorithm and size.
+
+### TOML configuration files
+
+Every configuration file and CSR profile of the module may be TOML, by the
+extension `.toml`, next to JSON (`.json`) and YAML (any other). TOML has the
+keys of YAML:
+
+```toml
+[[authority.issuers]]
+label = "TrustyCA"
+cert = "/etc/ca/l2_ca.pem"
+key = "/etc/ca/l2_ca.key"
+
+[profiles.server]
+expiry = "168h"
+usages = ["signing", "key encipherment", "server auth"]
+```
+
+This is `effective-security/x` v1.1, which `authority.LoadConfig`, `jwt` and
+`jwt/oauth2client` load with, and which `cryptoprov.LoadTokenConfig` and
+`crypto11.LoadTokenConfig` now use too, in the place of two copies of the
+same code. `loader.LoadConfig` and `csr.DecodeProfile` stay strict. The
+extension is matched regardless of case everywhere.
+
+### Fixes of configuration files
+
+- **`${ISSUER_ID}` in the AIA URLs of a CA configuration works in a file.**
+  `LoadConfig` replaced it with the variable of the environment, usually an
+  empty string, so `http://ca/cert/${ISSUER_ID}` was issued as
+  `http://ca/cert/`. It is now the Subject Key Identifier of the issuer, as
+  documented, unless the environment has `ISSUER_ID`.
+- **`crl_expiry`, `ocsp_expiry` and `crl_renewal` in JSON** may be strings such
+  as `"72h"`, as in YAML; only a number of nanoseconds was accepted.
+- **A profile that is null** in a CA configuration is the error
+  `empty profile: <name>`; it was a panic.
+- **`authority.NewRoot` with a nil request or configuration** is an error; it
+  was a panic.
+
 ### Changes of behavior in the tools
 
 - **`hsm-tool hsm key list|info|remove --serial S --token L`** selects the
@@ -201,6 +259,14 @@ library and adds what was missing:
   `failed to parse CRL from <url>: ...` (was `unable to parse CRL: ...`).
 
 ## Build and test
+
+### `check-provider-deps` accepts the Protocol Buffers runtime
+
+`make lint` failed with `x` v1.1: its package `ctl` imports `values`, and that
+`enum`, which imports `google.golang.org/protobuf`. The script took it for the
+GCP SDK. It is the runtime of Protocol Buffers and reaches no key backend, so
+only `google.golang.org/api`, `genproto` and `grpc` count now, next to
+`cloud.google.com` and `github.com/googleapis`.
 
 ### The SoftHSM fixture is softhsm2pqc
 
@@ -321,6 +387,28 @@ a release candidate: move the pin to 4.0.0 when it is released.
 ## Client changes
 
 - An application that uses the providers of this module changes nothing.
+- **`effective-security/x` is v1.1**, which changes how a configuration is
+  read. Read the
+  [release notes of x](https://github.com/effective-security/x/blob/main/Documentation/RELEASE_NOTES_1.1.md);
+  for the configurations of this module:
+  - **A `jwt` provider whose `seed` is a `file://` value gets another HS256 key
+    when the file ends with a new line**, because the end of the line is no
+    longer a part of the value: tokens signed before do not verify. Rotate the
+    key, or set a `seed` with the new line in it.
+  - `$NAME` without braces is not a variable, so a `$` in a regular expression
+    of a profile or in a secret is kept.
+  - `${env://X}`, `${file://x}` and `${secret://x}` of a source that does not
+    exist is an error.
+  - A string in the typed `content` of a profile extension is expanded too.
+- **A CA configuration file with `${ISSUER_ID}`** issues certificates with the
+  Subject Key Identifier in its URLs from now on: check that they are served.
+- **A token configuration file without any key** is the error
+  `empty token configuration: <file>` (was `EOF`), and the error of one that
+  can not be decoded names the format after `failed to decode file: <file>`.
+  `crypto11.LoadTokenConfig` also looks for a relative `file:` PIN in the
+  directory of the configuration.
+- **`loader.LoadConfig` rejects** a second YAML document and data after the
+  JSON value. An empty file is `empty crypto config`, which was `EOF`.
 - An application that registers PKCS#11 vendor names and calls
   `cryptoprov.Load` itself may replace that code with `loader.Load` or
   `loader.FromConfig`; nothing requires it. When it does, a relative

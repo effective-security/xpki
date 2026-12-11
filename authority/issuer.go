@@ -443,15 +443,24 @@ func (ca *Issuer) VerifyProof(data []byte, proof string) error {
 // of the CA key (cryptoprov.BindContext): a KMS request or the wait for a
 // PKCS#11 session ends with it.
 func (ca *Issuer) Sign(ctx context.Context, raReq csr.SignRequest) (*x509.Certificate, []byte, error) {
-	profileName := raReq.Profile
-	if profileName == "" {
-		profileName = "default"
-	}
-	profile := ca.Profile(profileName)
-	if profile == nil {
-		return nil, nil, errors.New("unsupported profile: " + profileName)
+	profileName, profile, err := ca.requestProfile(raReq)
+	if err != nil {
+		return nil, nil, err
 	}
 	return ca.signWithProfile(ctx, raReq, profileName, profile)
+}
+
+// requestProfile returns the profile raReq asks for and its name.
+func (ca *Issuer) requestProfile(raReq csr.SignRequest) (string, *CertProfile, error) {
+	name := raReq.Profile
+	if name == "" {
+		name = "default"
+	}
+	profile := ca.Profile(name)
+	if profile == nil {
+		return "", nil, errors.New("unsupported profile: " + name)
+	}
+	return name, profile, nil
 }
 
 // signWithProfile signs raReq with profile, a snapshot looked up by
@@ -459,12 +468,41 @@ func (ca *Issuer) Sign(ctx context.Context, raReq csr.SignRequest) (*x509.Certif
 func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, profileName string, profile *CertProfile) (*x509.Certificate, []byte, error) {
 	defer metricskey.PerfCAOperation.MeasureSince(time.Now(), ca.label, "sign_cert")
 
+	template, err := ca.requestTemplate(raReq, profileName, profile)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	signedCertPEM, err := ca.sign(ctx, template)
+	if err != nil {
+		return nil, nil, errors.WithStack(err)
+	}
+	//logger.KV(xlog.DEBUG, "signed", string(signedCertPEM))
+
+	crt, err := certutil.ParseFromPEM(signedCertPEM)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// TODO: register issued cert
+
+	return crt, signedCertPEM, nil
+}
+
+// requestTemplate returns the template of the certificate that raReq gets
+// with profile, or the error of the rule that refuses it.
+func (ca *Issuer) requestTemplate(raReq csr.SignRequest, profileName string, profile *CertProfile) (*x509.Certificate, error) {
 	requesterCsrTemplate, err := csr.ParsePEM([]byte(raReq.Request))
 	if err != nil {
-		return nil, nil, errors.WithMessage(err, "failed to parse CSR")
+		return nil, errors.WithMessage(err, "failed to parse CSR")
 	}
+	return ca.certTemplate(requesterCsrTemplate, raReq, profileName, profile)
+}
+
+// certTemplate is requestTemplate for a CSR that is parsed.
+func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr.SignRequest, profileName string, profile *CertProfile) (*x509.Certificate, error) {
 	if !profile.allowsKeyAlgorithm(requesterCsrTemplate.PublicKeyAlgorithm) {
-		return nil, nil, errors.Errorf("public key algorithm %s is not allowed by profile %s", requesterCsrTemplate.PublicKeyAlgorithm, profileName)
+		return nil, errors.Errorf("public key algorithm %s is not allowed by profile %s", requesterCsrTemplate.PublicKeyAlgorithm, profileName)
 	}
 
 	logger.KV(xlog.TRACE,
@@ -509,7 +547,7 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 		csrSAN.EmailAddresses = requesterCsrTemplate.EmailAddresses
 	}
 	if err := csrSAN.Validate(); err != nil {
-		return nil, nil, errors.WithMessage(err, "CSR")
+		return nil, errors.WithMessage(err, "CSR")
 	}
 	safeTemplate.DNSNames = csrSAN.DNSNames
 	safeTemplate.IPAddresses = csrSAN.IPAddresses
@@ -520,18 +558,18 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 		isSelfSign := ca.bundle == nil
 			if safeTemplate.IsCA {
 				if !profile.CAConstraint.IsCA {
-					return nil, nil, errors.New("the policy disallows issuing CA certificate")
+					return nil, errors.New("the policy disallows issuing CA certificate")
 				}
 
 				if !isSelfSign {
 					caCert := ca.bundle.Cert
 					if caCert.MaxPathLen > 0 {
 						if safeTemplate.MaxPathLen >= caCert.MaxPathLen {
-							return nil, nil, errors.New("the issuer disallows CA MaxPathLen extending")
+							return nil, errors.New("the issuer disallows CA MaxPathLen extending")
 						}
 					} else if caCert.MaxPathLen == 0 && caCert.MaxPathLenZero {
 						// signer has pathlen of 0, do not sign more intermediate CAs
-						return nil, nil, errors.New("the issuer disallows issuing CA certificate")
+						return nil, errors.New("the issuer disallows issuing CA certificate")
 					}
 				}
 			}
@@ -544,20 +582,20 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 	// If there is a whitelist, ensure that both the Common Name, SAN DNSNames and Emails match
 	if profile.AllowedNamesRegex != nil && safeTemplate.Subject.CommonName != "" {
 		if !profile.AllowedNamesRegex.Match([]byte(safeTemplate.Subject.CommonName)) {
-			return nil, nil, errors.New("CommonName does not match allowed list: " + safeTemplate.Subject.CommonName)
+			return nil, errors.New("CommonName does not match allowed list: " + safeTemplate.Subject.CommonName)
 		}
 	}
 	if profile.AllowedDNSRegex != nil {
 		for _, name := range safeTemplate.DNSNames {
 			if !profile.AllowedDNSRegex.Match([]byte(name)) {
-				return nil, nil, errors.New("DNS Name does not match allowed list: " + name)
+				return nil, errors.New("DNS Name does not match allowed list: " + name)
 			}
 		}
 	}
 	if profile.AllowedEmailRegex != nil {
 		for _, name := range safeTemplate.EmailAddresses {
 			if !profile.AllowedEmailRegex.Match([]byte(name)) {
-				return nil, nil, errors.New("Email does not match allowed list: " + name)
+				return nil, errors.New("Email does not match allowed list: " + name)
 			}
 		}
 	}
@@ -565,7 +603,7 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 		for _, u := range safeTemplate.URIs {
 			uri := u.String()
 			if !profile.AllowedURIRegex.Match([]byte(uri)) {
-				return nil, nil, errors.New("URI does not match allowed list: " + uri)
+				return nil, errors.New("URI does not match allowed list: " + uri)
 			}
 		}
 	}
@@ -576,9 +614,9 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 		// values up to 20 octets.  Conforming CAs MUST NOT use
 		// serialNumber values longer than 20 octets.
 		serialNumber := make([]byte, 20)
-		_, err = io.ReadFull(rand.Reader, serialNumber)
+		_, err := io.ReadFull(rand.Reader, serialNumber)
 		if err != nil {
-			return nil, nil, errors.Wrap(err, "failed to generate serial number")
+			return nil, errors.Wrap(err, "failed to generate serial number")
 		}
 
 		// SetBytes interprets buf as the bytes of a big-endian
@@ -599,11 +637,11 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 	for _, ext := range profile.Extensions {
 		id := asn1.ObjectIdentifier(ext.ID)
 		if certutil.FindExtension(safeTemplate.ExtraExtensions, id) != nil {
-			return nil, nil, errors.Errorf("duplicate profile extension: %s", id.String())
+			return nil, errors.Errorf("duplicate profile extension: %s", id.String())
 		}
 		raw, err := ext.GetValue()
 		if err != nil {
-			return nil, nil, errors.WithStack(err)
+			return nil, errors.WithStack(err)
 		}
 
 		safeTemplate.ExtraExtensions = append(safeTemplate.ExtraExtensions, pkix.Extension{
@@ -625,7 +663,7 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 				)
 				continue
 			}
-			return nil, nil, errors.Errorf("extension not allowed: %s", ext.ID.String())
+			return nil, errors.Errorf("extension not allowed: %s", ext.ID.String())
 		}
 		id := asn1.ObjectIdentifier(ext.ID)
 		if certutil.FindExtension(safeTemplate.ExtraExtensions, id) != nil {
@@ -639,7 +677,7 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 		}
 		raw, err := ext.GetValue()
 		if err != nil {
-			return nil, nil, errors.WithStack(err)
+			return nil, errors.WithStack(err)
 		}
 
 		safeTemplate.ExtraExtensions = append(safeTemplate.ExtraExtensions, pkix.Extension{
@@ -671,7 +709,7 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 				)
 				continue
 			}
-			return nil, nil, errors.Errorf("extension not allowed: %s", ext.Id.String())
+			return nil, errors.Errorf("extension not allowed: %s", ext.Id.String())
 		}
 		csrExtensions = append(csrExtensions, ext)
 	}
@@ -679,12 +717,12 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 	// one replaces them, an invalid name fails the request and duplicates
 	// are dropped (XPKI-059).
 	if err := csr.ApplySAN(&safeTemplate, raReq.SAN); err != nil {
-		return nil, nil, errors.WithStack(err)
+		return nil, errors.WithStack(err)
 	}
 
-	err = ca.fillTemplate(&safeTemplate, profile, raReq.NotBefore, raReq.NotAfter)
+	err := ca.fillTemplate(&safeTemplate, profile, raReq.NotBefore, raReq.NotAfter)
 	if err != nil {
-		return nil, nil, errors.WithMessagef(err, "failed to populate template")
+		return nil, errors.WithMessagef(err, "failed to populate template")
 	}
 
 	for _, ext := range csrExtensions {
@@ -704,31 +742,17 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 	// template, so it covers a raw extension from the profile or the RA.
 	if safeTemplate.PublicKeyAlgorithm == x509.MLDSA {
 		if err := checkMLDSATemplate(&safeTemplate); err != nil {
-			return nil, nil, errors.WithMessagef(err, "profile %s", profileName)
+			return nil, errors.WithMessagef(err, "profile %s", profileName)
 		}
 	}
 
-	var certTBS = safeTemplate
-
-	signedCertPEM, err := ca.sign(ctx, &certTBS)
-	if err != nil {
-		return nil, nil, errors.WithStack(err)
-	}
-	//logger.KV(xlog.DEBUG, "signed", string(signedCertPEM))
-
-	crt, err := certutil.ParseFromPEM(signedCertPEM)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// TODO: register issued cert
-
-	return crt, signedCertPEM, nil
+	return &safeTemplate, nil
 }
 
-// sign signs template with the CA key under ctx; a nil bundle makes it a
-// self-signed CA certificate.
-func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate) ([]byte, error) {
+// parentOf returns the certificate that signs template, template itself for a
+// self-signed CA certificate, and makes template the one that is signed:
+// it does not outlive its issuer.
+func (ca *Issuer) parentOf(template *x509.Certificate) (*x509.Certificate, error) {
 	var caCert *x509.Certificate
 
 	if ca.bundle == nil {
@@ -751,6 +775,17 @@ func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate) ([]byte,
 				template.NotBefore.UTC().Format(time.RFC3339),
 				caCert.NotAfter.UTC().Format(time.RFC3339))
 		}
+	}
+
+	return caCert, nil
+}
+
+// sign signs template with the CA key under ctx; a nil bundle makes it a
+// self-signed CA certificate.
+func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate) ([]byte, error) {
+	caCert, err := ca.parentOf(template)
+	if err != nil {
+		return nil, err
 	}
 
 	derBytes, err := x509.CreateCertificate(rand.Reader, template, caCert, template.PublicKey, cryptoprov.BindContext(ctx, ca.signer))

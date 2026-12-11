@@ -1,0 +1,3 @@
+default = 'aws-local-kms1.yaml'
+pkcs11_manufacturers = ['SoftHSM']
+providers = ['aws-local-kms2.yaml']

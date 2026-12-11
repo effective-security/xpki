@@ -11,6 +11,45 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// config is a TokenConfig built by a test.
+type config struct {
+	Man    string
+	Mod    string
+	Dir    string
+	Serial string
+	Label  string
+	Pwd    string
+	Attrs  string
+}
+
+func (c *config) Manufacturer() string {
+	return c.Man
+}
+
+func (c *config) Model() string {
+	return c.Mod
+}
+
+func (c *config) Path() string {
+	return c.Dir
+}
+
+func (c *config) TokenSerial() string {
+	return c.Serial
+}
+
+func (c *config) TokenLabel() string {
+	return c.Label
+}
+
+func (c *config) Pin() string {
+	return c.Pwd
+}
+
+func (c *config) Attributes() string {
+	return c.Attrs
+}
+
 func Test_LoadConfigTwice(t *testing.T) {
 	requireP11(t)
 	c, err := LoadTokenConfig(SoftHSMConfig)
@@ -43,6 +82,10 @@ func TestLoadConfigYaml(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEqual(t, c, c2)
+
+	c3, err := LoadTokenConfig("../cryptoprov/awskmscrypto/testdata/aws-dev-kms.toml")
+	require.NoError(t, err)
+	assert.Equal(t, c, c3)
 }
 
 func Test_selectToken(t *testing.T) {

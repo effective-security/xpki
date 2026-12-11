@@ -1,0 +1,3 @@
+attributes = 'Endpoint=http://localhost:14556,Region=us-west-2'
+manufacturer = 'AWSKMS'
+model = 14556

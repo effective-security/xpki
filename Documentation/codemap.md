@@ -43,6 +43,7 @@ v1 is maintained on the `release-v1` branch.
 | `dataprotection/`                                                | AES-GCM `Provider` with HKDF key derivation                             |
 | `oid/`                                                           | OID names, extension registry and typed X.509 extensions                |
 | `armor/`, `x/print/`, `metricskey/`, `internal/version/`          | Helpers (see below)                                                     |
+| `internal/configfile/`                                           | Decodes a config in memory, or strictly: JSON, YAML or TOML             |
 | `internal/testenv/`                                              | Test-only gate for external fixtures (`XPKI_INTEGRATION`)               |
 | `internal/pagetoken/`                                            | Opaque page tokens bound to a request, used by `cryptoprov`             |
 | `internal/signctx/`                                              | Context for a signer: the implementation of `cryptoprov.SignContext`    |
@@ -78,7 +79,8 @@ consumers. Nothing in the library imports `cmd/`.
 | Token selection by serial number and label | `cryptoprov/tokens.go`                                                                       | `TokenSelector` (`Match`, `IsDefault`), `SelectTokens`, `SelectedToken`, `ErrTokenNotFound`; used by `hsm-tool hsm key`                                                                                                                                                                                                                                      |
 | Multi-provider registry                    | `cryptoprov/provider.go`, `crypto_concurrency_test.go`                                       | `Crypto`, `New`, `Add`, `ByManufacturer`, `Providers`, `Default`, `ErrNilProvider`, `ErrDuplicateProvider`                                                                                                                                                                                                                                                                 |
 | Provider type and region, listing providers | `cryptoprov/provider.go`; `Type`/`Region` in `crypto11/provider.go`, `awskmscrypto/awskmsprov.go`, `gcpkmscrypto/gcpkmsprov.go` (`keyringLocation`), `inmemcrypto/provider.go`, `testprov/provider.go` | `ProviderType`, `ProviderTypePKCS11`/`AWS`/`GCP`/`InMemory`, `RegionLocal`, `Provider.Type`, `Provider.Region`, `Crypto.Providers` |
-| Token config file (JSON/YAML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
+| Config file formats (JSON, YAML, TOML), strict decoding | `internal/configfile/configfile.go`, `x/configloader` | `Unmarshal`, `UnmarshalStrict`, `IsJSON`; `configloader.Unmarshal`, `UnmarshalAndExpand`, `Expander` |
+| Token config file (JSON/YAML/TOML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
 | PKCS#11 key URI                            | `cryptoprov/uri.go`                                                                          | `ParseTokenURI`, `ParsePrivateKeyURI`, `PrivateKeyURI`                                                                                                                                                                                                                                                                                                        |
 | Load key from PEM or URI                   | `cryptoprov/utils.go`, `cryptoprov/signer.go`                                                | `Crypto.LoadPrivateKey`, `NewSignerFromPEM`, `NewSignerFromFromFile`, `LoadTLSKeyPair`, `TLSKeyPair` (all take `ctx`)                                                                                                                                                                                                                                         |
 | AES-GCM helpers                            | `cryptoprov/gcm.go`                                                                          | `GcmEncrypt`, `GcmDecrypt`                                                                                                                                                                                                                                                                                                                                    |
@@ -97,13 +99,14 @@ consumers. Nothing in the library imports `cmd/`.
 | Test-provider key registry                 | `cryptoprov/testprov/provider.go`, `concurrency_test.go`                                     | `Init`, `Loader`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                                          |
 | CSR request types                          | `csr/csr.go`, `csr/extension.go`                                                                                 | `CertificateRequest`, `SignRequest`, `X509Subject`, `X509Name`, `X509Extension` (`Value` or typed `Content`), `NewExtension`, `AllowedFields`                                                                                                                                                                                                                                                              |
 | CSR create / sign / parse                  | `csr/csrprov.go`, `csr/csr.go`                                                               | `NewProvider`, `GenerateKeyAndRequest(ctx, …)`, `CreateRequestAndExportKey(ctx, …)`, `SignRequest`, `Parse`, `ParsePEM`                                                                                                                                                                                                                                       |
-| CSR profile file, strict decoding          | `csr/profile.go`, `csr/extension.go`                                                         | `DecodeProfile` (`.json` or YAML; unknown keys, a second document and trailing data are errors), `strictJSONExtensions`, `X509Extension.unmarshalJSON`, `yamlExtension`                                                                                                                                                                                       |
+| CSR profile file, strict decoding          | `csr/profile.go`, `csr/extension.go`                                                         | `DecodeProfile` (`.json`, `.toml` or YAML; unknown keys, a second document and trailing data are errors), `strictJSONExtensions`, `X509Extension.unmarshalJSON`, `yamlExtension`                                                                                                                                                                                       |
 | Key request (algo/size/purpose)            | `csr/keyreq.go`                                                                              | `KeyRequest`, `KeyRequest.Validate`, `NewKeyRequest`, `KeyPurpose`, `SigAlgo`, `AlgoRSA/ECDSA/MLDSA`, `MLDSA44/65/87`, `IsPostQuantumAlgo`                                                                                                                                                                                                                    |
 | Subject merge, SAN classification          | `csr/csr.go`, `csr/san.go`                                                                   | `PopulateName`, `ApplySAN`, `ParseSAN`, `FindAttr`                                                                                                                                                                                                                                                                                                            |
 | CRL distribution point extension           | `csr/csr.go`                                                                                 | `EncodeCDP`, `EncodeCDPFull`, `DecodeCDP`, `DecodeCDPFull`, `GeneralName`                                                                                                                                                                                                                                                                                     |
-| JSON/YAML OID and Duration                 | `csr/types.go`                                                                               | `OID`, `Duration`, `ParseObjectIdentifier`                                                                                                                                                                                                                                                                                                                    |
-| CA config and profiles                     | `authority/config.go`                                                                        | `Config`, `IssuerConfig`, `AIAConfig` (`DelegatedOCSPKey`), `CertProfile` (`AllowedKeyAlgorithms`), `LoadConfig`, `Validate`, `Usages`                                                                                                                                                                                                                        |
+| JSON/YAML/TOML OID and Duration                 | `csr/types.go`                                                                               | `OID`, `Duration`, `ParseObjectIdentifier`                                                                                                                                                                                                                                                                                                                    |
+| CA config and profiles                     | `authority/config.go`                                                                        | `Config`, `IssuerConfig`, `AIAConfig` (`DelegatedOCSPKey`), `CertProfile` (`AllowedKeyAlgorithms`), `LoadConfig`, `ParseConfig`, `Validate`, `Usages`                                                                                                                                                                                                                        |
 | CA issuer registry                         | `authority/authority.go`                                                                     | `NewAuthority(ctx, …)`, `GetIssuerBy{Label,Profile,KeyID,KeyHash,NameHash}`                                                                                                                                                                                                                                                                                   |
+| Preview of a certificate, not signed       | `authority/preview.go` | `Issuer.Preview`, `PreviewRoot` |
 | Issuer construction / signing              | `authority/issuer.go`                                                                        | `NewIssuer(ctx, …)`, `NewIssuerWithBundles(ctx, …)`, `CreateIssuer`, `Issuer.Sign(ctx, …)`, `SignProof(ctx, …)`, `VerifyProof`                                                                                                                                                                                                                                              |
 | OCSP signing, delegated responder          | `authority/ocsp.go`                                                                          | `SignOCSP(ctx, …)`, `OCSPSignRequest`, `CreateDelegatedOCSPSigner(ctx)`, `OCSPReasonStringToCode`, `validateDelegatedOCSPKey`                                                                                                                                                                                                                                          |
 | OCSP responder renewal / locking           | `authority/ocsp.go` (`delegatedResponder`, `renewDelegated`), `authority/issuer.go` (`Issuer`) | `caResponder`, `delegated`, `renewal` (`ocspRenewal`), `renewing` (`ocspRenewCall`), `ocspRenewTimeout`, `renewWaitHook`, `validateDelegatedOCSPProfile`, `signWithProfile`                                                                                                                                                                                           |
@@ -174,7 +177,7 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 | `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the `KeyInfo.Meta` names `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
 | `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity                                                                                                                                                                                                                                      |
 | `loader.go`   | `loaders` map + `lockLoaders`; `Register` (a taken name is a wrapped `ErrDuplicateProvider`), `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig` (no file; a nil or typed nil config is an error), `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
-| `config.go`   | `TokenConfig` interface, JSON/YAML struct, `LoadTokenConfig` with `file:` PIN resolution (absolute, cwd, config dir)                                                                                                                                                                                   |
+| `config.go`   | `TokenConfig` interface, JSON/YAML/TOML struct, `LoadTokenConfig` (`configloader.Unmarshal`) with `file:` PIN resolution (absolute, cwd, config dir)                                                                                                                                                                                   |
 | `uri.go`      | RFC 7512 parser (`parsePKCS11URI`), `ParseTokenURI`, `ParsePrivateKeyURI`, `pin-value` redaction                                                                                                                                                                                                       |
 | `utils.go`    | `Crypto.LoadPrivateKey` (PEM or `pkcs11:` URI), `ParsePrivateKeyPEM*`, `ParsePrivateKeyDER`, `LoadTLSKeyPair`, `TLSKeyPair`                                                                                                                                                                            |
 | `signer.go`   | `NewSignerFromFromFile`, `NewSignerFromPEM`                                                                                                                                                                                                                                                            |
@@ -192,14 +195,18 @@ parsing, TLS key-pair loading and AES-GCM helpers.
   [Providers of a build](#providers-of-a-build). `Register` of a name that
   has a loader keeps that loader and returns a wrapped `ErrDuplicateProvider`
   (`already registered: <name>: duplicate provider`).
-- Config location `""` or `"inmem"` maps to manufacturer `inmem`; `.json` suffix
-  selects JSON, otherwise YAML. JSON keys: `Manufacturer, Model, Path, TokenSerial,
-TokenLabel, Pin, Attributes`; YAML keys are snake_case.
-- YAML is decoded with `go.yaml.in/yaml/v3` here, in `crypto11` and in
-  `hsm-tool csr` (v2.0, roadmap 8.1). `authority`, `jwt` and
-  `jwt/oauth2client` load their configuration through
-  `effective-security/x/configloader`, which still imports the archived
-  `gopkg.in/yaml.v3`; that keeps it in `go.mod` as an indirect dependency.
+- Config location `""` or `"inmem"` maps to manufacturer `inmem`; `.json`
+  selects JSON, `.toml` TOML, otherwise YAML (regardless of case). JSON keys: `Manufacturer, Model, Path, TokenSerial,
+TokenLabel, Pin, Attributes`; YAML and TOML keys are
+  snake_case. A file without any key is an error, unknown keys are not. Values are not expanded
+  (`${X}`, `env://`, `secret://`); only a `file:` PIN is resolved.
+  `crypto11.LoadTokenConfig` is the same function, but for its type.
+- Configuration files: `cryptoprov` (token configs), `jwt` and
+  `jwt/oauth2client` load through `effective-security/x/configloader`, which
+  imports the archived `gopkg.in/yaml.v3` (an indirect dependency).
+  `authority`, `csr` and `cryptoprov/loader` decode content in memory, or
+  strictly, which it can not: they use
+  [`internal/configfile`](#package-internalconfigfile).
 - `Provider` does not embed `KeyManager`, `TokenManager` or `Close`;
   type-assert when needed. Every provider of this module is a `KeyManager`;
   only `crypto11` is a `TokenManager`.
@@ -389,7 +396,8 @@ reasons are in
   package or on an SDK, and no package or test of a reduced build depends
   on the SDK that build leaves out. A `go list` that fails or lists nothing
   fails the check, so a graph that could not be read never counts as a
-  graph without the SDK.
+  graph without the SDK. `google.golang.org/protobuf` is not counted as the
+  GCP SDK: `x/enum`, behind `x/values` and `x/ctl`, imports it.
 
 ### Test layout
 
@@ -437,7 +445,7 @@ code each application repeated (blank imports of the providers,
 
 | File        | Role                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loader.go` | `CryptoConfig`, `LoadConfig` (JSON/YAML, strict, locations relative to the file), `FromConfig`, `Load`, `RegisterPKCS11`, `resolveLocation`, `notPKCS11` |
+| `loader.go` | `CryptoConfig`, `LoadConfig` (JSON/YAML/TOML, strict, locations relative to the file), `FromConfig`, `Load`, `RegisterPKCS11`, `resolveLocation`, `notPKCS11` |
 | `build.go`  | `Providers` (a new slice per call: `pkcs11`, `aws`, `gcp`, `inmem`), `ProviderBuild` (`Type`, `Manufacturer`, `Excluded`, `Built`) |
 | `doc.go`    | Package comment with a YAML sample and the call                                                                                                           |
 
@@ -448,10 +456,11 @@ Invariants:
   package allowed to (`SDK_USERS` in `scripts/check-provider-deps.sh`).
   A reduced build compiles it with the stubs; a token of the provider the
   build leaves out fails with `cryptoprov.ErrProviderExcluded`.
-- Config keys (JSON and YAML): `default`, `providers`,
-  `pkcs11_manufacturers`. `.json` selects JSON, otherwise YAML, as for a
-  token config. Decoding is strict: an unknown key is an error
-  (`DisallowUnknownFields`, `KnownFields(true)`); an empty file is `EOF`.
+- Config keys (JSON, YAML and TOML): `default`, `providers`,
+  `pkcs11_manufacturers`. The extension selects the format as for a
+  token config. Decoding is strict (`configfile.UnmarshalStrict`): an unknown
+  key, an empty file, a second YAML document and data after the JSON value
+  are errors.
 - `LoadConfig` resolves a relative `default` or `providers` location
   against the directory of the config file; `""` and `"inmem"` (the
   in-memory provider) and absolute paths are kept. `FromConfig` uses the
@@ -490,8 +499,23 @@ the fixture token (`ListTokens`, `Current`).
 `loader_pkcs11_excluded_test.go` (`!cgo || xpki_without_pkcs11`) and
 `loader_aws_excluded_test.go` (`xpki_without_aws`) assert
 `ErrProviderExcluded` in the reduced builds (`make test-tags`).
-`testdata/` holds `providers.{json,yaml}` and `aws-local-kms{1,2}.yaml`
+`testdata/` holds `providers.{json,yaml,toml}` and `aws-local-kms{1,2}.yaml`
 (models and endpoints `14555` and `14556`).
+
+## Package internal/configfile
+
+`configfile.go`: the formats of a configuration, for what
+`x/configloader` does not do: content that is in memory (`Unmarshal`, with
+the rules and errors of `configloader.Unmarshal`) and strict decoding
+(`UnmarshalStrict`: an unknown key, no content, a second YAML document with
+content or data after the JSON value is an error that names the `kind` of
+the content). The format is the extension of the name, regardless of case:
+`.json`, `.toml`, any other YAML. TOML is decoded to a tree and goes through
+YAML, so `yaml` tags and `UnmarshalYAML` methods apply; the errors of that
+YAML lose their line numbers, which are not those of the file (a syntax error
+keeps its line and column). Used by `authority`, `csr` and
+`cryptoprov/loader`. Tests: `configfile_test.go` compares the three formats
+with each other and with `configloader`.
 
 ## Package internal/pagetoken
 
@@ -1187,7 +1211,7 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
 | `csrprov.go` | `Provider` over one `cryptoprov.Provider`: `GenerateKeyAndRequest`, `CreateRequestAndExportKey`, `SignRequest`, `DefaultSigAlgo`, `SignatureAlgorithmer`                            |
 | `keyreq.go`  | `KeyRequest` (RSA 2048–4096, ECDSA 256/384/521, ML-DSA 44/65/87, `KeyPurpose`), `Generate`, `SigAlgo`, `NewKeyRequest`, `AlgoRSA/ECDSA/MLDSA`, `IsPostQuantumAlgo`                  |
 | `extension.go` | Typed `X509Extension.Content`: `UnmarshalJSON` (`unmarshalJSON`, strict for `DecodeProfile`), `UnmarshalYAML` (two passes, by the type registered for `id`; strict under `KnownFields`), `checkContent`, `NewExtension`, `resolveOID` |
-| `profile.go`   | `DecodeProfile`: a CSR profile file into a `CertificateRequest` (`.json` → JSON with `DisallowUnknownFields` and `strictJSONExtensions`, else YAML with `KnownFields(true)`); empty input, a second YAML document that is not empty and data after the JSON object are errors; fields not in the file keep the values of the request, and `null` clears one (JSON `extensions` is a `json.RawMessage` to tell omitted from `null`) |
+| `profile.go`   | `DecodeProfile`: a CSR profile file into a `CertificateRequest` through `configfile.UnmarshalStrict` (`.json`, `.toml` or YAML; JSON extensions by `strictJSONExtensions`); empty input, a second YAML document that is not empty and data after the JSON object are errors; fields not in the file keep the values of the request, and `null` clears one (JSON `extensions` is a `json.RawMessage` to tell omitted from `null`) |
 | `types.go`   | `OID` (dotted decimals or a registered name; written as dotted decimals), `Duration` (JSON number = seconds, string = Go duration; YAML string only), `BasicConstraints`, policy qualifier constants                                                   |
 
 ### Invariants
@@ -1288,10 +1312,11 @@ conversion errors with generated keys.
 (strict and not) and JSON with the DER each gives, the rejected forms,
 `NewExtension`, names as `OID`, and builds a request from
 `authority/testdata/csrprofiles/shaken_sp.yaml` with `inmemcrypto`.
-`csr/profile_test.go` decodes the same profile from YAML and JSON, tables
+`csr/profile_test.go` decodes the same profile from YAML, JSON and TOML, tables
 the exact errors of `DecodeProfile` (unknown key at the top, in a name and
 in an extension; a second document; trailing JSON; empty input) and decodes
-every file of `authority/testdata/csrprofiles` strictly.
+every file of `authority/testdata/csrprofiles` strictly; a `.toml` one must be
+the `.yaml` one of its name.
 `TestDecodeProfile_ExtensionDefaults` checks that an omitted `extensions`
 keeps the caller's extensions and that `null` and `[]` clear them.
 
@@ -1304,10 +1329,11 @@ In-process CA. Config → `Authority` → `Issuer` → `Sign`.
 | File            | Role                                                                                                                                             |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `authority.go`  | `Authority` registry (by label, profile, SKID, key hash, name hash), `NewAuthority`                                                              |
-| `config.go`     | `Config`, `CAConfig`, `IssuerConfig`, `AIAConfig`, `CertProfile`, `CAConstraint`, `LoadConfig`, `Validate`, role/extension allow-lists, `Usages` |
+| `config.go`     | `Config`, `CAConfig`, `IssuerConfig`, `AIAConfig`, `CertProfile`, `CAConstraint`, `LoadConfig`, `ParseConfig`, `Validate`, role/extension allow-lists, `Usages` |
 | `issuer.go`     | `Issuer` construction, `Sign` pipeline, `fillTemplate`, serial generation (20 random bytes, top bit cleared), `SignProof`/`VerifyProof`          |
 | `ocsp.go`       | `SignOCSP`, `CreateDelegatedOCSPSigner`, `OCSPResponder`, delegated responder issuance/renewal (`delegatedResponder`), reason/status maps        |
 | `extensions.go` | Certificate Policies ASN.1, SKI, CT OIDs, effective OCSP-signing EKU (`ekuHasOCSPSigning`, `isOCSPSigningTemplate`), ML-DSA key usage rule (`parseKeyUsage`, `checkMLDSATemplate`) |
+| `preview.go`    | `Issuer.Preview`, `PreviewRoot`: what `Sign`/`NewRoot` would sign, unsigned (`tbsRecorder`, `unsignedCertificate`, `placeholderKey`)                   |
 | `root.go`       | `NewRoot`: key + CSR + self-signed root                                                                                                          |
 | `util.go`       | `Issuer.GenCert`: key, CSR, sign, write files (existing files renamed `.bak`)                                                                    |
 | `README.md`     | Configuration and signing flow diagrams, per-extension source table (profile / SignRequest / CSR), validity envelope                            |
@@ -1334,7 +1360,15 @@ encode), so `LoadConfig` fails on it. `allowed_key_algorithms`
 restricts the CSR public key algorithm; empty keeps every key x509 can
 certify, and `Validate` rejects unknown names (v1.1, D7). `IssuerConfig.Type` is the
 `type` key in YAML and JSON (XPKI-058). AIA `crl_expiry`, `ocsp_expiry`, `crl_renewal` are
-`time.Duration` with defaults applied through the `Get*` accessors.
+`time.Duration` with defaults applied through the `Get*` accessors; in JSON a
+string (`"72h"`) or nanoseconds (`AIAConfig.UnmarshalJSON`).
+`LoadConfig` reads the file and calls `ParseConfig(name, data, expander)`,
+which decodes content (JSON, YAML or TOML by the extension of `name`, unknown
+keys ignored) and expands it with the `configloader.Expander`: nil expands
+nothing, so the configuration depends on the content only; `LoadConfig`
+expands everything. `${ISSUER_ID}` is kept as `:ISSUER_ID` (`withIssuerID`)
+unless the expander or the environment has a value for it. A null profile is
+the error `empty profile: <name>` there and in `Config.Validate`.
 `delegated_ocsp_key_algo` and `delegated_ocsp_key_size` select the delegated
 responder key (`DelegatedOCSPKey`: ECDSA P-256 when no algorithm is set); both
 are explicit, a size needs an algorithm, either needs `delegated_ocsp_profile`,
@@ -1368,6 +1402,15 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
 
 ### Invariants
 
+- Preview: `Issuer.Preview(req)` and `PreviewRoot(profile, cfg, req)` share
+  every step with `Sign` and `NewRoot` (`requestProfile`, `certTemplate`,
+  `parentOf`, `rootIssuer`, `rootRequest`), so a rule added to one is in
+  both; keep new issuance rules in `certTemplate` or `parentOf`, not in `sign`.
+  The CA key only gives its public key: `x509.CreateCertificate` signs with a
+  `tbsRecorder`, a `crypto.MessageSigner` that keeps the TBSCertificate and
+  fails. The serial number and validity differ from those of `Sign`, the
+  signature is empty, and `PreviewRoot` has a placeholder public key (an RSA
+  modulus that is not a product of two primes, so none is searched for).
 - `Issuer.lock` guards `cfg.Profiles` only; `Issuer.Profiles` returns a
   copy. `Authority` keeps its issuer and profile maps in an immutable
   `registry` snapshot (`atomic.Pointer`); `AddIssuer` and `AddProfile`
@@ -1459,7 +1502,7 @@ are used by `cmd/hsm-tool` tests (lowercase `names` keys, see csr invariants);
 `csrprofiles/mldsa_server.yaml` is the ML-DSA request sample (`algo: ML-DSA`,
 `size: 65`); `csrprofiles/shaken_sp.yaml` has a typed `tn auth list`
 extension. `testdata/ca-config.extensions.yaml` and `.json` are the profile
-sample with typed extensions; `extensions_typed_test.go` loads them, issues
+sample with typed extensions (and `.toml`); `extensions_typed_test.go` loads them, issues
 with the profile, checks load-time rejection of invalid extensions, and
 decodes the policies the issuer writes with `oid.CertificatePolicies`.
 `ocsp_coverage_test.go` verifies direct responses and cached delegated responders
@@ -1484,6 +1527,10 @@ AU1 issuance policy with hostile signed CSRs (profile-owned OIDs, SAN bypass,
 allow-list/omit matrix, issuer-generated CRL DP), extension precedence, and
 `validityWindow` against a fixed clock. `config_test.go` has the
 `allowed_profiles` named/wildcard × nil/empty/populated matrix.
+`config_formats_test.go` loads one configuration as JSON, YAML and TOML, checks
+the `.toml` fixtures against the `.yaml` ones, and covers `ParseConfig` with and
+without an expander. `preview_test.go` compares previews with what `Sign` and
+`NewRoot` issue, with a signer that fails the test when it signs.
 `sign_context_test.go` covers the context of the signing path: `Sign`,
 `SignProof` and `SignOCSP` with a cancelled context never reach the CA key
 and start no renewal, a renewal outlives a caller cancelled inside the CA

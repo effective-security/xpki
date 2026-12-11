@@ -8,7 +8,7 @@ import "github.com/effective-security/xpki/v2/authority"
 
 Package authority implements an in\-process Certification Authority.
 
-LoadConfig reads issuers and certificate profiles from YAML or JSON, NewAuthority builds Issuer objects whose signers come from cryptoprov and whose chains are verified with certutil, and Issuer.Sign issues X.509 certificates from PEM CSRs according to a named profile. Issuers also sign OCSP responses \(directly or through a delegated responder\) and NewRoot bootstraps a self\-signed root.
+LoadConfig reads issuers and certificate profiles from YAML, JSON or TOML \(ParseConfig reads them from content that is in memory\), NewAuthority builds Issuer objects whose signers come from cryptoprov and whose chains are verified with certutil, and Issuer.Sign issues X.509 certificates from PEM CSRs according to a named profile. Issuers also sign OCSP responses \(directly or through a delegated responder\) and NewRoot bootstraps a self\-signed root. Issuer.Preview and PreviewRoot return the certificate that Sign and NewRoot would make, without a signature.
 
 ## Index
 
@@ -16,12 +16,14 @@ LoadConfig reads issuers and certificate profiles from YAML or JSON, NewAuthorit
 - [Variables](<#variables>)
 - [func NewRoot\(ctx context.Context, profile string, cfg \*Config, provider cryptoprov.Provider, req \*csr.CertificateRequest\) \(certPEM, csrPEM, key \[\]byte, err error\)](<#NewRoot>)
 - [func OCSPReasonStringToCode\(reason string\) \(reasonCode int, err error\)](<#OCSPReasonStringToCode>)
+- [func PreviewRoot\(profile string, cfg \*Config, req \*csr.CertificateRequest\) \(\*x509.Certificate, error\)](<#PreviewRoot>)
 - [type AIAConfig](<#AIAConfig>)
   - [func \(c \*AIAConfig\) Copy\(\) \*AIAConfig](<#AIAConfig.Copy>)
   - [func \(c \*AIAConfig\) DelegatedOCSPKey\(\) \(algo string, size int\)](<#AIAConfig.DelegatedOCSPKey>)
   - [func \(c \*AIAConfig\) GetCRLExpiry\(\) time.Duration](<#AIAConfig.GetCRLExpiry>)
   - [func \(c \*AIAConfig\) GetCRLRenewal\(\) time.Duration](<#AIAConfig.GetCRLRenewal>)
   - [func \(c \*AIAConfig\) GetOCSPExpiry\(\) time.Duration](<#AIAConfig.GetOCSPExpiry>)
+  - [func \(c \*AIAConfig\) UnmarshalJSON\(data \[\]byte\) error](<#AIAConfig.UnmarshalJSON>)
 - [type Authority](<#Authority>)
   - [func NewAuthority\(ctx context.Context, cfg \*Config, crypto \*cryptoprov.Crypto\) \(\*Authority, error\)](<#NewAuthority>)
   - [func \(s \*Authority\) AddIssuer\(issuer \*Issuer\) error](<#Authority.AddIssuer>)
@@ -47,6 +49,7 @@ LoadConfig reads issuers and certificate profiles from YAML or JSON, NewAuthorit
   - [func \(p \*CertProfile\) Validate\(\) error](<#CertProfile.Validate>)
 - [type Config](<#Config>)
   - [func LoadConfig\(path string\) \(\*Config, error\)](<#LoadConfig>)
+  - [func ParseConfig\(name string, data \[\]byte, expander \*configloader.Expander\) \(\*Config, error\)](<#ParseConfig>)
   - [func \(c \*Config\) Copy\(\) \*Config](<#Config.Copy>)
   - [func \(c \*Config\) DefaultCertProfile\(\) \*CertProfile](<#Config.DefaultCertProfile>)
   - [func \(c \*Config\) Validate\(\) error](<#Config.Validate>)
@@ -68,6 +71,7 @@ LoadConfig reads issuers and certificate profiles from YAML or JSON, NewAuthorit
   - [func \(ca \*Issuer\) OcspExpiry\(\) time.Duration](<#Issuer.OcspExpiry>)
   - [func \(ca \*Issuer\) OcspURL\(\) string](<#Issuer.OcspURL>)
   - [func \(ca \*Issuer\) PEM\(\) string](<#Issuer.PEM>)
+  - [func \(ca \*Issuer\) Preview\(raReq csr.SignRequest\) \(\*x509.Certificate, error\)](<#Issuer.Preview>)
   - [func \(ca \*Issuer\) Profile\(name string\) \*CertProfile](<#Issuer.Profile>)
   - [func \(ca \*Issuer\) Profiles\(\) map\[string\]\*CertProfile](<#Issuer.Profiles>)
   - [func \(ca \*Issuer\) Sign\(ctx context.Context, raReq csr.SignRequest\) \(\*x509.Certificate, \[\]byte, error\)](<#Issuer.Sign>)
@@ -139,7 +143,7 @@ var OCSPStatusCode = map[string]int{
 ```
 
 <a name="NewRoot"></a>
-## func [NewRoot](<https://github.com/effective-security/xpki/blob/main/authority/root.go#L14>)
+## func [NewRoot](<https://github.com/effective-security/xpki/blob/main/authority/root.go#L15>)
 
 ```go
 func NewRoot(ctx context.Context, profile string, cfg *Config, provider cryptoprov.Provider, req *csr.CertificateRequest) (certPEM, csrPEM, key []byte, err error)
@@ -156,8 +160,19 @@ func OCSPReasonStringToCode(reason string) (reasonCode int, err error)
 
 OCSPReasonStringToCode tries to convert a reason string to an integer code
 
+<a name="PreviewRoot"></a>
+## func [PreviewRoot](<https://github.com/effective-security/xpki/blob/main/authority/preview.go#L59>)
+
+```go
+func PreviewRoot(profile string, cfg *Config, req *csr.CertificateRequest) (*x509.Certificate, error)
+```
+
+PreviewRoot returns the certificate that NewRoot would create for req, or the error that refuses it, without a signature and without the key of the root: no provider is needed.
+
+It is as Issuer.Preview says, and as the key is not made yet, these are not the ones of the root either: PublicKey, which is a key of the algorithm and the size of req nobody has the private key of, the key identifiers, and the signature algorithm for a key of a provider that has one of its own \(csr.SignatureAlgorithmer\).
+
 <a name="AIAConfig"></a>
-## type [AIAConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L92-L126>)
+## type [AIAConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L105-L139>)
 
 AIAConfig contains AIA configuration info
 
@@ -200,7 +215,7 @@ type AIAConfig struct {
 ```
 
 <a name="AIAConfig.Copy"></a>
-### func \(\*AIAConfig\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L143>)
+### func \(\*AIAConfig\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L196>)
 
 ```go
 func (c *AIAConfig) Copy() *AIAConfig
@@ -209,7 +224,7 @@ func (c *AIAConfig) Copy() *AIAConfig
 Copy returns new copy
 
 <a name="AIAConfig.DelegatedOCSPKey"></a>
-### func \(\*AIAConfig\) [DelegatedOCSPKey](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L159>)
+### func \(\*AIAConfig\) [DelegatedOCSPKey](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L212>)
 
 ```go
 func (c *AIAConfig) DelegatedOCSPKey() (algo string, size int)
@@ -218,7 +233,7 @@ func (c *AIAConfig) DelegatedOCSPKey() (algo string, size int)
 DelegatedOCSPKey returns the algorithm and size of the key generated for the delegated OCSP responder: ECDSA P\-256 unless DelegatedOCSPKeyAlgo is set.
 
 <a name="AIAConfig.GetCRLExpiry"></a>
-### func \(\*AIAConfig\) [GetCRLExpiry](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L172>)
+### func \(\*AIAConfig\) [GetCRLExpiry](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L225>)
 
 ```go
 func (c *AIAConfig) GetCRLExpiry() time.Duration
@@ -227,7 +242,7 @@ func (c *AIAConfig) GetCRLExpiry() time.Duration
 GetCRLExpiry specifies value in 72h format for duration of CRL next update time
 
 <a name="AIAConfig.GetCRLRenewal"></a>
-### func \(\*AIAConfig\) [GetCRLRenewal](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L188>)
+### func \(\*AIAConfig\) [GetCRLRenewal](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L241>)
 
 ```go
 func (c *AIAConfig) GetCRLRenewal() time.Duration
@@ -236,13 +251,22 @@ func (c *AIAConfig) GetCRLRenewal() time.Duration
 GetCRLRenewal specifies value in 8h format for duration of CRL renewal before next update time
 
 <a name="AIAConfig.GetOCSPExpiry"></a>
-### func \(\*AIAConfig\) [GetOCSPExpiry](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L180>)
+### func \(\*AIAConfig\) [GetOCSPExpiry](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L233>)
 
 ```go
 func (c *AIAConfig) GetOCSPExpiry() time.Duration
 ```
 
 GetOCSPExpiry specifies value in 8h format for duration of OCSP next update time
+
+<a name="AIAConfig.UnmarshalJSON"></a>
+### func \(\*AIAConfig\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L164>)
+
+```go
+func (c *AIAConfig) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON reads the configuration; a duration is a string such as "72h", as in YAML and TOML, or a number of nanoseconds.
 
 <a name="Authority"></a>
 ## type [Authority](<https://github.com/effective-security/xpki/blob/main/authority/authority.go#L30-L41>)
@@ -368,7 +392,7 @@ func (s *Authority) Profiles() map[string]*CertProfile
 Profiles returns a copy of the profiles map. The caller owns the map; the profiles are shared and must not be modified.
 
 <a name="CAConfig"></a>
-## type [CAConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L40-L49>)
+## type [CAConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L53-L62>)
 
 CAConfig contains configuration info for CA
 
@@ -386,7 +410,7 @@ type CAConfig struct {
 ```
 
 <a name="CAConstraint"></a>
-## type [CAConstraint](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L280-L283>)
+## type [CAConstraint](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L333-L336>)
 
 CAConstraint specifies various CA constraints on the signed certificate. CAConstraint would verify against \(and override\) the CA extensions in the given CSR.
 
@@ -398,7 +422,7 @@ type CAConstraint struct {
 ```
 
 <a name="CertProfile"></a>
-## type [CertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L196-L275>)
+## type [CertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L249-L328>)
 
 CertProfile provides certificate profile
 
@@ -486,7 +510,7 @@ type CertProfile struct {
 ```
 
 <a name="CertProfile.AllowedExtensionsStrings"></a>
-### func \(\*CertProfile\) [AllowedExtensionsStrings](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L293>)
+### func \(\*CertProfile\) [AllowedExtensionsStrings](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L346>)
 
 ```go
 func (p *CertProfile) AllowedExtensionsStrings() []string
@@ -495,7 +519,7 @@ func (p *CertProfile) AllowedExtensionsStrings() []string
 AllowedExtensionsStrings returns slice of strings
 
 <a name="CertProfile.Copy"></a>
-### func \(\*CertProfile\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L286>)
+### func \(\*CertProfile\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L339>)
 
 ```go
 func (p *CertProfile) Copy() *CertProfile
@@ -504,7 +528,7 @@ func (p *CertProfile) Copy() *CertProfile
 Copy returns new copy
 
 <a name="CertProfile.FindExtension"></a>
-### func \(\*CertProfile\) [FindExtension](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L562>)
+### func \(\*CertProfile\) [FindExtension](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L677>)
 
 ```go
 func (p *CertProfile) FindExtension(oid asn1.ObjectIdentifier) *csr.X509Extension
@@ -513,7 +537,7 @@ func (p *CertProfile) FindExtension(oid asn1.ObjectIdentifier) *csr.X509Extensio
 FindExtension returns extension, or nil
 
 <a name="CertProfile.IsAllowed"></a>
-### func \(\*CertProfile\) [IsAllowed](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L302>)
+### func \(\*CertProfile\) [IsAllowed](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L355>)
 
 ```go
 func (p *CertProfile) IsAllowed(role string) bool
@@ -522,7 +546,7 @@ func (p *CertProfile) IsAllowed(role string) bool
 IsAllowed returns true, if a role is allowed to request this profile
 
 <a name="CertProfile.IsAllowedExtention"></a>
-### func \(\*CertProfile\) [IsAllowedExtention](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L482>)
+### func \(\*CertProfile\) [IsAllowedExtention](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L597>)
 
 ```go
 func (p *CertProfile) IsAllowedExtention(oid csr.OID) bool
@@ -531,7 +555,7 @@ func (p *CertProfile) IsAllowedExtention(oid csr.OID) bool
 IsAllowedExtention returns true if a SignRequest may supply the extension. An empty AllowedExtensions allows every extension from the trusted RA.
 
 <a name="CertProfile.Usages"></a>
-### func \(\*CertProfile\) [Usages](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L607>)
+### func \(\*CertProfile\) [Usages](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L725>)
 
 ```go
 func (p *CertProfile) Usages() (ku x509.KeyUsage, eku []x509.ExtKeyUsage, unk []string)
@@ -540,7 +564,7 @@ func (p *CertProfile) Usages() (ku x509.KeyUsage, eku []x509.ExtKeyUsage, unk []
 Usages parses the list of key uses in the profile, translating them to a list of X.509 key usages and extended key usages. The unknown uses are collected into a slice that is also returned.
 
 <a name="CertProfile.Validate"></a>
-### func \(\*CertProfile\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L391>)
+### func \(\*CertProfile\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L506>)
 
 ```go
 func (p *CertProfile) Validate() error
@@ -549,7 +573,7 @@ func (p *CertProfile) Validate() error
 Validate returns an error if the profile is invalid
 
 <a name="Config"></a>
-## type [Config](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L34-L37>)
+## type [Config](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L47-L50>)
 
 Config provides configuration for Certification Authority
 
@@ -561,16 +585,35 @@ type Config struct {
 ```
 
 <a name="LoadConfig"></a>
-### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L315>)
+### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L371>)
 
 ```go
 func LoadConfig(path string) (*Config, error)
 ```
 
-LoadConfig loads the configuration file stored at the path and returns the configuration.
+LoadConfig loads the configuration file stored at the path: JSON, TOML or YAML by its extension \(.json, .toml, any other is YAML\). Variables of the environment in the path are replaced, and so are those in the values, with env://, file:// and secret:// \(configloader.Expander\); ParseConfig reads a configuration without that.
+
+<a name="ParseConfig"></a>
+### func [ParseConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L402>)
+
+```go
+func ParseConfig(name string, data []byte, expander *configloader.Expander) (*Config, error)
+```
+
+ParseConfig returns the configuration with the content data, checked as LoadConfig checks it. name is the name of the file of the content, which is not read: its extension selects the format.
+
+expander replaces the variables and the env://, file:// and secret:// values. Without one, nil, every value is what data says, and the configuration depends on data only. To replace variables of the environment and fail on a value from a file or a secret store:
+
+```
+cfg, err := authority.ParseConfig(name, data, &configloader.Expander{
+	ReadFile: configloader.FilesIn(),
+})
+```
+
+The expander is not modified. $\{ISSUER\_ID\}, which is a template of the AIA URLs, is kept in its other form, :ISSUER\_ID, unless the expander or the environment has a value for it.
 
 <a name="Config.Copy"></a>
-### func \(\*Config\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L129>)
+### func \(\*Config\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L182>)
 
 ```go
 func (c *Config) Copy() *Config
@@ -579,7 +622,7 @@ func (c *Config) Copy() *Config
 Copy returns new copy
 
 <a name="Config.DefaultCertProfile"></a>
-### func \(\*Config\) [DefaultCertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L386>)
+### func \(\*Config\) [DefaultCertProfile](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L501>)
 
 ```go
 func (c *Config) DefaultCertProfile() *CertProfile
@@ -588,7 +631,7 @@ func (c *Config) DefaultCertProfile() *CertProfile
 DefaultCertProfile returns default CertProfile
 
 <a name="Config.Validate"></a>
-### func \(\*Config\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L573>)
+### func \(\*Config\) [Validate](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L688>)
 
 ```go
 func (c *Config) Validate() error
@@ -760,6 +803,17 @@ func (ca *Issuer) PEM() string
 
 PEM returns PEM encoded certs for the issuer
 
+<a name="Issuer.Preview"></a>
+### func \(\*Issuer\) [Preview](<https://github.com/effective-security/xpki/blob/main/authority/preview.go#L38>)
+
+```go
+func (ca *Issuer) Preview(raReq csr.SignRequest) (*x509.Certificate, error)
+```
+
+Preview returns the certificate that Sign would issue for raReq, or the error of the rule that refuses it, without a signature: the key of the CA is not used, only its public key.
+
+The certificate has what Sign gives it, every extension in its order included, but two things that Sign makes anew: the serial number, and the validity, which depends on the time of the call. Its Signature is empty, and so is the one in Raw: it shows what would be signed and is valid nowhere.
+
 <a name="Issuer.Profile"></a>
 ### func \(\*Issuer\) [Profile](<https://github.com/effective-security/xpki/blob/main/authority/issuer.go#L188>)
 
@@ -833,7 +887,7 @@ func (ca *Issuer) VerifyProof(data []byte, proof string) error
 VerifyProof verifies the signature
 
 <a name="IssuerConfig"></a>
-## type [IssuerConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L52-L89>)
+## type [IssuerConfig](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L65-L102>)
 
 IssuerConfig contains configuration info for the issuing certificate
 
@@ -879,7 +933,7 @@ type IssuerConfig struct {
 ```
 
 <a name="IssuerConfig.Copy"></a>
-### func \(\*IssuerConfig\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L136>)
+### func \(\*IssuerConfig\) [Copy](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L189>)
 
 ```go
 func (c *IssuerConfig) Copy() *IssuerConfig
@@ -888,7 +942,7 @@ func (c *IssuerConfig) Copy() *IssuerConfig
 Copy returns new copy
 
 <a name="IssuerConfig.GetDisabled"></a>
-### func \(\*IssuerConfig\) [GetDisabled](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L167>)
+### func \(\*IssuerConfig\) [GetDisabled](<https://github.com/effective-security/xpki/blob/main/authority/config.go#L220>)
 
 ```go
 func (c *IssuerConfig) GetDisabled() bool

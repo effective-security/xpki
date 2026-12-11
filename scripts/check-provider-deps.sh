@@ -23,7 +23,11 @@ set -euo pipefail
 MODULE=$(go list -m)
 
 AWS_SDK='^github\.com/aws/'
-GCP_SDK='^(cloud\.google\.com|google\.golang\.org|github\.com/googleapis)/|^github\.com/google/s2a-go'
+# google.golang.org/protobuf is not listed: it is the runtime of Protocol
+# Buffers, which packages that know nothing of GCP import too, such as
+# effective-security/x/enum (behind x/values and x/ctl). Every package of the
+# SDK that makes a request depends on one of these.
+GCP_SDK='^(cloud\.google\.com|google\.golang\.org/(api|genproto|grpc)|github\.com/googleapis)/|^google\.golang\.org/grpc$|^github\.com/google/s2a-go'
 PKCS11_SDK='^github\.com/miekg/pkcs11'
 
 # The packages that may link an SDK: the providers, the loader of all of

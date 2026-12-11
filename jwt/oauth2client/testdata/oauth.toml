@@ -1,0 +1,17 @@
+[[clients]]
+auth_url = 'https://github.com/login/oauth/authorize'
+client_id = 'client5678'
+client_secret = 'secret6789'
+provider_id = 'github'
+scopes = ['user', 'repo']
+
+[[clients]]
+audience = 'custom.com'
+auth_url = 'https://github.com/login/oauth/authorize'
+client_id = 'client5678'
+client_secret = 'secret6789'
+domains = ['custom.com']
+emails = ['denis@customalias.com']
+prompt = 'consent'
+provider_id = 'custom'
+scopes = ['user', 'repo']

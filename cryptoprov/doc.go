@@ -14,7 +14,7 @@
 // RSA, ECDSA or ML-DSA (FIPS 204, post-quantum); an ML-DSA signer signs
 // messages rather than digests, see MLDSASignerOptions.
 //
-// Configuration is a small JSON or YAML token config whose Manufacturer field
+// Configuration is a small JSON, YAML or TOML token config whose Manufacturer field
 // selects a loader registered with Register; provider packages register
 // themselves in init(), so import them for side effects before calling Load.
 // LoadProviderFromConfig loads one provider from a TokenConfig that is not a

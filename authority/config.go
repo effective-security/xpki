@@ -3,6 +3,9 @@ package authority
 import (
 	"crypto/x509"
 	"encoding/asn1"
+	"encoding/json"
+	"maps"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -13,6 +16,7 @@ import (
 	"github.com/effective-security/x/configloader"
 	"github.com/effective-security/x/fileutil/resolve"
 	"github.com/effective-security/xpki/v2/csr"
+	"github.com/effective-security/xpki/v2/internal/configfile"
 	"github.com/effective-security/xpki/v2/oid"
 	"github.com/jinzhu/copier"
 )
@@ -20,6 +24,15 @@ import (
 // wildcardIssuer is the issuer_label of profiles shared by issuers that
 // list them in allowed_profiles.
 const wildcardIssuer = "*"
+
+const (
+	// issuerIDVariable is the name of the template variable of the AIA URLs
+	// that an issuer replaces with its Subject Key Identifier.
+	issuerIDVariable = "ISSUER_ID"
+	// issuerIDTemplate is the form of the variable that is not expanded
+	// when a configuration is loaded.
+	issuerIDTemplate = ":" + issuerIDVariable
+)
 
 var (
 	// DefaultCRLRenewal specifies default duration for CRL renewal
@@ -123,6 +136,46 @@ type AIAConfig struct {
 	// key: bits for RSA, the curve size for ECDSA, or the parameter set for
 	// ML-DSA (44, 65 or 87). It requires DelegatedOCSPKeyAlgo.
 	DelegatedOCSPKeySize int `json:"delegated_ocsp_key_size,omitempty" yaml:"delegated_ocsp_key_size,omitempty"`
+}
+
+// jsonDuration is a time.Duration in JSON: a string such as "72h", as in YAML
+// and TOML, or the number of nanoseconds that encoding/json writes.
+type jsonDuration time.Duration
+
+// UnmarshalJSON reads the duration.
+func (d *jsonDuration) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || data[0] != '"' {
+		return errors.WithStack(json.Unmarshal(data, (*time.Duration)(d)))
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return errors.WithStack(err)
+	}
+	val, err := time.ParseDuration(text)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	*d = jsonDuration(val)
+	return nil
+}
+
+// UnmarshalJSON reads the configuration; a duration is a string such as "72h",
+// as in YAML and TOML, or a number of nanoseconds.
+func (c *AIAConfig) UnmarshalJSON(data []byte) error {
+	// the fields of the outer struct shadow those of the embedded one
+	type fields AIAConfig
+	raw := struct {
+		*fields
+		CRLExpiry  *jsonDuration `json:"crl_expiry"`
+		OCSPExpiry *jsonDuration `json:"ocsp_expiry"`
+		CRLRenewal *jsonDuration `json:"crl_renewal"`
+	}{
+		fields:     (*fields)(c),
+		CRLExpiry:  (*jsonDuration)(&c.CRLExpiry),
+		OCSPExpiry: (*jsonDuration)(&c.OCSPExpiry),
+		CRLRenewal: (*jsonDuration)(&c.CRLRenewal),
+	}
+	return errors.WithStack(json.Unmarshal(data, &raw))
 }
 
 // Copy returns new copy
@@ -310,23 +363,59 @@ func (p *CertProfile) IsAllowed(role string) bool {
 	return true
 }
 
-// LoadConfig loads the configuration file stored at the path
-// and returns the configuration.
+// LoadConfig loads the configuration file stored at the path: JSON, TOML or
+// YAML by its extension (.json, .toml, any other is YAML). Variables of the
+// environment in the path are replaced, and so are those in the values, with
+// env://, file:// and secret:// (configloader.Expander); ParseConfig
+// reads a configuration without that.
 func LoadConfig(path string) (*Config, error) {
 	if path == "" {
 		return nil, errors.New("invalid path")
 	}
 	path = resolve.ExpandPath(path)
 
-	var cfg = new(Config)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to unmarshal configuration: unable to read file")
+	}
+	return ParseConfig(path, data, &configloader.Expander{
+		SecretProvider: configloader.SecretProviderInstance,
+	})
+}
 
-	err := configloader.UnmarshalAndExpand(path, cfg)
+// ParseConfig returns the configuration with the content data, checked as
+// LoadConfig checks it. name is the name of the file of the content, which
+// is not read: its extension selects the format.
+//
+// expander replaces the variables and the env://, file:// and secret://
+// values. Without one, nil, every value is what data says, and the
+// configuration depends on data only. To replace variables of the environment
+// and fail on a value from a file or a secret store:
+//
+//	cfg, err := authority.ParseConfig(name, data, &configloader.Expander{
+//		ReadFile: configloader.FilesIn(),
+//	})
+//
+// The expander is not modified. ${ISSUER_ID}, which is a template of the AIA
+// URLs, is kept in its other form, :ISSUER_ID, unless the expander or the
+// environment has a value for it.
+func ParseConfig(name string, data []byte, expander *configloader.Expander) (*Config, error) {
+	cfg := new(Config)
+
+	err := configfile.Unmarshal(name, data, cfg)
+	if err == nil && expander != nil {
+		err = withIssuerID(expander).ExpandAll(cfg)
+	}
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to unmarshal configuration")
 	}
 
 	if len(cfg.Profiles) == 0 {
 		return nil, errors.New("no \"profiles\" configuration present")
+	}
+
+	if err = cfg.checkProfiles(); err != nil {
+		return nil, err
 	}
 
 	if cfg.Authority != nil {
@@ -367,6 +456,32 @@ func LoadConfig(path string) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// withIssuerID returns a copy of expander that keeps ${ISSUER_ID}, which an
+// issuer replaces in its URLs, as :ISSUER_ID: an unknown variable would be
+// replaced with an empty string.
+func withIssuerID(expander *configloader.Expander) *configloader.Expander {
+	res := *expander
+	if _, ok := res.Variables[issuerIDVariable]; ok || os.Getenv(issuerIDVariable) != "" {
+		return &res
+	}
+	res.Variables = maps.Clone(res.Variables)
+	if res.Variables == nil {
+		res.Variables = map[string]string{}
+	}
+	res.Variables[issuerIDVariable] = issuerIDTemplate
+	return &res
+}
+
+// checkProfiles rejects a profile that is null in the configuration.
+func (c *Config) checkProfiles() error {
+	for name, profile := range c.Profiles {
+		if profile == nil {
+			return errors.Errorf("empty profile: %s", name)
+		}
+	}
+	return nil
 }
 
 // issuerHasProfile reports whether the profile applies to the issuer:
@@ -571,7 +686,10 @@ func (p *CertProfile) FindExtension(oid asn1.ObjectIdentifier) *csr.X509Extensio
 
 // Validate returns an error if the configuration is invalid
 func (c *Config) Validate() error {
-	var err error
+	err := c.checkProfiles()
+	if err != nil {
+		return err
+	}
 
 	issuers := map[string]bool{}
 	count := 0

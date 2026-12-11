@@ -65,3 +65,73 @@ func Test_LoadTokenConfig_PinFileTrimmed(t *testing.T) {
 	assert.Equal(t, " s3 cret ", c.Pin())
 	assert.Equal(t, "unittest", c.TokenLabel())
 }
+
+// TestLoadTokenConfig_Formats loads one token configuration from each format;
+// the PIN is in a file next to it.
+func TestLoadTokenConfig_Formats(t *testing.T) {
+	t.Parallel()
+
+	want, err := cryptoprov.LoadTokenConfig("testdata/inmem_testprov.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, "inmem", want.Manufacturer())
+	assert.Equal(t, "20764350726", want.TokenSerial())
+	assert.Equal(t, "inmem_unittest", want.TokenLabel())
+	assert.NotContains(t, want.Pin(), "file:")
+
+	for _, ext := range []string{"json", "toml"} {
+		c, err := cryptoprov.LoadTokenConfig("testdata/inmem_testprov." + ext)
+		require.NoError(t, err, ext)
+		assert.Equal(t, want, c, ext)
+	}
+
+	// a value is not expanded: a PIN may have any characters
+	dir := t.TempDir()
+	const pin = "a${HOME}$b"
+	for name, body := range map[string]string{
+		"c.JSON": `{"Manufacturer": "x", "Pin": "` + pin + `"}`,
+		"c.yml":  "manufacturer: x\npin: " + pin + "\n",
+		"c.toml": "manufacturer = 'x'\npin = '" + pin + "'\n",
+	} {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(path, []byte(body), 0600))
+		c, err := cryptoprov.LoadTokenConfig(path)
+		require.NoError(t, err, name)
+		assert.Equal(t, "x", c.Manufacturer(), name)
+		assert.Equal(t, pin, c.Pin(), name)
+	}
+}
+
+// Keys that a token configuration does not have are ignored, as the keys of
+// the JSON form in YAML.
+func TestLoadTokenConfig_UnknownKeys(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "c.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("Manufacturer: x\n"), 0600))
+	c, err := cryptoprov.LoadTokenConfig(path)
+	require.NoError(t, err)
+	assert.Empty(t, c.Manufacturer())
+}
+
+func TestLoadTokenConfig_Errors(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name, body, err string
+	}{
+		{"empty.yaml", "", "empty token configuration: "},
+		{"empty.toml", "", "empty token configuration: "},
+		{"empty.json", "{}", "empty token configuration: "},
+		{"bad.json", "{", "failed to decode file: " + filepath.Join(dir, "bad.json") + ": unable parse JSON: "},
+		{"bad.yaml", "pin: [", "unable parse YAML: "},
+		{"bad.toml", "pin = ", "unable parse TOML: "},
+		{"pin.toml", "manufacturer = 'x'\npin = 'file:missing.txt'\n", "unable to load PIN for configuration: "},
+	} {
+		path := filepath.Join(dir, tc.name)
+		require.NoError(t, os.WriteFile(path, []byte(tc.body), 0600))
+		c, err := cryptoprov.LoadTokenConfig(path)
+		assert.ErrorContains(t, err, tc.err, tc.name)
+		assert.Nil(t, c, tc.name)
+	}
+}

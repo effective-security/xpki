@@ -244,7 +244,7 @@ type KeyIdentifier interface {
 ```
 
 <a name="Option"></a>
-## type [Option](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L23>)
+## type [Option](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L19>)
 
 Option configures Init and ConfigureFromFile.
 
@@ -253,7 +253,7 @@ type Option func(*options)
 ```
 
 <a name="WithMaxSessions"></a>
-### func [WithMaxSessions](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L33>)
+### func [WithMaxSessions](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L29>)
 
 ```go
 func WithMaxSessions(n int) Option
@@ -285,7 +285,7 @@ type PKCS11Lib struct {
 ```
 
 <a name="ConfigureFromFile"></a>
-### func [ConfigureFromFile](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L207>)
+### func [ConfigureFromFile](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L157>)
 
 ```go
 func ConfigureFromFile(configLocation string, opts ...Option) (*PKCS11Lib, error)
@@ -294,7 +294,7 @@ func ConfigureFromFile(configLocation string, opts ...Option) (*PKCS11Lib, error
 ConfigureFromFile loads a token configuration with LoadTokenConfig and opens it with Init; opts and the returned PKCS11Lib are as for Init.
 
 <a name="Init"></a>
-### func [Init](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L123>)
+### func [Init](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L73>)
 
 ```go
 func Init(config TokenConfig, opts ...Option) (_ *PKCS11Lib, err error)
@@ -929,7 +929,7 @@ func (s *SlotTokenInfo) SlotID() uint
 SlotID is ID of the slot
 
 <a name="TokenConfig"></a>
-## type [TokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L47-L69>)
+## type [TokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L43-L65>)
 
 TokenConfig holds PKCS\#11 configuration information.
 
@@ -964,13 +964,13 @@ type TokenConfig interface {
 ```
 
 <a name="LoadTokenConfig"></a>
-### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L220>)
+### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L171>)
 
 ```go
 func LoadTokenConfig(filename string) (TokenConfig, error)
 ```
 
-LoadTokenConfig loads PKCS\#11 token configuration
+LoadTokenConfig loads PKCS\#11 token configuration from a file: JSON, TOML or YAML, see cryptoprov.LoadTokenConfig.
 
 <a name="TokenInfo"></a>
 ## type [TokenInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L79>)

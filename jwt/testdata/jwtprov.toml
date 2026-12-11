@@ -1,0 +1,11 @@
+issuer = 'trusty-dev.com'
+kid = 0
+token_expiry = '12h'
+
+[[keys]]
+id = 0
+seed = 'kjshkfrjhqlkjewflkewhrhvwjevwnerwercwkermcw'
+
+[[keys]]
+id = 1
+seed = 'eworvcwbevcwvczshdcwevkjnsdfkjvnlstvbserbvw'

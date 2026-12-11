@@ -3,14 +3,10 @@
 package crypto11
 
 import (
-	"encoding/json"
-	"os"
-	"strings"
-
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xlog"
+	"github.com/effective-security/xpki/v2/cryptoprov"
 	pkcs11 "github.com/miekg/pkcs11"
-	"go.yaml.in/yaml/v3"
 )
 
 var logger = xlog.NewPackageLogger("github.com/effective-security/xpki", "crypto11")
@@ -66,52 +62,6 @@ type TokenConfig interface {
 
 	// Comma separated key=value pair of attributes(e.g. "ServiceName=x,UserName=y")
 	Attributes() string
-}
-
-type config struct {
-	Man    string `json:"Manufacturer" yaml:"manufacturer"`
-	Mod    string `json:"Model"        yaml:"model"`
-	Dir    string `json:"Path"         yaml:"path"`
-	Serial string `json:"TokenSerial"  yaml:"token_serial"`
-	Label  string `json:"TokenLabel"   yaml:"token_label"`
-	Pwd    string `json:"Pin"          yaml:"pin"`
-	Attrs  string `json:"Attributes"   yaml:"attributes"`
-}
-
-// Manufacturer name of the manufacturer
-func (c *config) Manufacturer() string {
-	return c.Man
-}
-
-// Model name of the device
-func (c *config) Model() string {
-	return c.Mod
-}
-
-// Full path to PKCS#11 library
-func (c *config) Path() string {
-	return c.Dir
-}
-
-// Token serial number
-func (c *config) TokenSerial() string {
-	return c.Serial
-}
-
-// Token label
-func (c *config) TokenLabel() string {
-	return c.Label
-}
-
-// Pin is a secret to access the token.
-// If it's prefixed with `file:`, then it will be loaded from the file.
-func (c *config) Pin() string {
-	return c.Pwd
-}
-
-// Comma separated key=value pair of attributes(e.g. "ServiceName=x,UserName=y")
-func (c *config) Attributes() string {
-	return c.Attrs
 }
 
 // Init configures PKCS#11 from a TokenConfig, opens the token slot and
@@ -216,38 +166,8 @@ func ConfigureFromFile(configLocation string, opts ...Option) (*PKCS11Lib, error
 	return lib, nil
 }
 
-// LoadTokenConfig loads PKCS#11 token configuration
+// LoadTokenConfig loads PKCS#11 token configuration from a file: JSON, TOML
+// or YAML, see cryptoprov.LoadTokenConfig.
 func LoadTokenConfig(filename string) (TokenConfig, error) {
-	cfr, err := os.Open(filename)
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-	defer func() {
-		_ = cfr.Close()
-	}()
-	tokenConfig := new(config)
-
-	if strings.HasSuffix(filename, ".json") {
-		err = json.NewDecoder(cfr).Decode(tokenConfig)
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-	} else {
-		err = yaml.NewDecoder(cfr).Decode(tokenConfig)
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-	}
-
-	pin := tokenConfig.Pin()
-	if strings.HasPrefix(pin, "file:") {
-		pb, err := os.ReadFile(strings.TrimPrefix(pin, "file:"))
-		if err != nil {
-			return nil, errors.WithStack(err)
-		}
-		// only line endings are stripped so a PIN containing spaces is kept intact
-		tokenConfig.Pwd = strings.TrimRight(string(pb), "\r\n")
-	}
-
-	return tokenConfig, nil
+	return cryptoprov.LoadTokenConfig(filename)
 }

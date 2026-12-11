@@ -22,7 +22,7 @@ pkcs11_manufacturers:
   - Utimaco
 ```
 
-JSON has the same keys. Load reads the file and loads the providers:
+JSON and TOML have the same keys. Load reads the file and loads the providers:
 
 ```
 crypto, err := loader.Load("/etc/myapp/crypto.yaml")
@@ -59,7 +59,7 @@ for _, p := range loader.Providers() {
 
 
 <a name="FromConfig"></a>
-## func [FromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L116>)
+## func [FromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L104>)
 
 ```go
 func FromConfig(cfg *CryptoConfig) (*cryptoprov.Crypto, error)
@@ -70,7 +70,7 @@ FromConfig loads the providers of cfg: it registers the PKCS\#11 loader under cf
 The registrations are process\-global and stay when the load fails. A build that leaves a provider out \(see cryptoprov.ErrProviderExcluded\) fails here when cfg names a token of that provider.
 
 <a name="Load"></a>
-## func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L137>)
+## func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L125>)
 
 ```go
 func Load(filename string) (*cryptoprov.Crypto, error)
@@ -83,7 +83,7 @@ crypto, err := loader.Load("/etc/myapp/crypto.yaml")
 ```
 
 <a name="RegisterPKCS11"></a>
-## func [RegisterPKCS11](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L157>)
+## func [RegisterPKCS11](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L145>)
 
 ```go
 func RegisterPKCS11(manufacturers ...string) error
@@ -92,7 +92,7 @@ func RegisterPKCS11(manufacturers ...string) error
 RegisterPKCS11 registers crypto11.LoadProvider with cryptoprov.Register under each manufacturer name, so a token configuration with that Manufacturer loads a PKCS\#11 module. A name that is already registered keeps its loader, which makes the call safe to repeat and to make from several goroutines; "SoftHSM" is always registered by crypto11. An empty name, or the name of a provider of this module that is not PKCS\#11 \("AWSKMS", "GCPKMS", "inmem"\), is an error, and then no name is registered.
 
 <a name="CryptoConfig"></a>
-## type [CryptoConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L46-L62>)
+## type [CryptoConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L42-L58>)
 
 CryptoConfig is the configuration of the crypto providers of an application: the token configuration files to load and the manufacturer names of the PKCS\#11 tokens among them. An application reads it with LoadConfig, or embeds it in its own configuration and calls FromConfig.
 
@@ -117,13 +117,13 @@ type CryptoConfig struct {
 ```
 
 <a name="LoadConfig"></a>
-### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L70>)
+### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L66>)
 
 ```go
 func LoadConfig(filename string) (*CryptoConfig, error)
 ```
 
-LoadConfig reads a CryptoConfig from filename: JSON when the name ends with ".json", YAML otherwise. A field the configuration does not have is an error, so a misspelled key is not ignored. A relative location in Default or Providers is resolved against the directory of filename, so the configuration and its token configurations can move together; the in\-memory locations "" and "inmem" are kept as they are.
+LoadConfig reads a CryptoConfig from filename: JSON when the name ends with ".json", TOML with ".toml", YAML otherwise. A field the configuration does not have is an error, so a misspelled key is not ignored. A relative location in Default or Providers is resolved against the directory of filename, so the configuration and its token configurations can move together; the in\-memory locations "" and "inmem" are kept as they are.
 
 <a name="ProviderBuild"></a>
 ## type [ProviderBuild](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/build.go#L13-L27>)

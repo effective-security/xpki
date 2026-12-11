@@ -3,7 +3,7 @@
 ## Purpose and position
 
 `authority` is an in-process Certification Authority: it loads issuers and
-certificate profiles from YAML or JSON, builds `Issuer` objects whose
+certificate profiles from YAML, JSON or TOML, builds `Issuer` objects whose
 private keys come from `cryptoprov` (PEM or `pkcs11:` URI) and whose chains
 are verified by `certutil`, issues X.509 certificates from PEM CSRs under a
 named profile, signs OCSP responses directly or through a delegated
@@ -22,7 +22,7 @@ the structure and the reasons.
 
 ```mermaid
 flowchart TD
-    cfg["ca-config.yaml / .json<br/>Config{Authority{Issuers, root bundles}, Profiles}"] -->|LoadConfig + Validate| C[Config]
+    cfg["ca-config.yaml / .json / .toml<br/>Config{Authority{Issuers, root bundles}, Profiles}"] -->|LoadConfig + Validate| C[Config]
     C -->|NewAuthority| A["Authority<br/>immutable registry snapshot (atomic.Pointer):<br/>issuers by label, profile, SKID, key hash, name hash"]
     C -->|"NewIssuerWithBundles(cfg, *cryptoprov.Crypto)"| I["Issuer<br/>signer (crypto.Signer), sigAlgo, bundle,<br/>AIA/CRL/OCSP URLs, keyHash/nameHash, keyInfo,<br/>profiles (RWMutex), OCSP responders"]
     K["cryptoprov.Crypto.NewSignerFromFromFile<br/>(PEM or pkcs11: URI)"] --> I
@@ -41,6 +41,7 @@ flowchart TD
 | `Issuer.Sign`           | `issuer.go`     | The issuance pipeline: parse and verify CSR, copy permitted fields, merge RA subject, regex checks, extension precedence (profile > RA > CSR), `fillTemplate`, `x509.CreateCertificate`. |
 | OCSP responders         | `ocsp.go`       | `caResponder` (immutable) and a delegated responder (atomic snapshot, renewed one at a time apart from its callers, in a renewal call they share, in-memory key, P-256 by default, issued by `Sign` with the delegated profile). `SignOCSP` builds the response with `certutil.CreateOCSPResponse`. |
 | `NewRoot`, `Issuer.GenCert` | `root.go`, `util.go` | Bootstrap: generate a key through a `cryptoprov.Provider`, build a CSR with `csr`, self-sign (root) or sign with an issuer (GenCert), write files (`.key` 0600, existing files renamed `.bak`). |
+| `Issuer.Preview`, `PreviewRoot` | `preview.go` | What `Sign` and `NewRoot` would sign, for a review before the CA key is used. They run the same code up to `x509.CreateCertificate`, whose signer is a `tbsRecorder`: it keeps the TBSCertificate and refuses to sign. The result is parsed with an empty signature. A root has a placeholder public key of its algorithm and size, because its key is not made yet. |
 
 ## Main flow: issuing a certificate
 

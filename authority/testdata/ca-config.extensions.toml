@@ -1,0 +1,50 @@
+[profiles]
+[profiles.SHAKEN]
+allowed_extensions = ['subject alt name', '1.2.3.4.5']
+backdate = '30m'
+expiry = '8760h'
+usages = ['signing']
+
+[[profiles.SHAKEN.extensions]]
+id = 'tn auth list'
+
+[[profiles.SHAKEN.extensions.content]]
+spc = '0123'
+
+[[profiles.SHAKEN.extensions.content]]
+[profiles.SHAKEN.extensions.content.range]
+count = 100
+start = '12025550100'
+
+[[profiles.SHAKEN.extensions.content]]
+one = '12025550199'
+
+[[profiles.SHAKEN.extensions]]
+critical = true
+id = 'enhanced jwt claim constraints'
+
+[profiles.SHAKEN.extensions.content]
+must_exclude = ['div']
+must_include = ['rcd']
+
+[[profiles.SHAKEN.extensions.content.permitted_values]]
+claim = 'attest'
+values = ['"A"']
+
+[[profiles.SHAKEN.extensions]]
+id = '2.5.29.31'
+
+[[profiles.SHAKEN.extensions.content]]
+[[profiles.SHAKEN.extensions.content.crl_issuer]]
+dirname = 'O=STI-PA,C=US,CN=STI-PA CRL,ST=NJ,L=Bridgewater'
+
+[[profiles.SHAKEN.extensions.content.full_name]]
+uri = 'https://authenticate-api.iconectiv.com/download/v1/crl'
+
+[[profiles.SHAKEN.extensions]]
+content = ['status_request']
+id = 'tlsfeature'
+
+[[profiles.SHAKEN.extensions]]
+id = '1.2.3.4'
+value = 'hex:0500'

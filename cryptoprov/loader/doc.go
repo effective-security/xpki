@@ -21,7 +21,7 @@
 //	pkcs11_manufacturers:
 //	  - Utimaco
 //
-// JSON has the same keys. Load reads the file and loads the providers:
+// JSON and TOML have the same keys. Load reads the file and loads the providers:
 //
 //	crypto, err := loader.Load("/etc/myapp/crypto.yaml")
 //	if err != nil {
