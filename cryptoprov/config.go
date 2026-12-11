@@ -1,14 +1,14 @@
 package cryptoprov
 
 import (
-	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/cockroachdb/errors"
+	"github.com/effective-security/x/configloader"
 	"github.com/effective-security/xlog"
-	"go.yaml.in/yaml/v3"
 )
 
 // TokenConfig holds PKCS#11 configuration information.
@@ -52,6 +52,11 @@ type tokenConfig struct {
 	Attrs  string `json:"Attributes"   yaml:"attributes"`
 }
 
+// isEmpty reports whether the file had no field of a token configuration.
+func (c *tokenConfig) isEmpty() bool {
+	return *c == tokenConfig{}
+}
+
 // Manufacturer name of the manufacturer
 func (c *tokenConfig) Manufacturer() string {
 	return c.Man
@@ -88,30 +93,34 @@ func (c *tokenConfig) Attributes() string {
 	return c.Attrs
 }
 
-// LoadTokenConfig loads PKCS#11 token configuration
+// LoadTokenConfig loads a token configuration from a file: JSON, TOML or YAML
+// by its extension, as configloader.Unmarshal selects it (.json, .toml, any
+// other is YAML). TOML has the keys of YAML. The location "" or "inmem" is
+// the in-memory provider and no file.
+//
+// The PIN is read from a file when it has the prefix "file:"; a relative name
+// is looked for in the working directory, then in the directory of
+// filename. Nothing else is expanded: "$", "env://" or "secret://" in a value
+// is the value itself.
 func LoadTokenConfig(filename string) (TokenConfig, error) {
 	if filename == "" || filename == "inmem" {
 		return &tokenConfig{Man: "inmem"}, nil
 	}
 
-	cfr, err := os.Open(filename)
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-	defer func() {
-		_ = cfr.Close()
-	}()
 	tokenConfig := new(tokenConfig)
-
-	if strings.HasSuffix(filename, ".json") {
-		err = json.NewDecoder(cfr).Decode(tokenConfig)
-		if err != nil {
-			return nil, errors.WithMessagef(err, "failed to decode file: %s", filename)
+	err := configloader.Unmarshal(filename, tokenConfig)
+	if err != nil {
+		if pathErr := new(fs.PathError); errors.As(err, &pathErr) {
+			return nil, errors.WithStack(err)
 		}
-	} else {
-		err = yaml.NewDecoder(cfr).Decode(tokenConfig)
-		if err != nil {
-			return nil, errors.WithMessagef(err, "failed to decode file: %s", filename)
+		return nil, errors.WithMessagef(err, "failed to decode file: %s", filename)
+	}
+	if tokenConfig.isEmpty() {
+		// a file that has only other keys is not an error, one without any is
+		var keys map[string]any
+		err = configloader.Unmarshal(filename, &keys)
+		if err == nil && len(keys) == 0 {
+			return nil, errors.Errorf("empty token configuration: %s", filename)
 		}
 	}
 

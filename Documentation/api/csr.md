@@ -203,17 +203,17 @@ func DecodeCDP(val []byte) ([]string, error)
 DecodeCDP returns list of CDP
 
 <a name="DecodeProfile"></a>
-## func [DecodeProfile](<https://github.com/effective-security/xpki/blob/main/csr/profile.go#L41>)
+## func [DecodeProfile](<https://github.com/effective-security/xpki/blob/main/csr/profile.go#L35>)
 
 ```go
 func DecodeProfile(name string, data []byte, req *CertificateRequest) error
 ```
 
-DecodeProfile decodes a CSR profile, the CertificateRequest that a file such as the \-\-csr\-profile of hsm\-tool describes, from data into req. name is the name of the file data was read from: a name that ends in ".json" is JSON, any other YAML.
+DecodeProfile decodes a CSR profile, the CertificateRequest that a file such as the \-\-csr\-profile of hsm\-tool describes, from data into req. name is the name of the file data was read from: a name that ends in ".json" is JSON, in ".toml" TOML, any other YAML.
 
-Decoding is strict, so that a mistake in the file is not silently a certificate without the field: a key the request does not have is an error at every level \(the subject names, the key request, the extensions and their typed content\). In YAML the error names the line, and keys match exactly, so "C" under names is an error and not the country "c". In JSON, keys match regardless of case, as encoding/json matches them. An empty profile is an error, and so is a second YAML document with content or anything after the JSON value; a YAML stream that ends with an empty document \("\-\-\-" and nothing else\) is accepted.
+Decoding is strict, so that a mistake in the file is not silently a certificate without the field: a key the request does not have is an error at every level \(the subject names, the key request, the extensions and their typed content\). In YAML the error names the line. In YAML and TOML keys match exactly, so "C" under names is an error and not the country "c". In JSON, keys match regardless of case, as encoding/json matches them. An empty profile is an error, and so is a second YAML document with content or anything after the JSON value; a YAML stream that ends with an empty document \("\-\-\-" and nothing else\) is accepted.
 
-A field data does not set keeps the value it has in req, and a null clears it, so a caller sets its defaults first: hsm\-tool sets the key label of its flag and an ECDSA P\-256 signing key. The profile is not validated beyond its syntax: the key request and the subject alternative names are checked when the request is created.
+A field data does not set keeps the value it has in req, and a null, which TOML does not have, clears it, so a caller sets its defaults first: hsm\-tool sets the key label of its flag and an ECDSA P\-256 signing key. The profile is not validated beyond its syntax: the key request and the subject alternative names are checked when the request is created.
 
 <a name="DefaultSigAlgo"></a>
 ## func [DefaultSigAlgo](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L224>)

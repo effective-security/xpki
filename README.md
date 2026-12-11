@@ -50,7 +50,9 @@ go install github.com/effective-security/xpki/v2/cmd/xpki-tool@latest
 
 ### Crypto provider
 
-A provider is described by a small JSON or YAML token config. The
+A provider is described by a small token config: JSON (`.json`), TOML
+(`.toml`), or YAML (any other extension), as every configuration file and
+CSR profile of the module. TOML has the keys of YAML. The
 `Manufacturer` selects the registered loader; the remaining fields are
 provider specific. Import the provider package for its side-effect
 registration.

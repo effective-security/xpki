@@ -54,6 +54,7 @@ func TestLoadConfig(t *testing.T) {
 	for _, file := range []string{
 		"testdata/providers.json",
 		"testdata/providers.yaml",
+		"testdata/providers.toml",
 	} {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
@@ -144,6 +145,31 @@ func TestLoadConfig_Errors(t *testing.T) {
 			err:  "field pkcs11_manufacturer not found in type loader.CryptoConfig",
 		},
 		{
+			name: "unknown.toml",
+			body: "default = 'inmem'\npkcs11_manufacturer = ['Utimaco']\n",
+			err:  "field pkcs11_manufacturer not found in type loader.CryptoConfig",
+		},
+		{
+			name: "malformed.toml",
+			body: "providers = ['inmem'\n",
+			err:  "toml: ",
+		},
+		{
+			name: "empty.toml",
+			body: "",
+			err:  "empty crypto config",
+		},
+		{
+			name: "trailing.json",
+			body: `{"default":"inmem"} {}`,
+			err:  "unexpected data after the crypto config",
+		},
+		{
+			name: "second.yaml",
+			body: "default: inmem\n---\ndefault: other\n",
+			err:  "line 3: a crypto config has one YAML document",
+		},
+		{
 			name: "malformed.json",
 			body: `{"default":`,
 			err:  "unexpected EOF",
@@ -156,7 +182,7 @@ func TestLoadConfig_Errors(t *testing.T) {
 		{
 			name: "empty.yaml",
 			body: "",
-			err:  "EOF",
+			err:  "empty crypto config",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

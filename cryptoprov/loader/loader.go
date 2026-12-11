@@ -1,12 +1,9 @@
 package loader
 
 import (
-	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xlog"
@@ -15,15 +12,14 @@ import (
 	"github.com/effective-security/xpki/v2/cryptoprov/awskmscrypto"
 	"github.com/effective-security/xpki/v2/cryptoprov/gcpkmscrypto"
 	"github.com/effective-security/xpki/v2/cryptoprov/inmemcrypto"
-	"go.yaml.in/yaml/v3"
+	"github.com/effective-security/xpki/v2/internal/configfile"
 )
 
 var logger = xlog.NewPackageLogger("github.com/effective-security/xpki/cryptoprov", "loader")
 
 const (
-	// jsonExt is the suffix of a configuration file read as JSON; any other
-	// file is read as YAML, as cryptoprov.LoadTokenConfig does.
-	jsonExt = ".json"
+	// configKind names the configuration in the errors of its content.
+	configKind = "crypto config"
 	// inmemLocation is the token config location that cryptoprov.Load
 	// reads as the in-memory provider, as it does the empty location.
 	inmemLocation = "inmem"
@@ -62,7 +58,7 @@ type CryptoConfig struct {
 }
 
 // LoadConfig reads a CryptoConfig from filename: JSON when the name ends
-// with ".json", YAML otherwise. A field the configuration does not have is
+// with ".json", TOML with ".toml", YAML otherwise. A field the configuration does not have is
 // an error, so a misspelled key is not ignored. A relative location in
 // Default or Providers is resolved against the directory of filename, so
 // the configuration and its token configurations can move together; the
@@ -74,15 +70,7 @@ func LoadConfig(filename string) (*CryptoConfig, error) {
 	}
 
 	cfg := new(CryptoConfig)
-	if strings.HasSuffix(filename, jsonExt) {
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
-		err = dec.Decode(cfg)
-	} else {
-		dec := yaml.NewDecoder(bytes.NewReader(data))
-		dec.KnownFields(true)
-		err = dec.Decode(cfg)
-	}
+	err = configfile.UnmarshalStrict(filename, configKind, data, cfg)
 	if err != nil {
 		return nil, errors.Wrapf(err, "unable to decode crypto config %s", filename)
 	}

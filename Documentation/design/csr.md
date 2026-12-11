@@ -3,7 +3,7 @@
 ## Purpose and position
 
 `csr` holds the request vocabulary shared by the CA, the JWT package and
-the CLIs: what a certificate request looks like as JSON/YAML
+the CLIs: what a certificate request looks like as JSON/YAML/TOML
 (`CertificateRequest`, `KeyRequest`, `X509Subject`, `X509Extension`), what
 a registration authority sends to an issuer (`SignRequest`), and the code
 that turns a request into a key plus a PEM CSR through a

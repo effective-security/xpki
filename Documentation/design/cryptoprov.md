@@ -49,7 +49,7 @@ flowchart LR
 | `Crypto`             | `provider.go`           | Registry of loaded providers: one default plus lookup by manufacturer and model, and `Providers()`, the list of them. Resolves `pkcs11:` key URIs to a provider and a key. |
 | Loader registry      | `loader.go`             | Process-global map manufacturer → `ProviderLoader`, filled by backend `init()`; `LoadProvider`/`Load` turn config files into providers.                                                                                                                                      |
 | Application loader   | `loader/loader.go`      | `cryptoprov/loader`: one configuration file (`default`, `providers`, `pkcs11_manufacturers`) to a `*Crypto`. Imports every provider and registers `crypto11.LoadProvider` under the PKCS#11 vendor names the file lists. |
-| `TokenConfig`        | `config.go`             | The small JSON/YAML token file: manufacturer, model, module path, token serial/label, PIN (literal or `file:`), free-form `Attributes` for KMS options.                                                                                                                      |
+| `TokenConfig`        | `config.go`             | The small JSON/YAML/TOML token file: manufacturer, model, module path, token serial/label, PIN (literal or `file:`), free-form `Attributes` for KMS options.                                                                                                                      |
 | Key URI              | `uri.go`                | RFC 7512 `pkcs11:` URI parser. A private key is addressed by manufacturer, model, serial, token, `id` and `type=private`; the URI is what `ExportKey` returns for non-exportable keys and what issuer and JWT configs store in place of a PEM key.                           |
 | PEM / TLS helpers    | `utils.go`, `signer.go` | `LoadPrivateKey` accepts a PEM key or a key URI; `ParsePrivateKeyDER` accepts PKCS#8, PKCS#1 and SEC1; `TLSKeyPair` pairs a chain with either kind of key.                                                                                                                   |
 | AES-GCM helpers      | `gcm.go`                | `GcmEncrypt`/`GcmDecrypt` with a prefixed nonce, used by callers for small secrets.                                                                                                                                                                                          |
@@ -65,7 +65,7 @@ sequenceDiagram
     participant R as loader registry
     participant B as backend loader
     App->>L: Load(defaultCfg, [otherCfgs])
-    L->>L: LoadTokenConfig(file) (JSON by .json suffix, else YAML; "" or "inmem" = in-memory)
+    L->>L: LoadTokenConfig(file) (JSON by .json, TOML by .toml, else YAML; "" or "inmem" = in-memory)
     L->>R: loaders[cfg.Manufacturer()]
     R-->>L: ProviderLoader
     L->>B: loader(cfg)

@@ -93,6 +93,7 @@ func TestLoadConfigTypedExtensions(t *testing.T) {
 	for _, file := range []string{
 		typedProfilesConfig,
 		"testdata/ca-config.extensions.json",
+		"testdata/ca-config.extensions.toml",
 	} {
 		t.Run(filepath.Ext(file), func(t *testing.T) {
 			t.Parallel()

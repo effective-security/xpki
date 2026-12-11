@@ -1,0 +1,58 @@
+[profiles]
+[profiles.L1_CA]
+backdate = '30m'
+expiry = '43800h'
+usages = ['cert sign', 'crl sign']
+
+[profiles.L1_CA.ca_constraint]
+is_ca = true
+max_path_len = 1
+
+[profiles.L2_CA]
+backdate = '30m'
+expiry = '43800h'
+usages = ['cert sign', 'crl sign']
+
+[profiles.L2_CA.ca_constraint]
+is_ca = true
+max_path_len = 0
+
+[profiles.ROOT]
+backdate = '30m'
+expiry = '43800h'
+usages = ['cert sign', 'crl sign']
+
+[profiles.ROOT.ca_constraint]
+is_ca = true
+max_path_len = -1
+
+[profiles.SHAKEN_ROOT]
+backdate = '30m'
+expiry = '219150h'
+
+[profiles.SHAKEN_ROOT.ca_constraint]
+is_ca = true
+max_path_len = -1
+
+[[profiles.SHAKEN_ROOT.extensions]]
+critical = false
+id = '2.5.29.15'
+value = 'hex:03020204'
+
+[profiles.client]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+expiry = '168h'
+usages = ['signing', 'key encipherment', 'client auth', 'ipsec user']
+
+[profiles.peer]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+expiry = '168h'
+usages = ['signing', 'key encipherment', 'server auth', 'client auth', 'ipsec user', 'ipsec end system']
+
+[profiles.server]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+expiry = '168h'
+usages = ['signing', 'key encipherment', 'server auth', 'ipsec end system']

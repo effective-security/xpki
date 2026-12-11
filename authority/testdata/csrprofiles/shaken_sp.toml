@@ -1,0 +1,16 @@
+common_name = 'SHAKEN 1234'
+
+[[extensions]]
+critical = false
+id = 'tn auth list'
+
+[[extensions.content]]
+spc = '1234'
+
+[key]
+algo = 'ecdsa'
+size = 256
+
+[[names]]
+c = 'US'
+o = 'Example Telecom, Inc.'

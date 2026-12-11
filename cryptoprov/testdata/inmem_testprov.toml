@@ -1,0 +1,4 @@
+manufacturer = 'inmem'
+pin = 'file:inmem_pin.txt'
+token_label = 'inmem_unittest'
+token_serial = '20764350726'

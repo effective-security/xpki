@@ -67,6 +67,12 @@ func Test_Load(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 12*time.Hour, p.TokenExpiry())
 
+	cfgYAML, err := jwt.LoadProviderConfig("testdata/jwtprov.yaml")
+	require.NoError(t, err)
+	cfgTOML, err := jwt.LoadProviderConfig("testdata/jwtprov.toml")
+	require.NoError(t, err)
+	assert.Equal(t, cfgYAML, cfgTOML)
+
 	_, err = jwt.LoadProvider(t.Context(), "testdata/jwtprov-kms.yaml", nil)
 	assert.EqualError(t, err, "Crypto provider not provided to load private key")
 

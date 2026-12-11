@@ -10,7 +10,7 @@ invariants.
 
 ```mermaid
 flowchart LR
-    cfg["ca-config.yaml / .json"] -->|LoadConfig| C[Config]
+    cfg["ca-config.yaml / .json / .toml"] -->|LoadConfig| C[Config]
     C -->|"issuerHasProfile: profile → issuer"| IC["IssuerConfig.Profiles"]
     C -->|Validate| P["CertProfile.Validate: expiry, usages, regexes, extension OIDs"]
     IC -->|"NewAuthority → NewIssuerWithBundles"| I[Issuer]

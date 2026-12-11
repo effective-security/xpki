@@ -18,7 +18,7 @@ This package abstracts cryptographic operations to support:
 
 The package handles key generation, signing, encryption, and key management operations in a provider\-agnostic way, allowing applications to switch between different cryptographic backends without code changes. Keys are RSA, ECDSA or ML\-DSA \(FIPS 204, post\-quantum\); an ML\-DSA signer signs messages rather than digests, see MLDSASignerOptions.
 
-Configuration is a small JSON or YAML token config whose Manufacturer field selects a loader registered with Register; provider packages register themselves in init\(\), so import them for side effects before calling Load. LoadProviderFromConfig loads one provider from a TokenConfig that is not a file, such as a configuration read with LoadTokenConfig and wrapped to supply a PIN the operator typed. An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
+Configuration is a small JSON, YAML or TOML token config whose Manufacturer field selects a loader registered with Register; provider packages register themselves in init\(\), so import them for side effects before calling Load. LoadProviderFromConfig loads one provider from a TokenConfig that is not a file, such as a configuration read with LoadTokenConfig and wrapped to supply a PIN the operator typed. An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
 
 The build of a binary may leave out a provider that its source imports: the tags xpki\_without\_pkcs11 \(crypto11, which a build without cgo leaves out too\), xpki\_without\_aws \(awskmscrypto\) and xpki\_without\_gcp \(gcpkmscrypto\) replace the package with a stub that links nothing of its SDK. The stub keeps the loader registered, so a token config that names the provider fails in Load with ErrProviderExcluded and the reason. A build with no tag has every imported provider.
 
@@ -1225,13 +1225,15 @@ type TokenConfig interface {
 ```
 
 <a name="LoadTokenConfig"></a>
-### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L92>)
+### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L105>)
 
 ```go
 func LoadTokenConfig(filename string) (TokenConfig, error)
 ```
 
-LoadTokenConfig loads PKCS\#11 token configuration
+LoadTokenConfig loads a token configuration from a file: JSON, TOML or YAML by its extension, as configloader.Unmarshal selects it \(.json, .toml, any other is YAML\). TOML has the keys of YAML. The location "" or "inmem" is the in\-memory provider and no file.
+
+The PIN is read from a file when it has the prefix "file:"; a relative name is looked for in the working directory, then in the directory of filename. Nothing else is expanded: "$", "env://" or "secret://" in a value is the value itself.
 
 <a name="ParseTokenURI"></a>
 ### func [ParseTokenURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L286>)

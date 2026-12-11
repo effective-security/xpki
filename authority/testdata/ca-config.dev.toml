@@ -1,0 +1,80 @@
+[authority]
+[[authority.issuers]]
+ca_bundle = '/tmp/xpki/certs/l1_ca.pem'
+cert = '/tmp/xpki/certs/l2_ca.pem'
+key = '/tmp/xpki/certs/l2_ca.key'
+label = 'TrustyCA'
+root_bundle = '/tmp/xpki/certs/root_ca.pem'
+type = 'trusty'
+
+[authority.issuers.aia]
+crl_url = 'http://localhost:7880/v1/crl/${ISSUER_ID}'
+issuer_url = 'http://localhost:7880/v1/cert/${ISSUER_ID}'
+ocsp_url = 'http://localhost:7880/v1/ocsp'
+
+[profiles]
+[profiles.DELEGATED_L1_CA]
+allowed_extensions = ['2.5.29.31', '2.5.29.32']
+backdate = '30m'
+expiry = '43800h'
+policies_critical = true
+usages = ['cert sign']
+
+[profiles.DELEGATED_L1_CA.ca_constraint]
+is_ca = true
+max_path_len = 1
+
+[[profiles.DELEGATED_L1_CA.policies]]
+oid = '2.16.840.1.114569.1.1.3'
+
+[profiles.client]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+expiry = '168h'
+usages = ['signing', 'key encipherment', 'client auth', 'ipsec user']
+
+[profiles.codesign]
+backdate = '30m'
+description = 'Codesigning certificate profile'
+expiry = '8760h'
+usages = ['digital signature', 'code signing', 'key encipherment']
+
+[profiles.ocsp]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1']
+backdate = '30m'
+description = 'OCSP responder profile'
+expiry = '8760h'
+usages = ['digital signature', 'ocsp signing']
+
+[profiles.peer]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+expiry = '168h'
+usages = ['signing', 'key encipherment', 'server auth', 'client auth', 'ipsec user', 'ipsec end system']
+
+[profiles.server]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+expiry = '168h'
+usages = ['signing', 'key encipherment', 'server auth', 'ipsec end system']
+
+[profiles.test_client]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+description = 'test client profile'
+expiry = '5m'
+usages = ['signing', 'key encipherment', 'client auth', 'ipsec user']
+
+[profiles.test_server]
+allowed_extensions = ['1.3.6.1.5.5.7.1.1', '2.5.29.17']
+backdate = '30m'
+description = 'test server profile'
+expiry = '5m'
+usages = ['signing', 'key encipherment', 'server auth', 'ipsec end system']
+
+[profiles.timestamp]
+allowed_extensions = ['2.5.29.37']
+backdate = '30m'
+description = 'Timestamp certificate profile'
+expiry = '43070h'
+usages = ['digital signature', 'timestamping']

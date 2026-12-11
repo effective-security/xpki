@@ -3,6 +3,7 @@ package csr_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/effective-security/xpki/v2/csr"
@@ -49,6 +50,25 @@ extensions:
     {"id": "basic constraints", "critical": true, "content": {"is_ca": true, "max_path_len": 1}}
   ]
 }`
+		tomlProfile = `common_name = "Test CA"
+san = ["ca.example.com"]
+
+[[names]]
+c = "US"
+st = "WA"
+l = "Seattle"
+o = "Example"
+ou = "PKI"
+
+[key]
+algo = "rsa"
+size = 3072
+
+[[extensions]]
+id = "basic constraints"
+critical = true
+content = {is_ca = true, max_path_len = 1}
+`
 	)
 	check := func(t *testing.T, req *csr.CertificateRequest) {
 		t.Helper()
@@ -86,6 +106,8 @@ extensions:
 		{"profile.yaml", yamlProfile + "---\n# nothing else\n"},
 		{"profile.json", jsonProfile},
 		{"profile.json", jsonProfile + "\n\n"},
+		{"profile.JSON", jsonProfile},
+		{"profile.toml", tomlProfile},
 	} {
 		req := profileDefaults()
 		require.NoError(t, csr.DecodeProfile(tc.name, []byte(tc.data), &req), tc.name)
@@ -96,6 +118,8 @@ extensions:
 	req := profileDefaults()
 	req.Extensions = []csr.X509Extension{{ID: csr.OID{1, 2, 3}, Value: "hex:0500"}}
 	require.NoError(t, csr.DecodeProfile("p.json", []byte(`{"common_name": "x"}`), &req))
+	assert.Len(t, req.Extensions, 1)
+	require.NoError(t, csr.DecodeProfile("p.toml", []byte(`common_name = "x"`), &req))
 	assert.Len(t, req.Extensions, 1)
 	require.NoError(t, csr.DecodeProfile("p.yaml", []byte(`common_name: x`), &req))
 	assert.Len(t, req.Extensions, 1)
@@ -186,6 +210,30 @@ func TestDecodeProfile_Errors(t *testing.T) {
 			err:  "yaml: line 1: did not find expected node content",
 		},
 		{
+			desc: "uppercase TOML subject key",
+			name: "p.toml",
+			data: "common_name = 'Root'\n[[names]]\nC = 'US'\n",
+			err:  "unmarshal errors:\n  field C not found in type csr.X509Name",
+		},
+		{
+			desc: "unknown key of a TOML extension",
+			name: "p.toml",
+			data: "[[extensions]]\nid = '1.2.3'\nvalue = 'hex:0500'\ncriticl = true\n",
+			err:  "unmarshal errors:\n  field criticl not found in type csr.yamlExtension",
+		},
+		{
+			desc: "unknown key of TOML typed content",
+			name: "p.toml",
+			data: "[[extensions]]\nid = 'basic constraints'\ncontent = {is_ca = true, bogus = 1}\n",
+			err:  "extension 2.5.29.19: invalid content: unmarshal errors:\n  field bogus not found in type oid.BasicConstraints",
+		},
+		{
+			desc: "empty TOML",
+			name: "p.toml",
+			data: "# nothing\n",
+			err:  "empty CSR profile",
+		},
+		{
 			desc: "unknown JSON key",
 			name: "p.json",
 			data: `{"common_name": "Root", "subject": "x"}`,
@@ -255,5 +303,15 @@ func TestDecodeProfile_Fixtures(t *testing.T) {
 		req := profileDefaults()
 		require.NoError(t, csr.DecodeProfile(file, data, &req), file)
 		assert.NotEmpty(t, req.CommonName, file)
+
+		if name, ok := strings.CutSuffix(file, ".toml"); ok {
+			// a TOML profile is the YAML one of its name
+			file = name + ".yaml"
+			data, err = os.ReadFile(file)
+			require.NoError(t, err)
+			want := profileDefaults()
+			require.NoError(t, csr.DecodeProfile(file, data, &want), file)
+			assert.Equal(t, want, req, file)
+		}
 	}
 }

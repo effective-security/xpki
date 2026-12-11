@@ -177,7 +177,7 @@ CsrCreateCmd specifies flags for Create command
 
 ```go
 type CsrCreateCmd struct {
-    CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json) or YAML; an unknown key is an error"`
+    CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; an unknown key is an error"`
     KeyLabel   string `required:"" help:"name for generated key"`
     Output     string `help:"the optional prefix for output files; if not set, the output will be printed to STDOUT only"`
 }
@@ -235,7 +235,7 @@ type GenCertCmd struct {
     CACert     string   `help:"file name of the signing CA cert"`
     CAKey      string   `help:"file name of the signing CA key"`
     CAConfig   string   `required:"" help:"file name with ca-config"`
-    CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json) or YAML; an unknown key is an error"`
+    CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; an unknown key is an error"`
     Profile    string   `required:"" help:"certificate profile name from CA config"`
     KeyLabel   string   `required:"" help:"name for generated key"`
     San        []string `help:"Subject Alt Names for generated cert"`

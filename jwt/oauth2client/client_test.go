@@ -32,6 +32,10 @@ func Test_Config(t *testing.T) {
 	assert.Equal(t, "secret6789", cliCfg.ClientSecret)
 	assert.Equal(t, "https://github.com/login/oauth/authorize", cliCfg.AuthURL)
 
+	cfgTOML, err := oauth2client.LoadConfig("testdata/oauth.toml")
+	require.NoError(t, err)
+	assert.Equal(t, cfg, cfgTOML)
+
 	p, err := oauth2client.New(&oauth2client.ClientConfig{})
 	require.NoError(t, err)
 	assert.NotNil(t, p.Config())
