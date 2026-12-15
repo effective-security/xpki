@@ -289,6 +289,133 @@ func TestDecodeProfile_Errors(t *testing.T) {
 	assert.EqualError(t, csr.DecodeProfile("p.yaml", []byte("common_name: x\n"), nil), "nil CSR profile")
 }
 
+// TestExpandProfile checks that a profile with variables is the request of the
+// profile with their values, in every format.
+func TestExpandProfile(t *testing.T) {
+	t.Parallel()
+
+	vars := map[string]string{
+		"CA_CN":       "Example Root: 1",
+		"CA_O":        "Example, Inc.",
+		"CA_KEY_SIZE": "384",
+		"CA_LEN":      "1",
+	}
+	lookup := func(name string) (string, bool) {
+		val, ok := vars[name]
+		return val, ok
+	}
+	want := profileDefaults()
+	require.NoError(t, csr.DecodeProfile("p.yaml", []byte(`common_name: "Example Root: 1"
+names:
+  - o: Example, Inc.
+    ou: "384"
+key: {algo: ecdsa, size: 384}
+`), &want))
+
+	for name, data := range map[string]string{
+		"p.yaml": "common_name: ${CA_CN}\nnames:\n  - o: ${CA_O}\n    ou: ${CA_KEY_SIZE}\nkey:\n  algo: ecdsa\n  size: ${CA_KEY_SIZE}\n",
+		"p.json": `{"common_name": "${CA_CN}", "names": [{"o": "${CA_O}", "ou": "${CA_KEY_SIZE}"}], "key": {"algo": "ecdsa", "size": "${CA_KEY_SIZE}"}}`,
+		"p.toml": "common_name = '${CA_CN}'\n[[names]]\no = '${CA_O}'\nou = '${CA_KEY_SIZE}'\n[key]\nalgo = 'ecdsa'\nsize = '${CA_KEY_SIZE}'\n",
+	} {
+		res, err := csr.ExpandProfile(name, []byte(data), lookup)
+		require.NoError(t, err, name)
+		req := profileDefaults()
+		require.NoError(t, csr.DecodeProfile(name, res, &req), string(res))
+		assert.Equal(t, want, req, name)
+	}
+
+	// the content of a typed extension
+	data := "common_name: x\nextensions:\n  - id: basic constraints\n    content: {is_ca: true, max_path_len: \"${CA_LEN}\"}\n"
+	res, err := csr.ExpandProfile("p.yaml", []byte(data), lookup)
+	require.NoError(t, err)
+	assert.Equal(t, strings.ReplaceAll(data, `"${CA_LEN}"`, "1"), string(res))
+
+	_, err = csr.ExpandProfile("p.yaml", []byte("common_name: ${CA_NAME}\n"), lookup)
+	assert.EqualError(t, err, "variables are not set: CA_NAME")
+
+	// a value that is not a size is refused where it is used
+	res, err = csr.ExpandProfile("p.yaml", []byte("key: {size: '${CA_O}'}\n"), lookup)
+	require.NoError(t, err)
+	req := profileDefaults()
+	assert.ErrorContains(t, csr.DecodeProfile("p.yaml", res, &req), "line 1: cannot unmarshal !!str `Example...` into int")
+}
+
+// TestExpandProfile_ExtensionContent checks that a variable in the typed
+// content of an extension has the type of its field in JSON, as it has in
+// YAML, and that a field of text keeps a text that looks like a number.
+func TestExpandProfile_ExtensionContent(t *testing.T) {
+	t.Parallel()
+
+	vars := map[string]string{
+		"CA_IS_CA": "true",
+		"CA_LEN":   "1",
+		"SPC":      "1234",
+		"FEATURE":  "5",
+		"BC":       "basic constraints",
+	}
+	lookup := func(name string) (string, bool) {
+		val, ok := vars[name]
+		return val, ok
+	}
+	maxPathLen := 1
+	for _, tc := range []struct {
+		json, yaml string
+		want       oid.ExtensionValue
+	}{
+		{
+			json: `{"id": "2.5.29.19", "critical": "${CA_IS_CA}", "content": {"is_ca": "${CA_IS_CA}", "max_path_len": "${CA_LEN}"}}`,
+			yaml: `{id: 2.5.29.19, critical: "${CA_IS_CA}", content: {is_ca: "${CA_IS_CA}", max_path_len: "${CA_LEN}"}}`,
+			want: &oid.BasicConstraints{IsCA: true, MaxPathLen: &maxPathLen},
+		},
+		{
+			// the id after the content, and a variable itself
+			json: `{"critical": true, "content": {"is_ca": "${CA_IS_CA}", "max_path_len": "${CA_LEN}"}, "id": "${BC}"}`,
+			yaml: `{critical: true, content: {is_ca: "${CA_IS_CA}", max_path_len: "${CA_LEN}"}, id: "${BC}"}`,
+			want: &oid.BasicConstraints{IsCA: true, MaxPathLen: &maxPathLen},
+		},
+		{
+			json: `{"id": "tn auth list", "critical": true, "content": [{"spc": "${SPC}"}]}`,
+			yaml: `{id: tn auth list, critical: true, content: [{spc: "${SPC}"}]}`,
+			want: &oid.TNAuthList{{SPC: "1234"}},
+		},
+		{
+			json: `{"id": "tls feature", "critical": true, "content": ["${FEATURE}"]}`,
+			yaml: `{id: tls feature, critical: true, content: ["${FEATURE}"]}`,
+			want: &oid.TLSFeatures{5},
+		},
+	} {
+		for name, data := range map[string]string{
+			"p.json": `{"common_name": "x", "extensions": [` + tc.json + `]}`,
+			"p.yaml": "common_name: x\nextensions: [" + tc.yaml + "]\n",
+		} {
+			res, err := csr.ExpandProfile(name, []byte(data), lookup)
+			require.NoError(t, err, data)
+			var req csr.CertificateRequest
+			require.NoError(t, csr.DecodeProfile(name, res, &req), string(res))
+			require.Len(t, req.Extensions, 1)
+			assert.True(t, req.Extensions[0].Critical)
+			assert.Equal(t, tc.want, req.Extensions[0].Content, string(res))
+		}
+	}
+
+	// without a type for the content the error is the one of the id
+	for id, want := range map[string]string{
+		`"1.2.3"`:      "content needs a registered extension type",
+		`"bogus"`:      `invalid OID: "bogus"`,
+		`5`:            "OID JSON string not wrapped in quotes: 5",
+		`"${NOT_SET}"`: "",
+	} {
+		res, err := csr.ExpandProfile("p.json", []byte(`{"extensions": [{"id": `+id+`, "content": {"is_ca": "${CA_IS_CA}"}}]}`), lookup)
+		if want == "" {
+			assert.EqualError(t, err, "variables are not set: NOT_SET")
+			continue
+		}
+		require.NoError(t, err, id)
+		var req csr.CertificateRequest
+		assert.ErrorContains(t, csr.DecodeProfile("p.json", res, &req), want)
+	}
+}
+
 // TestDecodeProfile_Fixtures decodes the CSR profiles of the module strictly:
 // the tests of hsm-tool and authority use them.
 func TestDecodeProfile_Fixtures(t *testing.T) {

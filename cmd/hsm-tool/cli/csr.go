@@ -17,9 +17,22 @@ type CsrCmd struct {
 	Sign    CsrSignCmd   `cmd:"" help:"sign certificate"`
 }
 
+// readCSRProfile reads a CSR profile into req, with the variables of the
+// environment in its values.
+func (c *Cli) readCSRProfile(file string, req *csr.CertificateRequest) error {
+	data, err := c.ReadFile(file)
+	if err != nil {
+		return errors.WithMessage(err, "read CSR profile")
+	}
+	if data, err = csr.ExpandProfile(file, data, os.LookupEnv); err != nil {
+		return errors.WithMessage(err, "invalid CSR profile")
+	}
+	return errors.WithMessage(csr.DecodeProfile(file, data, req), "invalid CSR profile")
+}
+
 // CsrCreateCmd specifies flags for Create command
 type CsrCreateCmd struct {
-	CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; an unknown key is an error"`
+	CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; $${NAME} in a value is a variable of the environment; an unknown key is an error"`
 	KeyLabel   string `required:"" help:"name for generated key"`
 	Output     string `help:"the optional prefix for output files; if not set, the output will be printed to STDOUT only"`
 }
@@ -33,17 +46,12 @@ func (a *CsrCreateCmd) Run(ctx *Cli) error {
 
 	prov := csr.NewProvider(defaultCrypto)
 
-	csrf, err := ctx.ReadFile(a.CsrProfile)
-	if err != nil {
-		return errors.WithMessage(err, "read CSR profile")
-	}
-
 	req := csr.CertificateRequest{
 		KeyRequest: prov.NewKeyRequest(prefixKeyLabel(a.KeyLabel), "ECDSA", 256, csr.SigningKey),
 	}
 
-	if err = csr.DecodeProfile(a.CsrProfile, csrf, &req); err != nil {
-		return errors.WithMessage(err, "invalid CSR profile")
+	if err = ctx.readCSRProfile(a.CsrProfile, &req); err != nil {
+		return err
 	}
 
 	var key, csrPEM []byte
@@ -70,7 +78,7 @@ type GenCertCmd struct {
 	CACert     string   `help:"file name of the signing CA cert"`
 	CAKey      string   `help:"file name of the signing CA key"`
 	CAConfig   string   `required:"" help:"file name with ca-config"`
-	CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; an unknown key is an error"`
+	CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; $${NAME} in a value is a variable of the environment; an unknown key is an error"`
 	Profile    string   `required:"" help:"certificate profile name from CA config"`
 	KeyLabel   string   `required:"" help:"name for generated key"`
 	San        []string `help:"Subject Alt Names for generated cert"`
@@ -100,19 +108,13 @@ func (a *GenCertCmd) Run(ctx *Cli) error {
 		isscfg.KeyFile = a.CAKey
 	}
 
-	// Load CSR
-	csrf, err := ctx.ReadFile(a.CsrProfile)
-	if err != nil {
-		return errors.WithMessage(err, "read CSR profile")
-	}
-
 	prov := csr.NewProvider(defaultCrypto)
 	req := csr.CertificateRequest{
 		KeyRequest: prov.NewKeyRequest(prefixKeyLabel(a.KeyLabel), "ECDSA", 256, csr.SigningKey),
 	}
 
-	if err = csr.DecodeProfile(a.CsrProfile, csrf, &req); err != nil {
-		return errors.WithMessage(err, "invalid CSR profile")
+	if err = ctx.readCSRProfile(a.CsrProfile, &req); err != nil {
+		return err
 	}
 
 	if len(a.San) > 0 {

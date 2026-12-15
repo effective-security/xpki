@@ -58,7 +58,7 @@ Dependency direction (non-test): `cryptoprov` ← `crypto11`, `awskmscrypto`,
 package that imports a provider, and nothing in the module imports it.
 `certutil` is a leaf used by almost everything. `csr` ← `authority`, `jwt`,
 `cmd/hsm-tool`. `jwt` ← `dpop`, `accesstoken`. `oid` ← `authority`, `csr`,
-`x/print` (`oid` imports no package of the module). `metricskey` ← `authority`,
+`x/print`, `internal/configfile` (`oid` imports no package of the module). `metricskey` ← `authority`,
 KMS providers. `armor` has no in-repo
 consumers. Nothing in the library imports `cmd/`.
 
@@ -79,7 +79,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Token selection by serial number and label | `cryptoprov/tokens.go`                                                                       | `TokenSelector` (`Match`, `IsDefault`), `SelectTokens`, `SelectedToken`, `ErrTokenNotFound`; used by `hsm-tool hsm key`                                                                                                                                                                                                                                      |
 | Multi-provider registry                    | `cryptoprov/provider.go`, `crypto_concurrency_test.go`                                       | `Crypto`, `New`, `Add`, `ByManufacturer`, `Providers`, `Default`, `ErrNilProvider`, `ErrDuplicateProvider`                                                                                                                                                                                                                                                                 |
 | Provider type and region, listing providers | `cryptoprov/provider.go`; `Type`/`Region` in `crypto11/provider.go`, `awskmscrypto/awskmsprov.go`, `gcpkmscrypto/gcpkmsprov.go` (`keyringLocation`), `inmemcrypto/provider.go`, `testprov/provider.go` | `ProviderType`, `ProviderTypePKCS11`/`AWS`/`GCP`/`InMemory`, `RegionLocal`, `Provider.Type`, `Provider.Region`, `Crypto.Providers` |
-| Config file formats (JSON, YAML, TOML), strict decoding | `internal/configfile/configfile.go`, `x/configloader` | `Unmarshal`, `UnmarshalStrict`, `IsJSON`; `configloader.Unmarshal`, `UnmarshalAndExpand`, `Expander` |
+| Config file formats (JSON, YAML, TOML), strict decoding | `internal/configfile/configfile.go`, `x/configloader` | `Unmarshal`, `UnmarshalStrict`, `IsJSON`, `Expand` (`expand.go`); `configloader.Unmarshal`, `UnmarshalAndExpand`, `Expander` |
 | Token config file (JSON/YAML/TOML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
 | PKCS#11 key URI                            | `cryptoprov/uri.go`                                                                          | `ParseTokenURI`, `ParsePrivateKeyURI`, `PrivateKeyURI`                                                                                                                                                                                                                                                                                                        |
 | Load key from PEM or URI                   | `cryptoprov/utils.go`, `cryptoprov/signer.go`                                                | `Crypto.LoadPrivateKey`, `NewSignerFromPEM`, `NewSignerFromFromFile`, `LoadTLSKeyPair`, `TLSKeyPair` (all take `ctx`)                                                                                                                                                                                                                                         |
@@ -99,6 +99,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Test-provider key registry                 | `cryptoprov/testprov/provider.go`, `concurrency_test.go`                                     | `Init`, `Loader`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                                          |
 | CSR request types                          | `csr/csr.go`, `csr/extension.go`                                                                                 | `CertificateRequest`, `SignRequest`, `X509Subject`, `X509Name`, `X509Extension` (`Value` or typed `Content`), `NewExtension`, `AllowedFields`                                                                                                                                                                                                                                                              |
 | CSR create / sign / parse                  | `csr/csrprov.go`, `csr/csr.go`                                                               | `NewProvider`, `GenerateKeyAndRequest(ctx, …)`, `CreateRequestAndExportKey(ctx, …)`, `SignRequest`, `Parse`, `ParsePEM`                                                                                                                                                                                                                                       |
+| Variables (`${NAME}`) in a CSR profile or a CA config, as content with the values | `internal/configfile/expand.go` | `csr.ExpandProfile`, `authority.ExpandConfig`, `configfile.Expand` |
 | CSR profile file, strict decoding          | `csr/profile.go`, `csr/extension.go`                                                         | `DecodeProfile` (`.json`, `.toml` or YAML; unknown keys, a second document and trailing data are errors), `strictJSONExtensions`, `X509Extension.unmarshalJSON`, `yamlExtension`                                                                                                                                                                                       |
 | Key request (algo/size/purpose)            | `csr/keyreq.go`                                                                              | `KeyRequest`, `KeyRequest.Validate`, `NewKeyRequest`, `KeyPurpose`, `SigAlgo`, `AlgoRSA/ECDSA/MLDSA`, `MLDSA44/65/87`, `IsPostQuantumAlgo`                                                                                                                                                                                                                    |
 | Subject merge, SAN classification          | `csr/csr.go`, `csr/san.go`                                                                   | `PopulateName`, `ApplySAN`, `ParseSAN`, `FindAttr`                                                                                                                                                                                                                                                                                                            |
@@ -516,6 +517,22 @@ YAML lose their line numbers, which are not those of the file (a syntax error
 keeps its line and column). Used by `authority`, `csr` and
 `cryptoprov/loader`. Tests: `configfile_test.go` compares the three formats
 with each other and with `configloader`.
+
+`expand.go`: `Expand` returns a content with each `${NAME}` in a value replaced
+from a lookup such as `os.LookupEnv`, before it is decoded. Invariants: the
+document is parsed first and a value is written back quoted, so a variable
+cannot add a key (`FuzzExpand`); the text of a decimal integer, `true` or
+`false` is written bare, so it fits a number or a bool (YAML and TOML give a
+text field its text; JSON looks at the type of the field, for the content of an
+extension at the type `oid` registers for its id, and a type that decodes
+itself, such as `oid.TLSFeature`, gets text); a name that is not set, a `${` that is no
+variable, and a value with a control character, invalid UTF-8 or a `${` are
+errors, which never have the value; YAML and JSON are edited in place and keep
+their lines, TOML with a variable is marshaled again; keys and comments are left
+alone, and a content without a variable is returned as it is. A YAML value with
+a variable is on one line, without a tag or an anchor. It is not
+`configloader.Expander`, which gives an empty string for a name that is not set
+and reads `file://` and `secret://`.
 
 ## Package internal/pagetoken
 
@@ -1211,7 +1228,7 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
 | `csrprov.go` | `Provider` over one `cryptoprov.Provider`: `GenerateKeyAndRequest`, `CreateRequestAndExportKey`, `SignRequest`, `DefaultSigAlgo`, `SignatureAlgorithmer`                            |
 | `keyreq.go`  | `KeyRequest` (RSA 2048–4096, ECDSA 256/384/521, ML-DSA 44/65/87, `KeyPurpose`), `Generate`, `SigAlgo`, `NewKeyRequest`, `AlgoRSA/ECDSA/MLDSA`, `IsPostQuantumAlgo`                  |
 | `extension.go` | Typed `X509Extension.Content`: `UnmarshalJSON` (`unmarshalJSON`, strict for `DecodeProfile`), `UnmarshalYAML` (two passes, by the type registered for `id`; strict under `KnownFields`), `checkContent`, `NewExtension`, `resolveOID` |
-| `profile.go`   | `DecodeProfile`: a CSR profile file into a `CertificateRequest` through `configfile.UnmarshalStrict` (`.json`, `.toml` or YAML; JSON extensions by `strictJSONExtensions`); empty input, a second YAML document that is not empty and data after the JSON object are errors; fields not in the file keep the values of the request, and `null` clears one (JSON `extensions` is a `json.RawMessage` to tell omitted from `null`) |
+| `profile.go`   | `ExpandProfile` (variables, `configfile.Expand`); `DecodeProfile`: a CSR profile file into a `CertificateRequest` through `configfile.UnmarshalStrict` (`.json`, `.toml` or YAML; JSON extensions by `strictJSONExtensions`); empty input, a second YAML document that is not empty and data after the JSON object are errors; fields not in the file keep the values of the request, and `null` clears one (JSON `extensions` is a `json.RawMessage` to tell omitted from `null`) |
 | `types.go`   | `OID` (dotted decimals or a registered name; written as dotted decimals), `Duration` (JSON number = seconds, string = Go duration; YAML string only), `BasicConstraints`, policy qualifier constants                                                   |
 
 ### Invariants
@@ -1329,7 +1346,7 @@ In-process CA. Config → `Authority` → `Issuer` → `Sign`.
 | File            | Role                                                                                                                                             |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `authority.go`  | `Authority` registry (by label, profile, SKID, key hash, name hash), `NewAuthority`                                                              |
-| `config.go`     | `Config`, `CAConfig`, `IssuerConfig`, `AIAConfig`, `CertProfile`, `CAConstraint`, `LoadConfig`, `ParseConfig`, `Validate`, role/extension allow-lists, `Usages` |
+| `config.go`     | `Config`, `CAConfig`, `IssuerConfig`, `AIAConfig`, `CertProfile`, `CAConstraint`, `LoadConfig`, `ParseConfig`, `ExpandConfig`, `Validate`, role/extension allow-lists, `Usages` |
 | `issuer.go`     | `Issuer` construction, `Sign` pipeline, `fillTemplate`, serial generation (20 random bytes, top bit cleared), `SignProof`/`VerifyProof`          |
 | `ocsp.go`       | `SignOCSP`, `CreateDelegatedOCSPSigner`, `OCSPResponder`, delegated responder issuance/renewal (`delegatedResponder`), reason/status maps        |
 | `extensions.go` | Certificate Policies ASN.1, SKI, CT OIDs, effective OCSP-signing EKU (`ekuHasOCSPSigning`, `isOCSPSigningTemplate`), ML-DSA key usage rule (`parseKeyUsage`, `checkMLDSATemplate`) |
@@ -1367,7 +1384,9 @@ which decodes content (JSON, YAML or TOML by the extension of `name`, unknown
 keys ignored) and expands it with the `configloader.Expander`: nil expands
 nothing, so the configuration depends on the content only; `LoadConfig`
 expands everything. `${ISSUER_ID}` is kept as `:ISSUER_ID` (`withIssuerID`)
-unless the expander or the environment has a value for it. A null profile is
+unless the expander or the environment has a value for it. `ExpandConfig`
+returns the content with its `${NAME}` replaced (`configfile.Expand`), with a
+variable that is not set as an error. A null profile is
 the error `empty profile: <name>` there and in `Config.Validate`.
 `delegated_ocsp_key_algo` and `delegated_ocsp_key_size` select the delegated
 responder key (`DelegatedOCSPKey`: ECDSA P-256 when no algorithm is set); both
@@ -2210,7 +2229,8 @@ IP addresses and the authority key identifier serial number;
   `remove` fail with `token not found: serial=..., label=...`
   (`cryptoprov.ErrTokenNotFound`) when the selector matches nothing; `list`
   prints nothing. `csr create` and `csr gen-cert` read `--csr-profile` with
-  `csr.DecodeProfile`, so an unknown key is an error (`invalid CSR profile:
+  `csr.ExpandProfile` over the environment and `csr.DecodeProfile`
+  (`Cli.readCSRProfile`), so an unknown key is an error (`invalid CSR profile:
   ...`, v2.1). `hsm key list` (v2) pages with `cryptoprov.AllKeys` and filters with
   `--prefix`, `--label`, `--usage sign,encrypt`, `--type RSA,ECDSA,ML-DSA`,
   `--tag name=value`, `--state` and `--limit`; without `--type` or `--all` it

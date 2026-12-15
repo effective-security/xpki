@@ -184,7 +184,8 @@ Flags:
   -l, --log-level="error"     Set the logging level (debug|info|warn|error)
 
       --csr-profile=STRING    file name with CSR profile, JSON (.json), TOML
-                              (.toml) or YAML; an unknown key is an error
+                              (.toml) or YAML; ${NAME} in a value is a variable
+                              of the environment; an unknown key is an error
       --key-label=STRING      name for generated key
       --output=STRING         the optional prefix for output files; if not set,
                               the output will be printed to STDOUT only
@@ -211,7 +212,8 @@ Flags:
       --ca-key=STRING         file name of the signing CA key
       --ca-config=STRING      file name with ca-config
       --csr-profile=STRING    file name with CSR profile, JSON (.json), TOML
-                              (.toml) or YAML; an unknown key is an error
+                              (.toml) or YAML; ${NAME} in a value is a variable
+                              of the environment; an unknown key is an error
       --profile=STRING        certificate profile name from CA config
       --key-label=STRING      name for generated key
       --san=SAN,...           Subject Alt Names for generated cert

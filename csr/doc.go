@@ -42,4 +42,10 @@
 //	if err := csr.DecodeProfile(filename, data, &req); err != nil {
 //		return err
 //	}
+//
+// A profile with variables, such as "common_name: ${CA_CN}" or "size:
+// ${CA_KEY_SIZE}", goes through ExpandProfile first, which returns the content
+// with the values:
+//
+//	data, err = csr.ExpandProfile(filename, data, os.LookupEnv)
 package csr
