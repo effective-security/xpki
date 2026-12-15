@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"fmt"
 	"maps"
 	"os"
@@ -18,6 +20,7 @@ import (
 	"github.com/effective-security/xpki/v2/certutil"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 	"github.com/effective-security/xpki/v2/cryptoprov/inmemcrypto"
+	"github.com/effective-security/xpki/v2/csr"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 )
@@ -726,4 +729,41 @@ func (s *hsmSuite) TestCsrProfileStrict() {
 	}
 	s.Require().NoError(create.Run(s.ctl))
 	s.HasText("-----BEGIN CERTIFICATE REQUEST-----")
+}
+
+// TestCsrProfileVariables checks that csr create and csr gen-cert take the
+// subject and the key of a profile from the environment, and that a variable
+// that is not set fails before a key is generated.
+func (s *hsmSuite) TestCsrProfileVariables() {
+	file := filepath.Join(s.T().TempDir(), "ca.yaml")
+	s.Require().NoError(os.WriteFile(file, []byte("common_name: ${HSM_TOOL_TEST_CN}\nkey:\n  algo: ECDSA\n  size: ${HSM_TOOL_TEST_SIZE}\n"), 0600))
+
+	create := CsrCreateCmd{
+		CsrProfile: file,
+		KeyLabel:   "variables",
+	}
+	gen := GenCertCmd{
+		SelfSign:   true,
+		CAConfig:   "../../../authority/testdata/ca-config.bootstrap.yaml",
+		CsrProfile: file,
+		Profile:    "ROOT",
+		KeyLabel:   "variables",
+	}
+	s.T().Setenv("HSM_TOOL_TEST_CN", "Example Root: 1")
+	const notSet = "invalid CSR profile: variables are not set: HSM_TOOL_TEST_SIZE"
+	s.Out.Reset()
+	s.EqualError(create.Run(s.ctl), notSet)
+	s.EqualError(gen.Run(s.ctl), notSet)
+	s.Empty(s.Out.String(), "nothing is created")
+
+	s.T().Setenv("HSM_TOOL_TEST_SIZE", "384")
+	create.Output = filepath.Join(s.T().TempDir(), "variables")
+	s.Require().NoError(create.Run(s.ctl))
+	data, err := os.ReadFile(create.Output + ".csr")
+	s.Require().NoError(err)
+	req, err := csr.ParsePEM(data)
+	s.Require().NoError(err)
+	s.Equal("CN=Example Root: 1", req.Subject.String())
+	s.Equal(elliptic.P384(), req.PublicKey.(*ecdsa.PublicKey).Curve)
+	s.NoError(gen.Run(s.ctl))
 }

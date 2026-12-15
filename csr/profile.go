@@ -42,6 +42,31 @@ func DecodeProfile(name string, data []byte, req *CertificateRequest) error {
 	return configfile.UnmarshalStrict(name, profileKind, data, req)
 }
 
+// ExpandProfile returns data, the content of a CSR profile, with each ${NAME}
+// in a value replaced by the variable NAME of lookup, which os.LookupEnv is
+// for the environment, so that one profile serves several subjects and key
+// sizes:
+//
+//	common_name: ${CA_CN}
+//	key:
+//	  algo: ECDSA
+//	  size: ${CA_KEY_SIZE}
+//
+// DecodeProfile reads the result, under the same name. name is as in
+// DecodeProfile; JSON and TOML have a variable in quotes, also for a number
+// ("size": "${CA_KEY_SIZE}"). The result has the values, so a digest or a
+// copy of it stands for the request whatever the environment is later.
+//
+// Only a value is replaced, not a key or a comment, and a variable cannot add
+// a key. A variable that is not set is an error, not an empty field, and so is
+// any other ${: there is no ${file://} or ${env://}, as a configuration of the
+// authority package has. A value of several lines is an error too. An error
+// names the variable and not its value. The lines of YAML and JSON stay where
+// they are; TOML with a variable is written anew, without its comments.
+func ExpandProfile(name string, data []byte, lookup func(name string) (string, bool)) ([]byte, error) {
+	return configfile.Expand(name, profileKind, data, (*CertificateRequest)(nil), lookup)
+}
+
 // strictJSONExtensions decodes the extensions of a JSON profile and rejects
 // an unknown key of an extension, which X509Extension.UnmarshalJSON
 // ignores.

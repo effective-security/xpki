@@ -171,20 +171,20 @@ type CsrCmd struct {
 ```
 
 <a name="CsrCreateCmd"></a>
-## type [CsrCreateCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L21-L25>)
+## type [CsrCreateCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L34-L38>)
 
 CsrCreateCmd specifies flags for Create command
 
 ```go
 type CsrCreateCmd struct {
-    CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; an unknown key is an error"`
+    CsrProfile string `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; $${NAME} in a value is a variable of the environment; an unknown key is an error"`
     KeyLabel   string `required:"" help:"name for generated key"`
     Output     string `help:"the optional prefix for output files; if not set, the output will be printed to STDOUT only"`
 }
 ```
 
 <a name="CsrCreateCmd.Run"></a>
-### func \(\*CsrCreateCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L28>)
+### func \(\*CsrCreateCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L41>)
 
 ```go
 func (a *CsrCreateCmd) Run(ctx *Cli) error
@@ -193,7 +193,7 @@ func (a *CsrCreateCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="CsrSignCmd"></a>
-## type [CsrSignCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L194-L208>)
+## type [CsrSignCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L196-L210>)
 
 CsrSignCmd signs certificate request
 
@@ -216,7 +216,7 @@ type CsrSignCmd struct {
 ```
 
 <a name="CsrSignCmd.Run"></a>
-### func \(\*CsrSignCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L211>)
+### func \(\*CsrSignCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L213>)
 
 ```go
 func (a *CsrSignCmd) Run(ctx *Cli) error
@@ -225,7 +225,7 @@ func (a *CsrSignCmd) Run(ctx *Cli) error
 Run the command
 
 <a name="GenCertCmd"></a>
-## type [GenCertCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L68-L80>)
+## type [GenCertCmd](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L76-L88>)
 
 GenCertCmd specifies flags for GenCert command
 
@@ -235,7 +235,7 @@ type GenCertCmd struct {
     CACert     string   `help:"file name of the signing CA cert"`
     CAKey      string   `help:"file name of the signing CA key"`
     CAConfig   string   `required:"" help:"file name with ca-config"`
-    CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; an unknown key is an error"`
+    CsrProfile string   `required:"" help:"file name with CSR profile, JSON (.json), TOML (.toml) or YAML; $${NAME} in a value is a variable of the environment; an unknown key is an error"`
     Profile    string   `required:"" help:"certificate profile name from CA config"`
     KeyLabel   string   `required:"" help:"name for generated key"`
     San        []string `help:"Subject Alt Names for generated cert"`
@@ -246,7 +246,7 @@ type GenCertCmd struct {
 ```
 
 <a name="GenCertCmd.Run"></a>
-### func \(\*GenCertCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L83>)
+### func \(\*GenCertCmd\) [Run](<https://github.com/effective-security/xpki/blob/main/cmd/hsm-tool/cli/csr.go#L91>)
 
 ```go
 func (a *GenCertCmd) Run(ctx *Cli) error

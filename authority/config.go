@@ -26,6 +26,8 @@ import (
 const wildcardIssuer = "*"
 
 const (
+	// configKind names a CA configuration in the errors of its content.
+	configKind = "CA configuration"
 	// issuerIDVariable is the name of the template variable of the AIA URLs
 	// that an issuer replaces with its Subject Key Identifier.
 	issuerIDVariable = "ISSUER_ID"
@@ -456,6 +458,28 @@ func ParseConfig(name string, data []byte, expander *configloader.Expander) (*Co
 	}
 
 	return cfg, nil
+}
+
+// ExpandConfig returns data, the content of a CA configuration, with each
+// ${NAME} in a value replaced by the variable NAME of lookup, such as
+// os.LookupEnv, by the rules of csr.ExpandProfile: a variable that is not set
+// is an error, where ParseConfig with an expander has an empty string. The
+// result has the values, for a caller that keeps or digests what it loads.
+//
+// ${ISSUER_ID} is kept in its other form, :ISSUER_ID, unless lookup has a value
+// for it. A value env://, file:// or secret:// is kept as it is, and is what
+// an expander given to ParseConfig replaces.
+func ExpandConfig(name string, data []byte, lookup func(name string) (string, bool)) ([]byte, error) {
+	if lookup == nil {
+		return nil, errors.New("nil variable lookup")
+	}
+	return configfile.Expand(name, configKind, data, (*Config)(nil), func(name string) (string, bool) {
+		val, ok := lookup(name)
+		if name == issuerIDVariable && !ok {
+			return issuerIDTemplate, true
+		}
+		return val, ok
+	})
 }
 
 // withIssuerID returns a copy of expander that keeps ${ISSUER_ID}, which an

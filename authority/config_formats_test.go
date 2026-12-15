@@ -11,6 +11,7 @@ import (
 	"github.com/effective-security/x/configloader"
 	"github.com/effective-security/xpki/v2/authority"
 	"github.com/effective-security/xpki/v2/csr"
+	"github.com/effective-security/xpki/v2/oid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -294,4 +295,86 @@ func TestAIAConfig_JSON(t *testing.T) {
 	assert.Equal(t, want, got)
 
 	assert.Error(t, json.Unmarshal([]byte(`{"crl_expiry": true}`), &got))
+}
+
+// TestExpandConfig checks that the content with the values is the
+// configuration that ParseConfig makes with an expander, and that the values
+// of another source stay.
+func TestExpandConfig(t *testing.T) {
+	t.Parallel()
+
+	vars := map[string]string{
+		"L2_EXPIRY": "43800h",
+		"CA_HOST":   "ca.example.com",
+		"PATH_LEN":  "0",
+	}
+	lookup := func(name string) (string, bool) {
+		val, ok := vars[name]
+		return val, ok
+	}
+	const name = "ca-config.yaml"
+	data := []byte(`authority:
+  issuers:
+    - label: l1
+      cert: l1.pem
+      key: file://l1.key
+      aia:
+        issuer_url: http://${CA_HOST}/cert/${ISSUER_ID}
+profiles:
+  L2_CA:
+    expiry: ${L2_EXPIRY}
+    usages: [cert sign, crl sign]
+    ca_constraint:
+      is_ca: true
+      max_path_len: ${PATH_LEN}
+`)
+	res, err := authority.ExpandConfig(name, data, lookup)
+	require.NoError(t, err)
+	assert.NotContains(t, string(res), "${")
+
+	cfg, err := authority.ParseConfig(name, res, nil)
+	require.NoError(t, err)
+	iss := cfg.Authority.Issuers[0]
+	assert.Equal(t, "http://ca.example.com/cert/:ISSUER_ID", iss.AIA.AiaURL)
+	assert.Equal(t, "file://l1.key", iss.KeyFile)
+	assert.Equal(t, 43800*time.Hour, cfg.Profiles["L2_CA"].Expiry.TimeDuration())
+
+	// the issuer identifier of the caller
+	vars["ISSUER_ID"] = "abc"
+	res, err = authority.ExpandConfig(name, data, lookup)
+	require.NoError(t, err)
+	assert.Contains(t, string(res), `"http://ca.example.com/cert/abc"`)
+
+	delete(vars, "L2_EXPIRY")
+	_, err = authority.ExpandConfig(name, data, lookup)
+	assert.EqualError(t, err, "variables are not set: L2_EXPIRY")
+}
+
+// TestExpandConfig_JSON checks that a variable in JSON has the type of its
+// field, in the content of an extension too.
+func TestExpandConfig_JSON(t *testing.T) {
+	t.Parallel()
+
+	const name = "ca-config.json"
+	res, err := authority.ExpandConfig(name, []byte(`{"profiles": {"L2_CA": {
+  "expiry": "43800h",
+  "usages": ["cert sign"],
+  "ca_constraint": {"is_ca": "${ON}", "max_path_len": "${LEN}"},
+  "extensions": [{"id": "policy constraints", "critical": true, "content": {"inhibit_policy_mapping": "${LEN}"}}]
+}}}`), func(name string) (string, bool) {
+		return map[string]string{
+			"ON":  "true",
+			"LEN": "1",
+		}[name], true
+	})
+	require.NoError(t, err)
+
+	cfg, err := authority.ParseConfig(name, res, nil)
+	require.NoError(t, err)
+	profile := cfg.Profiles["L2_CA"]
+	assert.True(t, profile.CAConstraint.IsCA)
+	assert.Equal(t, 1, profile.CAConstraint.MaxPathLen)
+	require.Len(t, profile.Extensions, 1)
+	inhibit := 1
+	assert.Equal(t, &oid.PolicyConstraints{InhibitPolicyMapping: &inhibit}, profile.Extensions[0].Content)
 }

@@ -185,6 +185,32 @@ library and adds what was missing:
   })
   ```
 
+- **`csr.ExpandProfile(name, data, lookup)`** returns the content of a CSR
+  profile with its variables replaced, so one profile serves several subjects
+  and key sizes:
+
+  ```yaml
+  common_name: ${CA_CN}
+  key:
+    algo: ECDSA
+    size: ${CA_KEY_SIZE}
+  ```
+
+  ```go
+  data, err = csr.ExpandProfile(filename, data, os.LookupEnv)
+  ```
+
+  `csr.DecodeProfile` then reads the result; it still reads a `${` as text. The
+  result has the values, so a digest or a copy of it stands for the request. A
+  variable that is not set is an error, which names all of them, and not an
+  empty field. A value is never more than one value: it cannot add a key to
+  the profile. JSON and TOML have a variable in quotes, also for a number. Only
+  `${NAME}` is a variable: there is no `${file://}`, `${env://}` or
+  `${secret://}` here.
+- **`authority.ExpandConfig(name, data, lookup)`** does the same for a CA
+  configuration, for an application that keeps or digests what it loads, and
+  keeps `${ISSUER_ID}`. `LoadConfig` and `ParseConfig` are unchanged: with them a
+  variable that is not set is still an empty string.
 - **`Issuer.Preview(req)` and `authority.PreviewRoot(profile, cfg, req)`**
   return the certificate that `Issuer.Sign` and `authority.NewRoot` would
   make, or the error that refuses it, without a signature: the key of the CA
@@ -245,6 +271,10 @@ extension is matched regardless of case everywhere.
   `invalid CSR profile: yaml: unmarshal errors:\n  line 3: field C not found in type csr.X509Name`;
   `csr create` said `invalid CSR` before. Every profile under
   `authority/testdata/csrprofiles` decodes.
+- **`hsm-tool csr create|gen-cert --csr-profile`** replaces `${NAME}` in the
+  values of the profile with the variable of the environment
+  (`csr.ExpandProfile` above), and fails before a key is made when one is not
+  set. Before, `${NAME}` was in the request as it is.
 - **`hsm-tool hsm key` on a provider without key management** fails with
   `key management: not supported by the provider` (`ErrNotSupported`),
   which was `unsupported command for this crypto provider`.
@@ -454,6 +484,17 @@ a release candidate: move the pin to 4.0.0 when it is released.
   `errors.Is(err, cryptoprov.ErrNotSupported)`.
 
 ## Validation
+
+### Variables in a CSR profile
+
+Run on 2026-12-15 on linux/amd64, the softhsm2pqc token and both `local-kms`
+containers, with `XPKI_INTEGRATION=required`: `make lint` (0 issues),
+`make test-tags` and `make covtest` pass, 94.6% total. `FuzzExpand` ran for one
+minute (1.1 million inputs) without a document that a variable changed the
+structure of. `hsm-tool csr create --cfg inmem` made a P-384 request from a
+profile with `${CA_CN}` and `${CA_KEY_SIZE}`, and failed with
+`variables are not set: CA_KEY_SIZE` without the second. Not run: the race
+detector (the code shares no state).
 
 ### Key management application
 

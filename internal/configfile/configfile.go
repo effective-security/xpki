@@ -144,17 +144,26 @@ func isEmptyDocument(doc *yaml.Node) bool {
 // and the UnmarshalYAML methods of a type apply to it, and whether the
 // document has no keys.
 func tomlToYAML(data []byte) (doc []byte, empty bool, err error) {
-	tree := map[string]any{}
-	if err = toml.Unmarshal(data, &tree); err != nil {
-		var derr *toml.DecodeError
-		if errors.As(err, &derr) {
-			row, col := derr.Position()
-			return nil, false, errors.WithMessagef(err, "line %d, column %d", row, col)
-		}
-		return nil, false, errors.WithStack(err)
+	tree, err := tomlTree(data)
+	if err != nil {
+		return nil, false, err
 	}
 	doc, err = yaml.Marshal(tree)
 	return doc, len(tree) == 0, errors.WithStack(err)
+}
+
+// tomlTree returns the content of a TOML document. An error has its position.
+func tomlTree(data []byte) (map[string]any, error) {
+	tree := map[string]any{}
+	if err := toml.Unmarshal(data, &tree); err != nil {
+		var derr *toml.DecodeError
+		if errors.As(err, &derr) {
+			row, col := derr.Position()
+			return nil, errors.WithMessagef(err, "line %d, column %d", row, col)
+		}
+		return nil, errors.WithStack(err)
+	}
+	return tree, nil
 }
 
 // tomlError returns err, of decoding the YAML of a TOML document, without
