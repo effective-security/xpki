@@ -5,7 +5,7 @@ Digital Signature Algorithm, FIPS 204, formerly CRYSTALS-Dilithium) as a
 key type for CSRs, certificates, CRLs, proofs, OCSP responses and JWTs, and
 for detecting post-quantum keys and algorithms. The roadmap item is in
 [ROADMAP.md](../../ROADMAP.md#3-post-quantum-signatures-ml-dsa-fips-204) and
-the execution plan in [PLAN.md](../../PLAN.md#pqc-execution-plan-ml-dsa).
+what is left of the execution plan in [PLAN.md](../../PLAN.md#pqc-execution-plan-ml-dsa).
 The starting point is [PR 568](https://github.com/effective-security/xpki/pull/568),
 which adds the `csr` constants, parameter validation and
 `IsPostQuantumAlgo`; its review notes that key generation is not
@@ -166,7 +166,7 @@ provider accepts a message with nil or `*mldsa.Options`, and a μ with
 ## Code inventory
 
 Where the key type is assumed, grouped by package, with the change needed
-and the plan phase (PQ0..PQ6, see PLAN.md). "Verified" means exercised with
+and the plan phase (PQ0..PQ6, done in v1.1). "Verified" means exercised with
 the probe program on 2026-11-08.
 
 ### cryptoprov (PQ0, PQ1)

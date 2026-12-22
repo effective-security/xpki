@@ -18,7 +18,22 @@ This package abstracts cryptographic operations to support:
 
 The package handles key generation, signing, encryption, and key management operations in a provider\-agnostic way, allowing applications to switch between different cryptographic backends without code changes. Keys are RSA, ECDSA or ML\-DSA \(FIPS 204, post\-quantum\); an ML\-DSA signer signs messages rather than digests, see MLDSASignerOptions.
 
-Configuration is a small JSON, YAML or TOML token config whose Manufacturer field selects a loader registered with Register; provider packages register themselves in init\(\), so import them for side effects before calling Load. LoadProviderFromConfig loads one provider from a TokenConfig that is not a file, such as a configuration read with LoadTokenConfig and wrapped to supply a PIN the operator typed. An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
+Configuration is a small JSON, YAML or TOML token config whose Manufacturer field selects a loader registered with Register; provider packages register themselves in init\(\), so import them for side effects before calling Load. LoadProviderFromConfig loads one provider from a TokenConfig that is not a file, such as a configuration read with LoadTokenConfig and wrapped to supply a PIN the operator typed. LoadProviderWithCredentials loads a KMS provider that authenticates with Credentials of its own and not with the identity of the process, such as the account of a customer that the application keeps encrypted in a database; ParseTokenConfig reads the configuration next to them:
+
+```
+cfg, err := cryptoprov.ParseTokenConfig("org.json", configJSON)
+if err != nil {
+	return err
+}
+provider, err := cryptoprov.LoadProviderWithCredentials(cfg, &cryptoprov.Credentials{
+	AWS: &cryptoprov.AWSCredentials{
+		RoleARN:    org.RoleARN,
+		ExternalID: org.ExternalID,
+	},
+})
+```
+
+An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
 
 The build of a binary may leave out a provider that its source imports: the tags xpki\_without\_pkcs11 \(crypto11, which a build without cgo leaves out too\), xpki\_without\_aws \(awskmscrypto\) and xpki\_without\_gcp \(gcpkmscrypto\) replace the package with a stub that links nothing of its SDK. The stub keeps the loader registered, so a token config that names the provider fails in Load with ErrProviderExcluded and the reason. A build with no tag has every imported provider.
 
@@ -93,10 +108,25 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
 - [func ParsePrivateKeyPEM\(keyPEM \[\]byte\) \(key crypto.PrivateKey, err error\)](<#ParsePrivateKeyPEM>)
 - [func ParsePrivateKeyPEMWithPassword\(keyPEM \[\]byte, password \[\]byte\) \(key crypto.PrivateKey, err error\)](<#ParsePrivateKeyPEMWithPassword>)
 - [func Register\(manufacturer string, loader ProviderLoader\) error](<#Register>)
+- [func RegisterWithCredentials\(manufacturer string, loader CredentialsLoader\) error](<#RegisterWithCredentials>)
 - [func Registered\(\) \[\]string](<#Registered>)
 - [func SignContext\(ctx context.Context, signer crypto.Signer, rand io.Reader, digest \[\]byte, opts crypto.SignerOpts\) \(\[\]byte, error\)](<#SignContext>)
+- [type AWSCredentials](<#AWSCredentials>)
+  - [func \(c AWSCredentials\) Format\(s fmt.State, verb rune\)](<#AWSCredentials.Format>)
+  - [func \(c \*AWSCredentials\) HasAccessKey\(\) bool](<#AWSCredentials.HasAccessKey>)
+  - [func \(c AWSCredentials\) String\(\) string](<#AWSCredentials.String>)
+  - [func \(c \*AWSCredentials\) UnmarshalJSON\(data \[\]byte\) error](<#AWSCredentials.UnmarshalJSON>)
+  - [func \(c \*AWSCredentials\) UnmarshalYAML\(unmarshal func\(any\) error\) error](<#AWSCredentials.UnmarshalYAML>)
+  - [func \(c \*AWSCredentials\) Validate\(\) error](<#AWSCredentials.Validate>)
 - [type ContextDecrypter](<#ContextDecrypter>)
 - [type ContextSigner](<#ContextSigner>)
+- [type Credentials](<#Credentials>)
+  - [func \(c Credentials\) Format\(s fmt.State, verb rune\)](<#Credentials.Format>)
+  - [func \(c Credentials\) String\(\) string](<#Credentials.String>)
+  - [func \(c \*Credentials\) UnmarshalJSON\(data \[\]byte\) error](<#Credentials.UnmarshalJSON>)
+  - [func \(c \*Credentials\) UnmarshalYAML\(unmarshal func\(any\) error\) error](<#Credentials.UnmarshalYAML>)
+  - [func \(c \*Credentials\) Validate\(\) error](<#Credentials.Validate>)
+- [type CredentialsLoader](<#CredentialsLoader>)
 - [type Crypto](<#Crypto>)
   - [func Load\(defaultConfig string, providersConfigs \[\]string\) \(c \*Crypto, err error\)](<#Load>)
   - [func New\(defaultProvider Provider, providers \[\]Provider\) \(\*Crypto, error\)](<#New>)
@@ -109,6 +139,12 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
   - [func \(c \*Crypto\) NewSignerFromPEM\(ctx context.Context, caKey \[\]byte\) \(crypto.Signer, error\)](<#Crypto.NewSignerFromPEM>)
   - [func \(c \*Crypto\) Providers\(\) \[\]Provider](<#Crypto.Providers>)
   - [func \(c \*Crypto\) TLSKeyPair\(ctx context.Context, certPEMBlock, keyPEMBlock \[\]byte\) \(\*tls.Certificate, error\)](<#Crypto.TLSKeyPair>)
+- [type GCPCredentials](<#GCPCredentials>)
+  - [func \(c GCPCredentials\) Format\(s fmt.State, verb rune\)](<#GCPCredentials.Format>)
+  - [func \(c GCPCredentials\) String\(\) string](<#GCPCredentials.String>)
+  - [func \(c \*GCPCredentials\) UnmarshalJSON\(data \[\]byte\) error](<#GCPCredentials.UnmarshalJSON>)
+  - [func \(c \*GCPCredentials\) UnmarshalYAML\(unmarshal func\(any\) error\) error](<#GCPCredentials.UnmarshalYAML>)
+  - [func \(c \*GCPCredentials\) Validate\(\) error](<#GCPCredentials.Validate>)
 - [type GenerateKeyRequest](<#GenerateKeyRequest>)
   - [func \(r \*GenerateKeyRequest\) KeyUsage\(\) KeyUsage](<#GenerateKeyRequest.KeyUsage>)
   - [func \(r \*GenerateKeyRequest\) Validate\(\) error](<#GenerateKeyRequest.Validate>)
@@ -140,6 +176,7 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
 - [type Provider](<#Provider>)
   - [func LoadProvider\(configLocation string\) \(Provider, error\)](<#LoadProvider>)
   - [func LoadProviderFromConfig\(cfg TokenConfig\) \(Provider, error\)](<#LoadProviderFromConfig>)
+  - [func LoadProviderWithCredentials\(cfg TokenConfig, creds \*Credentials\) \(Provider, error\)](<#LoadProviderWithCredentials>)
 - [type ProviderLoader](<#ProviderLoader>)
   - [func Unregister\(manufacturer string\) \(ProviderLoader, error\)](<#Unregister>)
 - [type ProviderType](<#ProviderType>)
@@ -147,6 +184,7 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
   - [func SelectTokens\(ctx context.Context, prov Provider, sel TokenSelector\) \(\[\]SelectedToken, error\)](<#SelectTokens>)
 - [type TokenConfig](<#TokenConfig>)
   - [func LoadTokenConfig\(filename string\) \(TokenConfig, error\)](<#LoadTokenConfig>)
+  - [func ParseTokenConfig\(name string, data \[\]byte\) \(TokenConfig, error\)](<#ParseTokenConfig>)
   - [func ParseTokenURI\(uri string\) \(TokenConfig, error\)](<#ParseTokenURI>)
 - [type TokenInfo](<#TokenInfo>)
 - [type TokenManager](<#TokenManager>)
@@ -224,6 +262,12 @@ const RegionLocal = "local"
 
 ```go
 var ErrDuplicateProvider = errors.New("duplicate provider")
+```
+
+<a name="ErrInvalidCredentials"></a>ErrInvalidCredentials is in the chain of the error for Credentials that are missing, incomplete or not those of the provider they are given to.
+
+```go
+var ErrInvalidCredentials = errors.New("invalid provider credentials")
 ```
 
 <a name="ErrInvalidPageToken"></a>ErrInvalidPageToken is the cause of the error ListKeys returns for a ListKeysRequest.PageToken that is malformed or was issued for another Filter or Fields.
@@ -434,16 +478,25 @@ func ParsePrivateKeyPEMWithPassword(keyPEM []byte, password []byte) (key crypto.
 ParsePrivateKeyPEMWithPassword parses and returns a PEM\-encoded private key. The private key may be an unencrypted PKCS\#8, PKCS\#1, or SEC1 key, or a legacy PEM block encrypted per RFC 1423 \(Proc\-Type: 4,ENCRYPTED\); encrypted PKCS\#8 \(ENCRYPTED PRIVATE KEY\) is not supported. The key may be RSA, ECDSA, Ed25519 or ML\-DSA \(the last two PKCS\#8 only\).
 
 <a name="Register"></a>
-## func [Register](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L35>)
+## func [Register](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L43>)
 
 ```go
 func Register(manufacturer string, loader ProviderLoader) error
 ```
 
-Register registers loader for the token configs whose Manufacturer is manufacturer. A name that already has a loader keeps it, and Register returns a wrapped ErrDuplicateProvider. The registry is process\-global: provider packages register from init\(\), and an application registers crypto11.LoadProvider under the names of its PKCS\#11 vendors \(cryptoprov/loader does it from a configuration\).
+Register registers loader for the token configs whose Manufacturer is manufacturer. A name that already has a loader keeps it, and Register returns a wrapped ErrDuplicateProvider. The registry is process\-global: provider packages register from init\(\), and an application registers crypto11.LoadProvider under the names of its PKCS\#11 vendors \(cryptoprov/loader does it from a configuration\). A nil loader is not refused, and panics when the provider is loaded \(XPKI\-134\).
+
+<a name="RegisterWithCredentials"></a>
+## func [RegisterWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L64>)
+
+```go
+func RegisterWithCredentials(manufacturer string, loader CredentialsLoader) error
+```
+
+RegisterWithCredentials registers the loader that LoadProviderWithCredentials calls for manufacturer, next to the one of Register. A provider package that takes credentials registers both from init\(\), that one first: a manufacturer without a ProviderLoader and a nil loader are an error. A provider that registers only a ProviderLoader is refused with ErrNotSupported when it is given credentials, so that it can not ignore them. A name that already has such a loader keeps it, and the error is a wrapped ErrDuplicateProvider.
 
 <a name="Registered"></a>
-## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L62>)
+## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L100>)
 
 ```go
 func Registered() []string
@@ -459,6 +512,90 @@ func SignContext(ctx context.Context, signer crypto.Signer, rand io.Reader, dige
 ```
 
 SignContext signs digest with signer under ctx. A ContextSigner gets ctx through SignContext; any other signer is called through Sign after ctx is checked, since it cannot be interrupted.
+
+<a name="AWSCredentials"></a>
+## type [AWSCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L42-L63>)
+
+AWSCredentials are the credentials of an AWS KMS provider: an access key, a role, or a role that is assumed with the access key.
+
+```go
+type AWSCredentials struct {
+    // AccessKeyID and SecretAccessKey are an access key, both or neither, and
+    // SessionToken the token of a temporary one. A temporary access key is
+    // not renewed: the provider fails when it expires.
+    AccessKeyID     string `json:"access_key_id,omitempty"     yaml:"access_key_id,omitempty"`
+    SecretAccessKey string `json:"secret_access_key,omitempty" yaml:"secret_access_key,omitempty"`
+    SessionToken    string `json:"session_token,omitempty"     yaml:"session_token,omitempty"`
+    // RoleARN is an IAM role that the provider assumes, and renews before
+    // it expires: with the access key, or without one with the identity of
+    // the process.
+    RoleARN string `json:"role_arn,omitempty" yaml:"role_arn,omitempty"`
+    // ExternalID is the external ID that the trust policy of the role asks
+    // for. It is required for a role assumed with the identity of the
+    // process: that identity may be trusted by the roles of several
+    // customers, and the external ID is what keeps one of them from naming
+    // the role of another. The application chooses it for each customer; it
+    // must not come from the customer. It protects only a role whose trust
+    // policy has the condition on sts:ExternalId, which the provider can not
+    // see: when a role is entered, check that it can not be assumed without
+    // the external ID or with another one.
+    ExternalID string `json:"external_id,omitempty" yaml:"external_id,omitempty"`
+}
+```
+
+<a name="AWSCredentials.Format"></a>
+### func \(AWSCredentials\) [Format](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L206>)
+
+```go
+func (c AWSCredentials) Format(s fmt.State, verb rune)
+```
+
+Format implements fmt.Formatter: every verb has the redacted form.
+
+<a name="AWSCredentials.HasAccessKey"></a>
+### func \(\*AWSCredentials\) [HasAccessKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L108>)
+
+```go
+func (c *AWSCredentials) HasAccessKey() bool
+```
+
+HasAccessKey reports whether c has an access key.
+
+<a name="AWSCredentials.String"></a>
+### func \(AWSCredentials\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L195>)
+
+```go
+func (c AWSCredentials) String() string
+```
+
+String returns c without its secrets.
+
+<a name="AWSCredentials.UnmarshalJSON"></a>
+### func \(\*AWSCredentials\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials_decode.go#L40>)
+
+```go
+func (c *AWSCredentials) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON reads the JSON form of c, as strictly as that of Credentials.
+
+<a name="AWSCredentials.UnmarshalYAML"></a>
+### func \(\*AWSCredentials\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials_decode.go#L46>)
+
+```go
+func (c *AWSCredentials) UnmarshalYAML(unmarshal func(any) error) error
+```
+
+UnmarshalYAML reads the YAML form of c, as strictly as that of Credentials.
+
+<a name="AWSCredentials.Validate"></a>
+### func \(\*AWSCredentials\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L114>)
+
+```go
+func (c *AWSCredentials) Validate() error
+```
+
+Validate checks that c is an access key, a role, or both, and that a role without an access key has an external ID.
 
 <a name="ContextDecrypter"></a>
 ## type [ContextDecrypter](<https://github.com/effective-security/xpki/blob/main/cryptoprov/sign.go#L27-L32>)
@@ -488,6 +625,76 @@ type ContextSigner interface {
 }
 ```
 
+<a name="Credentials"></a>
+## type [Credentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L35-L38>)
+
+Credentials are what a cloud provider authenticates with in the place of the identity of the process \(the AWS SDK default chain, Google Application Default Credentials\). Exactly one field is set, the one of the cloud of the provider. LoadProviderWithCredentials takes them.
+
+The JSON and YAML decoders are strict, see UnmarshalJSON. Another decoder, such as one of TOML, has to refuse unknown and empty fields itself.
+
+The JSON and YAML forms have the secrets, so that an application can keep credentials with its own protection \(dataprotection\); do not log them. String and the fmt verbs print a redacted form. fmt calls no method for a value in an unexported field of another struct, and for %p of a value that is not a pointer, so these print the secrets.
+
+```go
+type Credentials struct {
+    AWS *AWSCredentials `json:"aws,omitempty" yaml:"aws,omitempty"`
+    GCP *GCPCredentials `json:"gcp,omitempty" yaml:"gcp,omitempty"`
+}
+```
+
+<a name="Credentials.Format"></a>
+### func \(Credentials\) [Format](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L192>)
+
+```go
+func (c Credentials) Format(s fmt.State, verb rune)
+```
+
+Format implements fmt.Formatter: every verb has the redacted form.
+
+<a name="Credentials.String"></a>
+### func \(Credentials\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L177>)
+
+```go
+func (c Credentials) String() string
+```
+
+String returns c without its secrets.
+
+<a name="Credentials.UnmarshalJSON"></a>
+### func \(\*Credentials\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials_decode.go#L28>)
+
+```go
+func (c *Credentials) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON reads the JSON form of c, strictly: a field that Credentials does not have, one that is there twice, and one that is empty or null are ErrInvalidCredentials, and c is not changed. Credentials without the field can be valid and stand for another identity, such as that of the process, so leaving it out must be an intention. The names are case\-sensitive. The error has the name of the field and never a value.
+
+<a name="Credentials.UnmarshalYAML"></a>
+### func \(\*Credentials\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials_decode.go#L34>)
+
+```go
+func (c *Credentials) UnmarshalYAML(unmarshal func(any) error) error
+```
+
+UnmarshalYAML reads the YAML form of c, as strictly as UnmarshalJSON.
+
+<a name="Credentials.Validate"></a>
+### func \(\*Credentials\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L94>)
+
+```go
+func (c *Credentials) Validate() error
+```
+
+Validate checks that c has the credentials of one cloud and that they are complete. It makes no request. The error is ErrInvalidCredentials and has no secret.
+
+<a name="CredentialsLoader"></a>
+## type [CredentialsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L28>)
+
+CredentialsLoader loads the provider of cfg, which authenticates with creds and never with the identity of the process alone. LoadProviderWithCredentials has validated creds when it calls the loader; the loader checks that they are of its cloud \(ErrInvalidCredentials\) and does not keep or change them.
+
+```go
+type CredentialsLoader func(cfg TokenConfig, creds *Credentials) (Provider, error)
+```
+
 <a name="Crypto"></a>
 ## type [Crypto](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L147-L155>)
 
@@ -500,7 +707,7 @@ type Crypto struct {
 ```
 
 <a name="Load"></a>
-### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L117>)
+### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L200>)
 
 ```go
 func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error)
@@ -597,6 +804,77 @@ func (c *Crypto) TLSKeyPair(ctx context.Context, certPEMBlock, keyPEMBlock []byt
 ```
 
 TLSKeyPair parses a public/private key pair from PEM encoded data. The key may be a PEM private key or a pkcs11: URI resolved through the registered providers with ctx. On successful return, Certificate.Leaf holds the parsed leaf certificate. An error is returned when the private key does not match the leaf certificate's public key.
+
+<a name="GCPCredentials"></a>
+## type [GCPCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L68-L85>)
+
+GCPCredentials are the credentials of a Google Cloud KMS provider: a service account key, a service account to impersonate, or one that is impersonated with the key.
+
+```go
+type GCPCredentials struct {
+    // ServiceAccountKey is the content of a JSON key file of the type
+    // "service_account". Another type is refused, and so is a key that names
+    // a token server other than Google's.
+    ServiceAccountKey string `json:"service_account_key,omitempty" yaml:"service_account_key,omitempty"`
+    // ImpersonateServiceAccount is the email of a service account that the
+    // provider gets short-lived tokens of: with the service account key, or
+    // without one with the identity of the process. That identity may be
+    // trusted by several customers and Google Cloud has no external ID, so
+    // an application checks that the customer owns the account, or uses a
+    // delegate for each customer.
+    ImpersonateServiceAccount string `json:"impersonate_service_account,omitempty" yaml:"impersonate_service_account,omitempty"`
+    // Delegates are the emails of the service accounts between the identity
+    // and ImpersonateServiceAccount, in order: each has the role Service
+    // Account Token Creator on the next one. The application chooses them;
+    // they must not come from the customer.
+    Delegates []string `json:"delegates,omitempty" yaml:"delegates,omitempty"`
+}
+```
+
+<a name="GCPCredentials.Format"></a>
+### func \(GCPCredentials\) [Format](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L218>)
+
+```go
+func (c GCPCredentials) Format(s fmt.State, verb rune)
+```
+
+Format implements fmt.Formatter: every verb has the redacted form.
+
+<a name="GCPCredentials.String"></a>
+### func \(GCPCredentials\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L209>)
+
+```go
+func (c GCPCredentials) String() string
+```
+
+String returns c without its secrets.
+
+<a name="GCPCredentials.UnmarshalJSON"></a>
+### func \(\*GCPCredentials\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials_decode.go#L52>)
+
+```go
+func (c *GCPCredentials) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON reads the JSON form of c, as strictly as that of Credentials.
+
+<a name="GCPCredentials.UnmarshalYAML"></a>
+### func \(\*GCPCredentials\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials_decode.go#L58>)
+
+```go
+func (c *GCPCredentials) UnmarshalYAML(unmarshal func(any) error) error
+```
+
+UnmarshalYAML reads the YAML form of c, as strictly as that of Credentials.
+
+<a name="GCPCredentials.Validate"></a>
+### func \(\*GCPCredentials\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/credentials.go#L134>)
+
+```go
+func (c *GCPCredentials) Validate() error
+```
+
+Validate checks that c is a service account key, a service account to impersonate, or both. The provider checks the content of the key.
 
 <a name="GenerateKeyRequest"></a>
 ## type [GenerateKeyRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L591-L608>)
@@ -1099,7 +1377,7 @@ type Provider interface {
 ```
 
 <a name="LoadProvider"></a>
-### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L75>)
+### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L113>)
 
 ```go
 func LoadProvider(configLocation string) (Provider, error)
@@ -1108,7 +1386,7 @@ func LoadProvider(configLocation string) (Provider, error)
 LoadProvider reads the token configuration at configLocation with LoadTokenConfig and loads its provider with LoadProviderFromConfig.
 
 <a name="LoadProviderFromConfig"></a>
-### func [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L93>)
+### func [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L131>)
 
 ```go
 func LoadProviderFromConfig(cfg TokenConfig) (Provider, error)
@@ -1117,6 +1395,19 @@ func LoadProviderFromConfig(cfg TokenConfig) (Provider, error)
 LoadProviderFromConfig loads the provider of a token configuration that is not a file: it calls the loader registered for cfg.Manufacturer\(\) with cfg as it is. An application uses it to supply what the file does not have, such as a PIN typed by the operator, by wrapping the TokenConfig that LoadTokenConfig returned; nothing is written to disk. The PIN is used as given: a "file:" prefix is resolved by LoadTokenConfig only.
 
 A manufacturer without a loader is an error, and so is a nil cfg, typed nil included. The error of the loader is returned unchanged, so a provider the build left out fails with ErrProviderExcluded.
+
+<a name="LoadProviderWithCredentials"></a>
+### func [LoadProviderWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L169>)
+
+```go
+func LoadProviderWithCredentials(cfg TokenConfig, creds *Credentials) (Provider, error)
+```
+
+LoadProviderWithCredentials loads the provider of cfg as LoadProviderFromConfig does, but the provider authenticates with creds and not with the identity of the process. It is for an application that keeps the KMS account of a customer: cfg comes from ParseTokenConfig, and nothing is written to disk.
+
+It fails closed. Missing or incomplete creds, or those of another cloud, are a wrapped ErrInvalidCredentials; a registered provider that takes no credentials, such as crypto11, whose PIN is in cfg, is a wrapped ErrNotSupported; a provider the build left out is ErrProviderExcluded. In none of these cases is the provider loaded without creds.
+
+No request is made: credentials the service refuses fail the first key operation, so an application that checks them when they are entered lists one key. A provider does not see a later change of creds; load a new one and close the old one to replace them. cfg says where the credentials are sent: an application must not take the endpoint attributes, or the Path of a PKCS\#11 module, from a customer.
 
 <a name="ProviderLoader"></a>
 ## type [ProviderLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L22>)
@@ -1128,13 +1419,13 @@ type ProviderLoader func(cfg TokenConfig) (Provider, error)
 ```
 
 <a name="Unregister"></a>
-### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L49>)
+### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L85>)
 
 ```go
 func Unregister(manufacturer string) (ProviderLoader, error)
 ```
 
-Unregister provider loader by manufacturer
+Unregister removes the loader of manufacturer and returns it. The loader of RegisterWithCredentials is removed with it.
 
 <a name="ProviderType"></a>
 ## type [ProviderType](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L99>)
@@ -1190,7 +1481,7 @@ A provider that is not a TokenManager, such as a KMS or the in\-memory provider,
 A provider that is not a KeyManager is a wrapped ErrNotSupported. When no token matches, the error is ErrTokenNotFound \(errors.Is\) and names the selector. ctx bounds the listing of the tokens.
 
 <a name="TokenConfig"></a>
-## type [TokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L21-L43>)
+## type [TokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L25-L47>)
 
 TokenConfig holds PKCS\#11 configuration information.
 
@@ -1225,7 +1516,7 @@ type TokenConfig interface {
 ```
 
 <a name="LoadTokenConfig"></a>
-### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L105>)
+### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L109>)
 
 ```go
 func LoadTokenConfig(filename string) (TokenConfig, error)
@@ -1234,6 +1525,17 @@ func LoadTokenConfig(filename string) (TokenConfig, error)
 LoadTokenConfig loads a token configuration from a file: JSON, TOML or YAML by its extension, as configloader.Unmarshal selects it \(.json, .toml, any other is YAML\). TOML has the keys of YAML. The location "" or "inmem" is the in\-memory provider and no file.
 
 The PIN is read from a file when it has the prefix "file:"; a relative name is looked for in the working directory, then in the directory of filename. Nothing else is expanded: "$", "env://" or "secret://" in a value is the value itself.
+
+<a name="ParseTokenConfig"></a>
+### func [ParseTokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L170>)
+
+```go
+func ParseTokenConfig(name string, data []byte) (TokenConfig, error)
+```
+
+ParseTokenConfig returns the token configuration with the content data, for an application that keeps configurations somewhere else than in files. name is not read: its extension selects the format, as in LoadTokenConfig, and it is in the errors.
+
+The configuration depends on data only. A PIN with the prefix "file:" is an error, so that a configuration that comes from a customer can not name a file of the process, and no other value is expanded. A configuration without any known field is an error.
 
 <a name="ParseTokenURI"></a>
 ### func [ParseTokenURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L286>)

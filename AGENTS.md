@@ -187,10 +187,10 @@ locally.
 
 #### Track bugs and issues status
 
-- `FINDINGS.md`, `PLAN.md` and `ROADMAP.md` hold open work only, except that
-  `ROADMAP.md` keeps a numbered status table: a finished work item loses its
-  text but keeps its number and row as `Done`, linked to the release notes. Never
-  reuse a work item number. In the same
+- `FINDINGS.md`, `PLAN.md` and `ROADMAP.md` hold open work only: a finished
+  work item leaves `ROADMAP.md`, table row and section, and is described in
+  the release notes. Never reuse a work item number; `ROADMAP.md` names the
+  next free one. In the same
   change as each verified fix, remove the finding from `FINDINGS.md` and its
   batch and assessment rows from `PLAN.md` (when present, even if it is
   ignored by Git), and summarize it in the release notes of the next version,
@@ -234,7 +234,8 @@ Start here instead of grepping the tree.
   `dataprotection`, plus the cross-cutting post-quantum (ML-DSA) design and
   code inventory in `pqc.md`, and the v2 `KeyManager`/`KeyGenerator`
   contract, its listing rules and what each provider does for them in
-  `keymanager.md`.
+  `keymanager.md`, and KMS providers with credentials of their own in
+  `credentials.md`.
 - **[`README.md`](README.md)** — high-level overview, package table,
   configuration samples and quick-start code.
 - **[`FINDINGS.md`](FINDINGS.md)** — open defects, referenced by ID from

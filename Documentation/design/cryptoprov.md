@@ -130,6 +130,11 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
     directory moves as a whole; the in-memory locations stay as they are.
     The decoding is strict, so a misspelled key fails at start-up instead
     of loading fewer providers.
+- **Credentials of a customer are an argument of the load (v2.1).**
+  `LoadProviderWithCredentials` loads a KMS provider that does not use the
+  identity of the process, through a loader that the provider registers for it;
+  a provider without one is refused. The design is in
+  [credentials.md](credentials.md).
 - **Lock-free lookups.** `Crypto.Add` copies the provider set (the map and
   the providers in the order they were added) and publishes it through an
   `atomic.Pointer`; `ByManufacturer` and `Providers` read without a lock,
@@ -200,7 +205,8 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
 
 - **A new backend** implements `Provider` (and `KeyManager` when it can
   enumerate), picks a manufacturer name, calls `cryptoprov.Register` from
-  `init()`, and documents its `Attributes` keys. Its `Type` is a
+  `init()`, and documents its `Attributes` keys. One that can authenticate with
+  given credentials also calls `cryptoprov.RegisterWithCredentials`. Its `Type` is a
   `ProviderType` of its own when none of the module's fits, and its
   `Region` the region of its service or `RegionLocal`. It must return keys that
   implement `crypto.Signer`, implement `IdentifyKey` for the keys it
@@ -243,7 +249,7 @@ Implemented in v1.1 (see [pqc.md](pqc.md) for the cross-cutting design):
   default is rejected by the standard library.
 
 Every `Provider` method takes a `context.Context` (v2.0), and so does the
-signing path through `ContextSigner` (ROADMAP item 1, done in v2.0).
+signing path through `ContextSigner`.
 
 ## Provider selection at build time
 

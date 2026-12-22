@@ -10,6 +10,7 @@ bin/
 AGENT.md
 CLAUDE.md
 INTENT.md
+PR_REVIEW.md
 
 debug
 debug.test

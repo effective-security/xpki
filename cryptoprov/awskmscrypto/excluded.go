@@ -12,6 +12,7 @@ const excludedReason = "build tag xpki_without_aws"
 
 func init() {
 	_ = cryptoprov.Register(ProviderName, KmsLoader)
+	_ = cryptoprov.RegisterWithCredentials(ProviderName, KmsCredentialsLoader)
 }
 
 // KmsLoader is the loader of a build without the provider: the package was
@@ -19,4 +20,10 @@ func init() {
 // the binary. It returns an error that is cryptoprov.ErrProviderExcluded.
 func KmsLoader(cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
 	return nil, errors.Wrapf(cryptoprov.ErrProviderExcluded, "%s: %s", ProviderName, excludedReason)
+}
+
+// KmsCredentialsLoader is KmsLoader for a provider with credentials; it
+// returns the same error.
+func KmsCredentialsLoader(tc cryptoprov.TokenConfig, _ *cryptoprov.Credentials) (cryptoprov.Provider, error) {
+	return KmsLoader(tc)
 }

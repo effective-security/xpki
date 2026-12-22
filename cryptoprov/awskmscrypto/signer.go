@@ -198,7 +198,7 @@ func (s *Signer) mldsaMu(pub *mldsa.PublicKey, message []byte, opts crypto.Signe
 // signingAlgorithm validates digest and opts against the key and returns
 // the KMS algorithm to sign with.
 func (s *Signer) signingAlgorithm(digest []byte, opts crypto.SignerOpts) (types.SigningAlgorithmSpec, error) {
-	if isNilOpts(opts) {
+	if isNil(opts) {
 		return "", errors.New("signer options are required")
 	}
 	pssOpts, pss := opts.(*rsa.PSSOptions)
@@ -240,13 +240,13 @@ func pssSaltLengthOK(saltLength int, hash crypto.Hash) bool {
 	return saltLength == rsa.PSSSaltLengthEqualsHash || saltLength == hash.Size()
 }
 
-// isNilOpts reports whether opts is nil or a nil pointer, such as a nil
-// *rsa.PSSOptions, whose HashFunc would panic.
-func isNilOpts(opts crypto.SignerOpts) bool {
-	if opts == nil {
+// isNil reports whether value, an interface, is nil or has a nil pointer,
+// such as a nil *rsa.PSSOptions, whose HashFunc would panic.
+func isNil(value any) bool {
+	if value == nil {
 		return true
 	}
-	v := reflect.ValueOf(opts)
+	v := reflect.ValueOf(value)
 	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 

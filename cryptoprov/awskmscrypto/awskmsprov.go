@@ -227,6 +227,7 @@ func keyState(state types.KeyState) cryptoprov.KeyState {
 
 func init() {
 	_ = cryptoprov.Register(ProviderName, KmsLoader)
+	_ = cryptoprov.RegisterWithCredentials(ProviderName, KmsCredentialsLoader)
 }
 
 // KmsClient is the subset of the KMS client the provider uses.
@@ -343,16 +344,35 @@ type Provider struct {
 // AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN before the shared config, so
 // the provider does not copy them into a static provider of its own
 // (XPKI-034). The clients from KmsClientFactory and TaggingClientFactory
-// make no request until a key operation.
+// make no request until a key operation. InitWithCredentials is for
+// credentials that are not those of the process.
 func Init(tc cryptoprov.TokenConfig) (*Provider, error) {
+	return initProvider(tc, nil)
+}
+
+// initProvider is Init, and InitWithCredentials when creds, which are valid,
+// is not nil.
+func initProvider(tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) (*Provider, error) {
+	if isNil(tc) {
+		return nil, errors.New("nil token configuration")
+	}
 	opts, err := parseOptions(tc.Attributes())
 	if err != nil {
 		return nil, err
+	}
+	if creds != nil && opts.region == "" {
+		return nil, errors.Errorf("the %s attribute is required with credentials", attrRegion)
 	}
 
 	var awsops []func(*awsconfig.LoadOptions) error
 	if opts.region != "" {
 		awsops = append(awsops, awsconfig.WithRegion(opts.region))
+	}
+	if creds != nil {
+		awsops = append(awsops, awsconfig.WithDefaultsMode("", withoutMetadata))
+	}
+	if creds != nil && creds.HasAccessKey() {
+		awsops = append(awsops, awsconfig.WithCredentialsProvider(accessKeyProvider(creds)))
 	}
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsops...)
 	if err != nil {
@@ -361,6 +381,9 @@ func Init(tc cryptoprov.TokenConfig) (*Provider, error) {
 	// the Region of the requests: the attribute, or the one of the SDK
 	// chain (AWS_REGION, the shared config) when the attribute is not set
 	opts.region = cfg.Region
+	if creds != nil && creds.RoleARN != "" {
+		cfg.Credentials = assumeRole(cfg, creds, roleTimeout)
+	}
 
 	var kmsops []func(*kms.Options)
 	if opts.endpoint != "" {
@@ -894,7 +917,9 @@ func (p *Provider) ExportKey(ctx context.Context, keyID string) (string, []byte,
 	return uri, []byte(uri), nil
 }
 
-// Close allocated resources and file reloader
+// Close does nothing and returns nil: the provider has no resource to free.
+// The provider and its signers can still be used, and renew the credentials of
+// a role; to stop them, drop every reference or revoke the credentials.
 func (p *Provider) Close() error {
 	return nil
 }

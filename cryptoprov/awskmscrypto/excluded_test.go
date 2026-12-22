@@ -39,6 +39,19 @@ func TestExcluded(t *testing.T) {
 	assert.EqualError(t, err, excludedError)
 	assert.Nil(t, prov)
 
+	// with credentials
+	cfg, err := cryptoprov.LoadTokenConfig(kmsConfig)
+	require.NoError(t, err)
+	prov, err = cryptoprov.LoadProviderWithCredentials(cfg, &cryptoprov.Credentials{
+		AWS: &cryptoprov.AWSCredentials{
+			AccessKeyID:     "AKID",
+			SecretAccessKey: "secret",
+		},
+	})
+	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)
+	assert.EqualError(t, err, excludedError)
+	assert.Nil(t, prov)
+
 	// as the default provider and as an additional one
 	c, err := cryptoprov.Load(kmsConfig, nil)
 	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)

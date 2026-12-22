@@ -1,0 +1,4 @@
+---
+manufacturer: GCPKMS
+model: my-keyring
+attributes: Keyring=projects/my-project/locations/us-central1/keyRings/my-keyring
