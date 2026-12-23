@@ -26,8 +26,8 @@ key providers it does not run on, with the tags `xpki_without_aws`,
 `crypto11` builds without cgo (roadmap items 14.1 to 14.3).
 
 It is a **breaking** release for every client: the module path is
-`github.com/effective-security/xpki/v2`. v1 continues on the `release-v1`
-branch for fixes.
+`github.com/effective-security/xpki/v2`. A `release-v1`
+branch is cut from the last v1 commit when a v1 fix is requested.
 
 The listings ran against the real AWS KMS and Google Cloud KMS on
 2026-11-12, see "Validation". Three runs are still open there: the AWS

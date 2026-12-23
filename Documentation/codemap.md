@@ -22,7 +22,8 @@ The module is major version 2 since the key management redesign
 ([RELEASE_NOTES_2.0.md](./RELEASE_NOTES_2.0.md)): import paths carry `/v2`,
 `.VERSION` is `v2.1`, the `Makefile` sets `PROJ_PACKAGE` to the `/v2` path,
 and the `xlog` logger namespace stays `github.com/effective-security/xpki`.
-v1 is maintained on the `release-v1` branch.
+v1 has no branch: `release-v1` is cut from its last commit (`b5001f2`) when a
+v1 fix is requested.
 
 | Path                                                             | Purpose                                                                 |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -73,14 +74,15 @@ consumers. Nothing in the library imports `cmd/`.
 | Provider conformance suite                 | `internal/provtest/testsuite.go`                                                             | `Run`, `Config`; run by `inmemcrypto` (through `internal/provtest`), `testprov`, `crypto11`, `awskmscrypto`, `gcpkmscrypto`                                                                                                                                                                                                                                   |
 | ML-DSA signer contract, μ, parameter sets  | `cryptoprov/mldsa.go`                                                                        | `MLDSAParameters`, `MLDSASize`, `MLDSASignerOptions`, `MLDSAMu`, `MLDSA44/65/87`, `MetaParameterSet`, `MLDSAMuSize`                                                                                                                                                                                                                                           |
 | Provider registry / loading                | `cryptoprov/loader.go`                                                                       | `Register` (wrapped `ErrDuplicateProvider` for a taken name), `Unregister`, `LoadProvider`, `LoadProviderFromConfig` (a `TokenConfig` that is not a file, such as one with a typed PIN), `Load`, `Registered`                                                                                                                                                  |
+| Provider credentials that are not those of the process | `cryptoprov/credentials.go`, `cryptoprov/credentials_decode.go`, `cryptoprov/loader.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/credentials.go` | `Credentials` (`AWSCredentials`, `GCPCredentials`, `Validate`), `LoadProviderWithCredentials`, `RegisterWithCredentials`, `CredentialsLoader`, `ErrInvalidCredentials`; `InitWithCredentials` and `KmsCredentialsLoader` of the KMS packages; [design](./design/credentials.md) |
 | Application crypto config, PKCS#11 vendor names | `cryptoprov/loader/loader.go` | `CryptoConfig` (`default`, `providers`, `pkcs11_manufacturers`), `LoadConfig`, `FromConfig`, `Load`, `RegisterPKCS11` |
-| Providers of a build (build tags, stubs)   | `cryptoprov/loader.go`, `crypto11/excluded*.go`, `crypto11/included.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/{excluded,included}.go`, `name.go` of the three packages, `scripts/check-provider-deps.sh` | `ErrProviderExcluded`; tags `xpki_without_pkcs11`, `xpki_without_aws`, `xpki_without_gcp`; stub `LoadProvider`/`ListModuleTokens`/`KmsLoader`; `ProviderName` and `ExcludedReason` of each package; `make test-tags`, `make check-provider-deps`, `make lint-tags` |
+| Providers of a build (build tags, stubs)   | `cryptoprov/loader.go`, `crypto11/excluded*.go`, `crypto11/included.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/{excluded,included}.go`, `name.go` of the three packages, `scripts/check-provider-deps.sh` | `ErrProviderExcluded`; tags `xpki_without_pkcs11`, `xpki_without_aws`, `xpki_without_gcp`; stub `LoadProvider`/`ListModuleTokens`/`KmsLoader`/`KmsCredentialsLoader`; `ProviderName` and `ExcludedReason` of each package; `make test-tags`, `make check-provider-deps`, `make lint-tags` |
 | Which providers a build has, and why one is left out | `cryptoprov/loader/build.go` | `Providers`, `ProviderBuild` (`Type`, `Manufacturer`, `Excluded`, `Built`) |
 | Token selection by serial number and label | `cryptoprov/tokens.go`                                                                       | `TokenSelector` (`Match`, `IsDefault`), `SelectTokens`, `SelectedToken`, `ErrTokenNotFound`; used by `hsm-tool hsm key`                                                                                                                                                                                                                                      |
 | Multi-provider registry                    | `cryptoprov/provider.go`, `crypto_concurrency_test.go`                                       | `Crypto`, `New`, `Add`, `ByManufacturer`, `Providers`, `Default`, `ErrNilProvider`, `ErrDuplicateProvider`                                                                                                                                                                                                                                                                 |
 | Provider type and region, listing providers | `cryptoprov/provider.go`; `Type`/`Region` in `crypto11/provider.go`, `awskmscrypto/awskmsprov.go`, `gcpkmscrypto/gcpkmsprov.go` (`keyringLocation`), `inmemcrypto/provider.go`, `testprov/provider.go` | `ProviderType`, `ProviderTypePKCS11`/`AWS`/`GCP`/`InMemory`, `RegionLocal`, `Provider.Type`, `Provider.Region`, `Crypto.Providers` |
 | Config file formats (JSON, YAML, TOML), strict decoding | `internal/configfile/configfile.go`, `x/configloader` | `Unmarshal`, `UnmarshalStrict`, `IsJSON`, `Expand` (`expand.go`); `configloader.Unmarshal`, `UnmarshalAndExpand`, `Expander` |
-| Token config file (JSON/YAML/TOML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
+| Token config file (JSON/YAML/TOML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `ParseTokenConfig` (content, no file), `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
 | PKCS#11 key URI                            | `cryptoprov/uri.go`                                                                          | `ParseTokenURI`, `ParsePrivateKeyURI`, `PrivateKeyURI`                                                                                                                                                                                                                                                                                                        |
 | Load key from PEM or URI                   | `cryptoprov/utils.go`, `cryptoprov/signer.go`                                                | `Crypto.LoadPrivateKey`, `NewSignerFromPEM`, `NewSignerFromFromFile`, `LoadTLSKeyPair`, `TLSKeyPair` (all take `ctx`)                                                                                                                                                                                                                                         |
 | AES-GCM helpers                            | `cryptoprov/gcm.go`                                                                          | `GcmEncrypt`, `GcmDecrypt`                                                                                                                                                                                                                                                                                                                                    |
@@ -177,8 +179,10 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 | `tokens.go`   | `TokenSelector` (serial and label, both when both are set; empty is the current token), `SelectTokens` (a non-`TokenManager` is one current token), `SelectedToken`, `ErrTokenNotFound` (marked on the error that names the selector) |
 | `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the `KeyInfo.Meta` names `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
 | `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity                                                                                                                                                                                                                                      |
-| `loader.go`   | `loaders` map + `lockLoaders`; `Register` (a taken name is a wrapped `ErrDuplicateProvider`), `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig` (no file; a nil or typed nil config is an error), `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
-| `config.go`   | `TokenConfig` interface, JSON/YAML/TOML struct, `LoadTokenConfig` (`configloader.Unmarshal`) with `file:` PIN resolution (absolute, cwd, config dir)                                                                                                                                                                                   |
+| `loader.go`   | `loaders` map + `lockLoaders`; `Register` (a taken name is a wrapped `ErrDuplicateProvider`), `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig` (no file; a nil or typed nil config is an error), `credentialsLoaders` with `RegisterWithCredentials` and `LoadProviderWithCredentials` (`Unregister` removes both loaders), `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
+| `credentials.go` | `Credentials`, `AWSCredentials`, `GCPCredentials` (`Validate`; `String`/`Format` redact, JSON and YAML do not), `ErrInvalidCredentials` |
+| `credentials_decode.go` | Strict `UnmarshalJSON`/`UnmarshalYAML` of the three types: an unknown, repeated, empty or null field is `ErrInvalidCredentials` (names from the `json` tags, which must equal the `yaml` ones) |
+| `config.go`   | `TokenConfig` interface, JSON/YAML/TOML struct, `LoadTokenConfig` (`configloader.Unmarshal`) with `file:` PIN resolution (absolute, cwd, config dir), `ParseTokenConfig` (content through `internal/configfile`; a `file:` PIN and a config without a known field are errors)                                                                                                                                                                                   |
 | `uri.go`      | RFC 7512 parser (`parsePKCS11URI`), `ParseTokenURI`, `ParsePrivateKeyURI`, `pin-value` redaction                                                                                                                                                                                                       |
 | `utils.go`    | `Crypto.LoadPrivateKey` (PEM or `pkcs11:` URI), `ParsePrivateKeyPEM*`, `ParsePrivateKeyDER`, `LoadTLSKeyPair`, `TLSKeyPair`                                                                                                                                                                            |
 | `signer.go`   | `NewSignerFromFromFile`, `NewSignerFromPEM`                                                                                                                                                                                                                                                            |
@@ -196,6 +200,16 @@ parsing, TLS key-pair loading and AES-GCM helpers.
   [Providers of a build](#providers-of-a-build). `Register` of a name that
   has a loader keeps that loader and returns a wrapped `ErrDuplicateProvider`
   (`already registered: <name>: duplicate provider`).
+- `LoadProviderWithCredentials(cfg, creds)` (v2.1,
+  [design/credentials.md](./design/credentials.md)) fails closed: nil, empty,
+  incomplete or foreign credentials are `ErrInvalidCredentials`, a registered
+  provider without a `CredentialsLoader` (`crypto11`, `inmemcrypto`) is
+  `ErrNotSupported`, a stub is `ErrProviderExcluded`, and the
+  `ProviderLoader` is never called instead. No request is made at load.
+  Decoding `Credentials` is strict, because a dropped field can leave valid
+  credentials of another identity.
+  `RegisterWithCredentials` refuses a nil loader and a name without a
+  `ProviderLoader`.
 - Config location `""` or `"inmem"` maps to manufacturer `inmem`; `.json`
   selects JSON, `.toml` TOML, otherwise YAML (regardless of case). JSON keys: `Manufacturer, Model, Path, TokenSerial,
 TokenLabel, Pin, Attributes`; YAML and TOML keys are
@@ -205,8 +219,8 @@ TokenLabel, Pin, Attributes`; YAML and TOML keys are
 - Configuration files: `cryptoprov` (token configs), `jwt` and
   `jwt/oauth2client` load through `effective-security/x/configloader`, which
   imports the archived `gopkg.in/yaml.v3` (an indirect dependency).
-  `authority`, `csr` and `cryptoprov/loader` decode content in memory, or
-  strictly, which it can not: they use
+  `authority`, `csr`, `cryptoprov/loader` and `cryptoprov.ParseTokenConfig`
+  decode content in memory, or strictly, which it can not: they use
   [`internal/configfile`](#package-internalconfigfile).
 - `Provider` does not embed `KeyManager`, `TokenManager` or `Close`;
   type-assert when needed. Every provider of this module is a `KeyManager`;
@@ -350,8 +364,8 @@ reasons are in
 | Package                   | Left out by                               | `//go:build` of its files     | Stub files                                                         | The stub exports            |
 | ------------------------- | ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------ | --------------------------- |
 | `crypto11`                | `xpki_without_pkcs11`, or `CGO_ENABLED=0` | `cgo && !xpki_without_pkcs11` | `excluded.go`, `excluded_tag.go`, `excluded_nocgo.go` (the reason) | `ProviderName`, `ExcludedReason`, `LoadProvider`, `ListModuleTokens` |
-| `cryptoprov/awskmscrypto` | `xpki_without_aws`                        | `!xpki_without_aws`           | `excluded.go`                                                      | `ProviderName`, `ExcludedReason`, `KmsLoader` |
-| `cryptoprov/gcpkmscrypto` | `xpki_without_gcp`                        | `!xpki_without_gcp`           | `excluded.go`                                                      | `ProviderName`, `ExcludedReason`, `KmsLoader` |
+| `cryptoprov/awskmscrypto` | `xpki_without_aws`                        | `!xpki_without_aws`           | `excluded.go`                                                      | `ProviderName`, `ExcludedReason`, `KmsLoader`, `KmsCredentialsLoader` |
+| `cryptoprov/gcpkmscrypto` | `xpki_without_gcp`                        | `!xpki_without_gcp`           | `excluded.go`                                                      | `ProviderName`, `ExcludedReason`, `KmsLoader`, `KmsCredentialsLoader` |
 
 - Every `.go` file of the three packages, tests included, has the constraint
   of the table (`module_dl_unix.go` and `module_dl_other.go` add `unix` and
@@ -417,7 +431,11 @@ duplicate, a copy), and registers a throwaway loader
 asserts that `LoadProvider` and `Load` return its error unchanged and close
 what they had loaded. `TestLoadProviderFromConfig` checks that the loader
 gets the config as given (a wrapper with a typed PIN) and that a nil or
-typed nil config fails without calling a loader; `tokens_test.go` covers
+typed nil config fails without calling a loader; `credentials_test.go` covers
+the validation, the redaction with every `fmt` verb, the strict decoding of JSON
+and YAML records, `ParseTokenConfig`, and
+`LoadProviderWithCredentials` with a throwaway loader (also concurrently, run
+with `-race`); `tokens_test.go` covers
 `TokenSelector.Match` and `SelectTokens` on a fake `TokenManager` and on a
 single-token provider. `TestRegistered` (`provider_test.go`) expects the four
 manufacturer names in every build, since a stub registers too.
@@ -873,8 +891,8 @@ RSA and ECDSA keys and for an extractable key made with a raw
 Builds: `awskmscrypto` and `gcpkmscrypto` are stubs with `xpki_without_aws`
 and `xpki_without_gcp` ([Providers of a build](#providers-of-a-build)).
 In each, `name.go` (`ProviderName`) and `doc.go` are compiled in every
-build, `excluded.go` is the stub (`init()` registration and a `KmsLoader`
-that returns `cryptoprov.ErrProviderExcluded`), and `excluded_test.go`
+build, `excluded.go` is the stub (`init()` registration, a `KmsLoader` and a
+`KmsCredentialsLoader` that return `cryptoprov.ErrProviderExcluded`), and `excluded_test.go`
 (`TestExcluded`, run by `make test-tags`) asserts the registered name and
 the exact error from `KmsLoader`, `cryptoprov.LoadProvider` and `Load`.
 Every other file, tests included, has the opposite constraint.
@@ -891,7 +909,24 @@ of one store (the AWS account and Region, the GCP key ring) and no
 `KmsClientFactory` package vars are the test seams (the GCP one takes the
 `Endpoint` attribute, applied with `option.WithEndpoint`, XPKI-021); GCP
 `Close` must be called to release gRPC.
-AWS credentials, the default region and retries come from the SDK default
+Credentials (v2.1, `credentials.go` of each package,
+[design/credentials.md](./design/credentials.md)): `InitWithCredentials` does not
+use the identity of the process, except to assume a role or impersonate an
+account when there is no key. AWS requires the `Region` attribute; the KMS and
+the tagging client share the credentials; `assumeRole` (session name `xpki`)
+runs at the first key operation, and `boundedRole` ends one renewal after
+`roleTimeout`, since the SDK cache drops the context of the operation;
+`withoutMetadata` stops the EC2 metadata request that the SDK makes at load with
+`AWS_DEFAULTS_MODE=auto`. AWS `Close` does nothing. GCP does not call `KmsClientFactory`: it
+accepts a `service_account` key with Google's token server and universe only
+(`parseServiceAccountKey`), and `withTokens` sends the tokens as per-RPC
+credentials (`tokenCredentials`: operations share one token request and stop
+waiting when their context ends; `tokenRenewal` creates the token sources, the
+default credentials included, for each renewal and not at load, and
+`boundTransport` ends all its requests at `tokenTimeout`) with the SDK
+authentication off, because the SDK would add the `GOOGLE_CLOUD_QUOTA_PROJECT`
+of the process.
+Without them, AWS credentials, the default region and retries come from the SDK default
 chain (`config.LoadDefaultConfig`), which reads `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` before the shared config;
 `Init` no longer copies them into a static provider (XPKI-034: it was
@@ -1152,6 +1187,12 @@ Tagging API, not yet run on the service; the tag of its keys is
 `listkeys_bench_test.go`
 `BenchmarkListKeys` (calls, listed keys and peak concurrency per listing, for
 ids, the usage filter, the alias index, one label and a scan);
+`samples_test.go` loads each sample of `testdata/` (`aws-credentials-*.yaml` here,
+`gcp-kms.{json,yaml,toml}` and `gcp-credentials-*.yaml` in `gcpkmscrypto`; the
+secrets are placeholders and a sample without a test fails it);
+`credentials_test.go` the credentials of a customer while the process has its
+own, on local STS and KMS servers that read the signer of each request (not
+parallel: it sets the environment);
 `init_test.go` the SDK credential chain, region/endpoint attributes, the
 listing attributes with `TaggingClientFactory`, and `Init` errors (it swaps the global factory and the environment, so it is not
 parallel). GCP tests need no fixture and no
@@ -1160,7 +1201,9 @@ testify mock. `gcpkmscrypto/kmsserver_test.go` is an in-process gRPC KMS
 checks, paged version listing, injectable pending polls and creation errors)
 reached through the real SDK client (`grpcProvider`, `export_test.go`
 `NewKmsClient`); `gcpkmsprov_test.go` loads it through `KmsLoader` and the
-`Endpoint` attribute end to end. `fake_test.go` has `fakeKMS` (func-field
+`Endpoint` attribute end to end. `credentials_test.go` has `fakeGoogle` (token server, IAM Credentials API, KMS
+over TLS; `InitWithTestCredentials`) and checks the identity and the quota
+project of each request. `fake_test.go` has `fakeKMS` (func-field
 client that records calls; unexpected calls return an error; its listing
 methods return nil) and `newProvider`, built on `NewTestProvider`, so tests
 need not swap the global factory and can run in parallel. `versions_test.go`

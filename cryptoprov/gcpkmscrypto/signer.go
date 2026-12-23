@@ -303,7 +303,7 @@ func signDigest(digest []byte, opts crypto.SignerOpts, algorithm kmspb.CryptoKey
 	if !ok {
 		return nil, errors.Errorf("unsupported key algorithm: %s", algorithm)
 	}
-	if isNilOpts(opts) {
+	if isNil(opts) {
 		return nil, errors.New("signer options are required")
 	}
 	hash := opts.HashFunc()
@@ -342,13 +342,13 @@ func pssSaltLengthOK(saltLength int, hash crypto.Hash) bool {
 	return saltLength == rsa.PSSSaltLengthEqualsHash || saltLength == hash.Size()
 }
 
-// isNilOpts reports whether opts is nil or a nil pointer, such as a nil
-// *rsa.PSSOptions, whose HashFunc would panic.
-func isNilOpts(opts crypto.SignerOpts) bool {
-	if opts == nil {
+// isNil reports whether value, an interface, is nil or has a nil pointer,
+// such as a nil *rsa.PSSOptions, whose HashFunc would panic.
+func isNil(value any) bool {
+	if value == nil {
 		return true
 	}
-	v := reflect.ValueOf(opts)
+	v := reflect.ValueOf(value)
 	return v.Kind() == reflect.Pointer && v.IsNil()
 }
 

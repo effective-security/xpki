@@ -5,6 +5,8 @@ ask each for its type and its region, moves the token selection and the
 revocation checks of the tools into the library, with what a key management
 application needs besides (see
 [For a key management application](#for-a-key-management-application)),
+loads a KMS provider with the credentials of a customer (see
+[KMS providers with credentials of their own](#kms-providers-with-credentials-of-their-own)),
 and changes the fixtures of the tests:
 the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
 post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
@@ -98,6 +100,51 @@ crypto, err := loader.Load("/etc/xpki/crypto.yaml")
 `cryptoprov.ErrDuplicateProvider` (`errors.Is`); before, it was an error
 without a sentinel. Its text is now
 `already registered: <name>: duplicate provider`.
+
+### KMS providers with credentials of their own
+
+A KMS provider authenticated as the process: the AWS SDK default chain or
+Google Application Default Credentials. An application can now load one with the
+credentials of a customer, from a record it keeps encrypted (roadmap item 15;
+the reasons are in [design/credentials.md](design/credentials.md)):
+
+- **`cryptoprov.LoadProviderWithCredentials(cfg, *Credentials)`** loads the
+  provider of `cfg` with the credentials and never with the identity of the
+  process instead. Nil, incomplete or foreign credentials are
+  `ErrInvalidCredentials`, a provider that takes none (`crypto11`,
+  `inmemcrypto`) is `ErrNotSupported`, and one the build left out is
+  `ErrProviderExcluded`. It makes no request, also not to the metadata server of
+  Google Cloud, or of EC2 with `AWS_DEFAULTS_MODE=auto` (XPKI-136): wrong
+  credentials, or a process without default credentials that has to impersonate
+  an account, fail the first key operation. An operation waits for a role or a
+  token as long as its context allows, and one renewal ends after 30 seconds,
+  with all its requests.
+- **`cryptoprov.Credentials`** has `AWS` or `GCP`. AWS takes an access key, a
+  role with an external ID that the process assumes, or a role that the access
+  key assumes; the `Region` attribute is required. Google Cloud takes a service
+  account key, or a service account that the key or the process impersonates,
+  through `delegates` or not. Only a key of the type `service_account` for
+  Google's token server is accepted. The JSON and YAML forms have the secrets;
+  `String` and the `fmt` verbs do not (the package documentation has the two
+  cases in which `fmt` does not ask the type). Decoding them is strict, with
+  `json.Unmarshal` too: a field that is unknown, repeated, empty or null is
+  `ErrInvalidCredentials`, since without it the record can stand for another
+  identity (XPKI-135).
+- **`cryptoprov.ParseTokenConfig(name, data)`** reads a token configuration from
+  its content. It reads no file: a PIN with the prefix `file:` is an error.
+- **`InitWithCredentials`** of `awskmscrypto` and `gcpkmscrypto` is the typed
+  form, and **`cryptoprov.RegisterWithCredentials`** is how a provider of another
+  module takes credentials, after `cryptoprov.Register` of the same name.
+  `cryptoprov.Unregister` removes that loader too.
+
+The application chooses the external ID and the delegates, accepts a role only
+when its trust policy requires the external ID (`sts:ExternalId`), and does not
+take the `Endpoint` and `TaggingEndpoint` attributes, which say where the
+credentials are used, from the customer. It gives each customer a `Crypto` of its
+own, since a key URI selects the provider, and does not rely on `Close` to stop an
+AWS provider, for which it does nothing. `Load` and configuration files
+are unchanged; `Init` of both packages returns an error for a nil configuration,
+which was a panic.
 
 ### For a key management application
 
@@ -484,6 +531,32 @@ a release candidate: move the pin to 4.0.0 when it is released.
   `errors.Is(err, cryptoprov.ErrNotSupported)`.
 
 ## Validation
+
+### KMS providers with credentials of their own
+
+Run on 2026-12-23 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers, with `XPKI_INTEGRATION=required`: `make lint`
+(0 issues), `make test-tags`, `make covtest` (94.6% total, 10604 of 11203
+statements) and `make test RACE=true` pass. The tests give the process an
+identity of its own and read the identity of each request on local servers: STS
+and KMS for AWS, and the token server, the IAM Credentials API and a KMS over TLS
+for Google Cloud. They found that the Google SDK adds the
+`GOOGLE_CLOUD_QUOTA_PROJECT` of the process to requests with other credentials,
+which the provider now avoids. A review before the release found eight defects
+of the new code, fixed with it; each test for one fails on the code before the fix:
+operations that waited for a token or a role after their context ended or without
+a limit, secrets printed by a wrong `fmt` verb, a panic for a nil configuration or
+loader, malformed role ARNs that were accepted, a request to the metadata server
+at load, and a credentials loader registered for an unknown provider. The review
+of the pull request found two more, fixed the same way: the requests of one
+renewal of a Google token had 30 seconds each and not together, and the error for
+a key with another token server had its `token_uri`, which may have a password.
+A last review found XPKI-135 and XPKI-136, above; their tests start from encoded
+records and from a local EC2 metadata server, and fail on the code before the
+fix.
+
+Not run: the real AWS and Google Cloud services (PLAN.md CR4), and an
+application that uses the new functions.
 
 ### Variables in a CSR profile
 

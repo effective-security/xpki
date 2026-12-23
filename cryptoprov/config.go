@@ -9,7 +9,11 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/x/configloader"
 	"github.com/effective-security/xlog"
+	"github.com/effective-security/xpki/v2/internal/configfile"
 )
+
+// pinFilePrefix is the prefix of a PIN that LoadTokenConfig reads from a file.
+const pinFilePrefix = "file:"
 
 // TokenConfig holds PKCS#11 configuration information.
 //
@@ -125,9 +129,7 @@ func LoadTokenConfig(filename string) (TokenConfig, error) {
 	}
 
 	pin := tokenConfig.Pin()
-	if strings.HasPrefix(pin, "file:") {
-		pinfile := pin[5:]
-
+	if pinfile, ok := strings.CutPrefix(pin, pinFilePrefix); ok {
 		// try to resolve pin file
 		cwd, _ := os.Getwd()
 		folders := []string{
@@ -154,6 +156,29 @@ func LoadTokenConfig(filename string) (TokenConfig, error) {
 	}
 
 	return tokenConfig, nil
+}
+
+// ParseTokenConfig returns the token configuration with the content data, for
+// an application that keeps configurations somewhere else than in files. name
+// is not read: its extension selects the format, as in LoadTokenConfig, and
+// it is in the errors.
+//
+// The configuration depends on data only. A PIN with the prefix "file:" is an
+// error, so that a configuration that comes from a customer can not name a
+// file of the process, and no other value is expanded. A configuration
+// without any known field is an error.
+func ParseTokenConfig(name string, data []byte) (TokenConfig, error) {
+	cfg := new(tokenConfig)
+	if err := configfile.Unmarshal(name, data, cfg); err != nil {
+		return nil, errors.WithMessage(err, "failed to decode token configuration")
+	}
+	if cfg.isEmpty() {
+		return nil, errors.Errorf("empty token configuration: %s", name)
+	}
+	if strings.HasPrefix(cfg.Pwd, pinFilePrefix) {
+		return nil, errors.Errorf("a PIN from a file is not supported: %s", name)
+	}
+	return cfg, nil
 }
 
 // resolve returns absolute file name relative to baseDir,

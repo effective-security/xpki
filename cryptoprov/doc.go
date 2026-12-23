@@ -20,6 +20,22 @@
 // LoadProviderFromConfig loads one provider from a TokenConfig that is not a
 // file, such as a configuration read with LoadTokenConfig and wrapped to
 // supply a PIN the operator typed.
+// LoadProviderWithCredentials loads a KMS provider that authenticates with
+// Credentials of its own and not with the identity of the process, such as
+// the account of a customer that the application keeps encrypted in a
+// database; ParseTokenConfig reads the configuration next to them:
+//
+//	cfg, err := cryptoprov.ParseTokenConfig("org.json", configJSON)
+//	if err != nil {
+//		return err
+//	}
+//	provider, err := cryptoprov.LoadProviderWithCredentials(cfg, &cryptoprov.Credentials{
+//		AWS: &cryptoprov.AWSCredentials{
+//			RoleARN:    org.RoleARN,
+//			ExternalID: org.ExternalID,
+//		},
+//	})
+//
 // An application that loads its providers from one configuration file uses
 // the cryptoprov/loader package instead, which imports every provider and
 // registers the PKCS#11 loader under the vendor names the file lists.

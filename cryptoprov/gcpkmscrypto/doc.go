@@ -27,6 +27,17 @@
 // a version, which costs a request per key, so a listing reads it only for
 // cryptoprov.KeyFieldState or a filter on states.
 //
+// # Credentials
+//
+// InitWithCredentials, and cryptoprov.LoadProviderWithCredentials, load a
+// provider that does not use Application Default Credentials: with a service
+// account key, or with a service account that is impersonated by the key or,
+// without one, by the process. Only a key of the type "service_account" for
+// Google's token server is accepted. Google Cloud has no external ID: when the
+// process impersonates the accounts of several customers, check who owns the
+// account or use a delegate for each customer. The Endpoint attribute says
+// where the tokens are sent: do not take it from the owner of the credentials.
+//
 // # Builds without Cloud KMS
 //
 // The build tag xpki_without_gcp replaces the package with a stub that
@@ -35,8 +46,8 @@
 //
 //	go build -tags xpki_without_gcp ./...
 //
-// The stub has ProviderName, ExcludedReason and KmsLoader and nothing else.
-// The loader stays registered, so loading a "GCPKMS" token config fails with an
+// The stub has ProviderName, ExcludedReason, KmsLoader and
+// KmsCredentialsLoader and nothing else. The loader stays registered, so loading a "GCPKMS" token config fails with an
 // error that is cryptoprov.ErrProviderExcluded and names the tag, and
 // ExcludedReason returns the same reason, which is empty in a build that
 // has the provider. Code that uses any other name of this package does not

@@ -21,9 +21,16 @@ var ErrProviderExcluded = errors.New("provider is excluded from this build")
 // ProviderLoader is interface for loading provider by manufacturer
 type ProviderLoader func(cfg TokenConfig) (Provider, error)
 
+// CredentialsLoader loads the provider of cfg, which authenticates with creds
+// and never with the identity of the process alone. LoadProviderWithCredentials
+// has validated creds when it calls the loader; the loader checks that they
+// are of its cloud (ErrInvalidCredentials) and does not keep or change them.
+type CredentialsLoader func(cfg TokenConfig, creds *Credentials) (Provider, error)
+
 var (
-	lockLoaders sync.RWMutex
-	loaders     = make(map[string]ProviderLoader)
+	lockLoaders        sync.RWMutex
+	loaders            = make(map[string]ProviderLoader)
+	credentialsLoaders = make(map[string]CredentialsLoader)
 )
 
 // Register registers loader for the token configs whose Manufacturer is
@@ -31,7 +38,8 @@ var (
 // returns a wrapped ErrDuplicateProvider. The registry is process-global:
 // provider packages register from init(), and an application registers
 // crypto11.LoadProvider under the names of its PKCS#11 vendors
-// (cryptoprov/loader does it from a configuration).
+// (cryptoprov/loader does it from a configuration). A nil loader is not
+// refused, and panics when the provider is loaded (XPKI-134).
 func Register(manufacturer string, loader ProviderLoader) error {
 	lockLoaders.Lock()
 	defer lockLoaders.Unlock()
@@ -45,10 +53,40 @@ func Register(manufacturer string, loader ProviderLoader) error {
 	return nil
 }
 
-// Unregister provider loader by manufacturer
+// RegisterWithCredentials registers the loader that
+// LoadProviderWithCredentials calls for manufacturer, next to the one of
+// Register. A provider package that takes credentials registers both from
+// init(), that one first: a manufacturer without a ProviderLoader and a nil
+// loader are an error. A provider that registers only a ProviderLoader is
+// refused with ErrNotSupported when it is given credentials, so that it can
+// not ignore them. A name that already has such a loader keeps it, and the
+// error is a wrapped ErrDuplicateProvider.
+func RegisterWithCredentials(manufacturer string, loader CredentialsLoader) error {
+	lockLoaders.Lock()
+	defer lockLoaders.Unlock()
+
+	if _, ok := credentialsLoaders[manufacturer]; ok {
+		return errors.Wrapf(ErrDuplicateProvider, "already registered with credentials: %s", manufacturer)
+	}
+	if _, ok := loaders[manufacturer]; !ok {
+		return errors.Errorf("provider not registered: %s", manufacturer)
+	}
+	if loader == nil {
+		return errors.Errorf("nil credentials loader: %s", manufacturer)
+	}
+
+	credentialsLoaders[manufacturer] = loader
+
+	return nil
+}
+
+// Unregister removes the loader of manufacturer and returns it. The loader of
+// RegisterWithCredentials is removed with it.
 func Unregister(manufacturer string) (ProviderLoader, error) {
 	lockLoaders.Lock()
 	defer lockLoaders.Unlock()
+
+	delete(credentialsLoaders, manufacturer)
 
 	if loader, ok := loaders[manufacturer]; ok {
 		delete(loaders, manufacturer)
@@ -103,6 +141,51 @@ func LoadProviderFromConfig(cfg TokenConfig) (Provider, error) {
 	}
 
 	prov, err := loader(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return prov, nil
+}
+
+// LoadProviderWithCredentials loads the provider of cfg as
+// LoadProviderFromConfig does, but the provider authenticates with creds and
+// not with the identity of the process. It is for an application that keeps
+// the KMS account of a customer: cfg comes from ParseTokenConfig, and nothing
+// is written to disk.
+//
+// It fails closed. Missing or incomplete creds, or those of another cloud,
+// are a wrapped ErrInvalidCredentials; a registered provider that takes no
+// credentials, such as crypto11, whose PIN is in cfg, is a wrapped
+// ErrNotSupported; a provider the build left out is ErrProviderExcluded. In
+// none of these cases is the provider loaded without creds.
+//
+// No request is made: credentials the service refuses fail the first key
+// operation, so an application that checks them when they are entered lists
+// one key. A provider does not see a later change of creds; load a new one
+// and close the old one to replace them. cfg says where the credentials are
+// sent: an application must not take the endpoint attributes, or the Path of
+// a PKCS#11 module, from a customer.
+func LoadProviderWithCredentials(cfg TokenConfig, creds *Credentials) (Provider, error) {
+	if isNil(cfg) {
+		return nil, errors.New("nil token configuration")
+	}
+	if err := creds.Validate(); err != nil {
+		return nil, err
+	}
+	manufacturer := cfg.Manufacturer()
+	lockLoaders.RLock()
+	loader, ok := credentialsLoaders[manufacturer]
+	_, registered := loaders[manufacturer]
+	lockLoaders.RUnlock()
+	if !ok {
+		if registered {
+			return nil, errors.Wrapf(ErrNotSupported, "credentials for provider %s", manufacturer)
+		}
+		return nil, errors.Errorf("provider not registered: %s", manufacturer)
+	}
+
+	prov, err := loader(cfg, creds)
 	if err != nil {
 		return nil, err
 	}

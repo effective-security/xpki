@@ -44,6 +44,16 @@
 //		fmt.Println(key.ID, key.Label, key.Type, key.Size)
 //	}
 //
+// # Credentials
+//
+// InitWithCredentials, and cryptoprov.LoadProviderWithCredentials, load a
+// provider that does not authenticate as the process: with an access key, with
+// a role (which needs an external ID when the process assumes it), or with a
+// role that the access key assumes. The external ID protects only a role whose
+// trust policy checks it (sts:ExternalId), which the application has to verify.
+// The Region attribute is required then. The Endpoint attributes say where the
+// credentials are used: do not take them from the owner of the credentials.
+//
 // # Builds without AWS KMS
 //
 // The build tag xpki_without_aws replaces the package with a stub that does
@@ -51,8 +61,8 @@
 //
 //	go build -tags xpki_without_aws ./...
 //
-// The stub has ProviderName, ExcludedReason and KmsLoader and nothing else.
-// The loader stays registered, so loading an "AWSKMS" token config fails with an
+// The stub has ProviderName, ExcludedReason, KmsLoader and
+// KmsCredentialsLoader and nothing else. The loader stays registered, so loading an "AWSKMS" token config fails with an
 // error that is cryptoprov.ErrProviderExcluded and names the tag, and
 // ExcludedReason returns the same reason, which is empty in a build that
 // has the provider. Code that uses any other name of this package does not

@@ -117,6 +117,7 @@ const (
 
 func init() {
 	_ = cryptoprov.Register(ProviderName, KmsLoader)
+	_ = cryptoprov.RegisterWithCredentials(ProviderName, KmsCredentialsLoader)
 }
 
 // KmsClient is the subset of the KMS client the provider uses.
@@ -139,7 +140,7 @@ var keyringSegments = []string{"projects", "", "locations", "", "keyRings", ""}
 // KmsClientFactory creates the KMS client for Init. endpoint is the Endpoint
 // attribute of the token config, empty for the default endpoint (XPKI-021).
 // The default factory uses Application Default Credentials. Tests override
-// the variable.
+// the variable. InitWithCredentials does not call it.
 var KmsClientFactory = func(endpoint string) (KmsClient, error) {
 	return newKmsClient(context.Background(), endpoint)
 }
@@ -210,8 +211,19 @@ type Provider struct {
 }
 
 // Init configures the KMS provider from the token config. The Keyring
-// attribute is required (XPKI-120); Endpoint is optional.
+// attribute is required (XPKI-120); Endpoint is optional. The provider
+// authenticates with Application Default Credentials; InitWithCredentials is
+// for credentials that are not those of the process.
 func Init(tc cryptoprov.TokenConfig) (*Provider, error) {
+	return initProvider(tc, KmsClientFactory)
+}
+
+// initProvider creates the provider for tc with the client that newClient
+// returns for the Endpoint attribute.
+func initProvider(tc cryptoprov.TokenConfig, newClient func(endpoint string) (KmsClient, error)) (*Provider, error) {
+	if isNil(tc) {
+		return nil, errors.New("nil token configuration")
+	}
 	kmsAttributes := parseKmsAttributes(tc.Attributes())
 	endpoint := kmsAttributes[attrEndpoint]
 	keyring := kmsAttributes[attrKeyring]
@@ -219,7 +231,7 @@ func Init(tc cryptoprov.TokenConfig) (*Provider, error) {
 		return nil, errors.Errorf("gcpkms: the %s attribute is required", attrKeyring)
 	}
 
-	client, err := KmsClientFactory(endpoint)
+	client, err := newClient(endpoint)
 	if err != nil {
 		return nil, errors.WithMessagef(err, "failed to create KMS client")
 	}

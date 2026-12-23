@@ -86,6 +86,16 @@ its alias, and `DescribeConcurrency` and `MetadataCacheSize` bound the
 requests and the memory of a listing; see the package documentation of
 `awskmscrypto`.
 
+Google Cloud KMS (`gcpkmscrypto`, manufacturer `GCPKMS`); `Keyring` is required:
+
+```json
+{
+  "Manufacturer": "GCPKMS",
+  "Model": "my-keyring",
+  "Attributes": "Keyring=projects/my-project/locations/us-central1/keyRings/my-keyring"
+}
+```
+
 In-memory (`inmemcrypto`, manufacturer `inmem`):
 
 ```json
@@ -135,8 +145,8 @@ go version -m app | grep -e '-tags' -e CGO_ENABLED
   `cryptoprov.ErrProviderExcluded` and says why, for example
   `GCPKMS: build tag xpki_without_gcp: provider is excluded from this build`.
 - Under its tag a provider package has its loader only:
-  `crypto11.LoadProvider`, and `ProviderName` and `KmsLoader` of the KMS
-  packages. Code that uses anything else of the package does not compile
+  `crypto11.LoadProvider`, and `ProviderName`, `KmsLoader` and
+  `KmsCredentialsLoader` of the KMS packages. Code that uses anything else of the package does not compile
   with that tag.
 - `crypto11` needs cgo. A build without cgo, which is also what a
   cross-compilation is by default, used to fail to compile; it now builds
@@ -273,6 +283,48 @@ crypto, err := loader.Load("/etc/xpki/crypto.yaml")
 
 An application that keeps the three keys in its own configuration embeds
 `loader.CryptoConfig` and calls `loader.FromConfig`.
+
+### Load a KMS provider with credentials of its own
+
+A KMS provider authenticates as the process (the AWS SDK default chain, Google
+Application Default Credentials). `LoadProviderWithCredentials` loads one with
+other credentials, such as the cloud account of a customer. It never falls back
+to the identity of the process, and nothing is written to disk.
+
+```go
+// both come from a record that the application keeps encrypted
+cfg, err := cryptoprov.ParseTokenConfig("org.json", configJSON)
+if err != nil {
+    return err
+}
+var creds cryptoprov.Credentials
+if err = json.Unmarshal(credentialsJSON, &creds); err != nil {
+    return err // also for an unknown, repeated or empty field
+}
+provider, err := cryptoprov.LoadProviderWithCredentials(cfg, &creds)
+```
+
+One of these is `credentialsJSON`:
+
+```json
+{"aws": {"access_key_id": "...", "secret_access_key": "..."}}
+{"aws": {"role_arn": "arn:aws:iam::123456789012:role/kms", "external_id": "..."}}
+{"gcp": {"service_account_key": "{\"type\": \"service_account\", ...}"}}
+{"gcp": {"impersonate_service_account": "kms@project.iam.gserviceaccount.com"}}
+```
+
+The JSON and YAML decoders are strict: without a misspelled key, the last form
+would be valid and use the identity of the process. A record that leaves the key
+out is such a request, so check it when the customer has to give a key
+(`creds.GCP.ServiceAccountKey == ""`, `!creds.AWS.HasAccessKey()`).
+
+Commented samples of each form are in
+[`awskmscrypto/testdata`](cryptoprov/awskmscrypto/testdata) and
+[`gcpkmscrypto/testdata`](cryptoprov/gcpkmscrypto/testdata). The application
+chooses the external ID, accepts a role only when its trust policy requires that
+ID (`sts:ExternalId`), and does not take the `Endpoint` attributes from the
+customer. The rules are in
+[`Documentation/design/credentials.md`](Documentation/design/credentials.md).
 
 ### List the providers
 

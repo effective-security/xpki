@@ -52,6 +52,7 @@ in FINDINGS.md:
 | ----- | -------------- | -------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | DP2   | dataprotection | XPKI-132                               | P3 / LOW correctness (13)    | Low: the blob layout stays the same, and `TestNewSymmetricKnownAnswer` pins the key. `Unprotect` of a blob shorter than 12 bytes would report the authentication error instead of `invalid data: less than nonce size`; `TestNewSymmetricFIPS140Only` must expect success                                                                                                                                                                | None     |
 | PK4   | crypto11       | XPKI-133                               | P2 / MEDIUM correctness (23) | Low to medium: a listing would leave out a key that is gone and read again a key that changed, instead of failing, so decide first whether a caller may see a page without it (the offset page token already lets a key destroyed between two pages be skipped). Prove it with the `keyAttributesRead` hook, which can destroy a key of the page, and keep every other token error an error. `KeyInfo` of one key keeps `ErrKeyNotFound` | None     |
+| CR5   | cryptoprov     | XPKI-134                               | P3 / LOW correctness (13)    | Low: `Register` would return an error for a nil loader, after the check for a taken name, which the tests of a duplicate use with a nil loader | None     |
 
 Conventions that carry over to the next batches:
 
@@ -127,17 +128,11 @@ RACE=true`.
 
 ## PQC execution plan (ML-DSA)
 
-Execution plan for the roadmap item
-[3. Post-quantum signatures: ML-DSA (FIPS 204)](ROADMAP.md#3-post-quantum-signatures-ml-dsa-fips-204).
-The design and the decisions D1–D7 are in
-[`Documentation/design/pqc.md`](Documentation/design/pqc.md). Batches PQ0
-(foundations), PQ1 (in-memory providers, `testca`), PQ2 (`authority`), PQ3
-(AWS KMS), PQ4 (GCP KMS) and PQ6 (CLI, printing, documentation), `crypto11` on a
-PKCS#11 v3.2 token (PQ5b, roadmap 3.1), the OCSP responder (roadmap 3.3) and
-`jwt`/`jwt/dpop` (roadmap 3.4) were implemented in v1.1 and are summarized in
-[`Documentation/RELEASE_NOTES_1.1.md`](Documentation/RELEASE_NOTES_1.1.md).
-What remains is verification that needs outside infrastructure: the batch below
-has its code and tests in place and waits for the service.
+Open part of the roadmap item
+[3. Post-quantum signatures: ML-DSA (FIPS 204)](ROADMAP.md#3-post-quantum-signatures-ml-dsa-fips-204);
+the design is in [`Documentation/design/pqc.md`](Documentation/design/pqc.md).
+The code and the tests of the batch below are in place; it waits for the
+service.
 
 ### Remaining batches
 
@@ -158,91 +153,20 @@ while the service refuses the algorithm. `make lint`;
 location signed, and update `Documentation/design/pqc.md`, the codemap and the
 status in `ROADMAP.md` in the same change.
 
-## PKCS#11 binding: `github.com/otpki/pkcs11` (deferred)
-
-`crypto11` calls PKCS#11 through `github.com/miekg/pkcs11` v1.1.2, the latest
-release, which is a binding of PKCS#11 v2.40. Moving `crypto11` to
-`github.com/otpki/pkcs11`, or adding a second PKCS#11 provider on that binding
-(`p11pqc`), was to follow the softhsm2pqc fixture so that ML-DSA could be
-tested on a token. The fixture showed that ML-DSA does not need it: the code
-of `crypto11`, with the v3.2 constants it declares itself (`mldsa.go`), passes
-on SoftHSM 2.7.0 in CI (`TestMLDSAOnSoftHSM`, the conformance suite) and on
-Kryoptic 1.5.4 (`TestMLDSAOnPKCS11v32Token`, 2026-12-07). The maintainer
-cancelled the move on 2026-12-07: it stays here to consider if
-`otpki/pkcs11` shows a benefit over `miekg/pkcs11`, and is taken up at once
-if testing ML-DSA becomes blocked. No code and no dependency was added for it,
-and `otpki/pkcs11` itself has not been evaluated.
-
-What would make it worth the change:
-
-| Trigger                                                             | Known today                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Testing or using ML-DSA on a token is blocked by the binding        | Not the case. A missing constant is no blocker: `crypto11/mldsa.go` declares `CKK_ML_DSA`, `CKM_ML_DSA*`, `CKA_PARAMETER_SET` and `CKP_ML_DSA_*`                                                                                                                          |
-| A caller needs an ML-DSA context string or a chosen hedge variant   | `crypto11` refuses a context (`errMLDSAContext`): `CK_SIGN_ADDITIONAL_CONTEXT` holds a pointer, and `miekg/pkcs11` takes a mechanism parameter as bytes or as one of four structs of its own. No caller in this module needs it (X.509, OCSP and JOSE use an empty context) |
-| A caller needs ML-KEM, or another function added after PKCS#11 v2.40 | `miekg/pkcs11` has no `C_EncapsulateKey`, `C_DecapsulateKey` or message-based signing functions. xpki has no key encapsulation API                                                                                                                                         |
-| SLH-DSA keys on a token                                             | Not tried. It needs constants, as ML-DSA did, and a signer and key types in `cryptoprov` first: Go 1.27 has no SLH-DSA in the standard library                                                                                                                            |
-| `miekg/pkcs11` is no longer maintained, or misses a fix             | v1.1.2 is its latest release                                                                                                                                                                                                                                             |
-
-Before any code, compare the two bindings and record the result in
-`Documentation/design/crypto11.md`:
-
-1. The calls `crypto11` makes on `pkcs11.Ctx` and the types it passes
-   (`Attribute`, `Mechanism`, `Error`, `SessionHandle`, `ObjectHandle`): which
-   of them `otpki/pkcs11` has under the same names, and whether `errors.As`
-   on a token error keeps working for the callers of `crypto11`.
-2. What the binding adds that xpki would use, from the table above, with a
-   test on the SoftHSM fixture for each.
-3. The build: cgo, the `cgo && !xpki_without_pkcs11` constraint and its stubs,
-   `make test-tags`, and the supported platforms.
-4. Licence, maintenance and the size of the dependency.
-5. One provider or two. A second provider (`p11pqc`) next to `crypto11` means
-   two bindings may load one module in one process, and a module is
-   initialized once per process: check that before choosing it over a
-   replacement inside `crypto11`.
-
-The exported API of `crypto11` has types of `miekg/pkcs11` in it
-(`PKCS11Lib.Ctx`, the `pkcs11.SessionHandle` and `pkcs11.ObjectHandle` of
-`NewSession`, `FindKeyPairOnSession`, `PKCS11Object.Handle` and the
-`...OnSession` generators), so a replacement inside `crypto11` changes that
-API: it is a decision for [ROADMAP.md](ROADMAP.md) and a major version, unless
-those symbols stay as they are. A new provider package leaves `crypto11`
-alone and follows the rules of a new package (`AGENTS.md`, "Documentation")
-and of provider selection (ROADMAP item 14).
-
 ## Key management interfaces (xpki v2): remaining work
 
-Roadmap item 12, the redesign of `cryptoprov.KeyManager` and `KeyGenerator`,
-is implemented: batches KM0 to KM9 are summarized in
-[`Documentation/RELEASE_NOTES_2.0.md`](Documentation/RELEASE_NOTES_2.0.md),
-and the design with its decisions K1 to K12 is in
+The design is in
 [`Documentation/design/keymanager.md`](Documentation/design/keymanager.md).
 What remains needs infrastructure or a repository this work had no access
-to. None of it has code to write here unless a run finds a difference. The
-first live runs, on 2026-11-12, are recorded in the release notes
-("Validation"): the AWS listing without tag search passed in `us-west-1`,
-and the Google Cloud listing with its filters passed in `us-central1`, which
-closed the item that was KM12. KM13, the ML-DSA test on the Kryoptic token,
-passed on 2026-12-07 and is recorded in
-[`Documentation/RELEASE_NOTES_2.1.md`](Documentation/RELEASE_NOTES_2.1.md).
+to. None of it has code to write here unless a run finds a difference.
 
 ### Remaining items
 
 | Item | Owner                     | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Depends on                                      | Regression risk                                                                                                     |
 | ---- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| KM10 | repository                | Cut `release-v1` from the last v1 commit (`b5001f2`) and push it, before the v2 change is merged to `main`. `settag.yml` then tags `v2.0.<n>` from `.VERSION` on `main` and `v1.1.<n>` on `release-v1`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | A maintainer with push rights                   | None for the code; without the branch v1 cannot take a fix                                                          |
 | KM11 | `cryptoprov/awskmscrypto` | Run the tag search part of `TestLiveKMSListKeys` against the real service: `XPKI_LIVE_AWS_KMS_REGION=<region> XPKI_LIVE_AWS_KMS_TAGSEARCH=true go test ./cryptoprov/awskmscrypto/ -run 'TestLiveKMSListKeys$' -count=1 -v`. It needs `tag:GetResources` and `kms:TagResource`, tags two keys of one label, waits for the Resource Groups Tagging API to list them, and finds by label the one that has no alias. The first attempt, on 2026-11-12, failed in the test itself (its tag name used the reserved `xpki-` prefix) before any key was created; the flow now also runs on the fakes (`TestLiveKMSListKeysOnFake`). The rest of the test passed live on 2026-11-12. Record the IAM policy that was enough. It creates billable keys and schedules them for deletion. | An AWS account with the two tagging permissions | Low: the request shapes follow SDK v1.62.6 and `resourcegroupstaggingapi` v1.42.0                                   |
-| KM14 | downstream repositories   | Migrate porto first (its exported API uses `jwt` and `dpop` types), then kubeca, trustyca (`Keys.Destroy` moves to `DestroyKey`, `ExportKey` gains `ctx`), secdi and martini, with the recipe of the release notes. trusty (v0.19.164) and promptviser (v0.27.281) stay on their pins until someone moves them.                                                                                                                                                                                                                                                                                                                                                                                                                                                              | KM10; the gate below                            | Medium per repository: about 370 files import the module; the compiler finds each one                               |
+| KM14 | downstream repositories   | Migrate secdi and martini, with the recipe of the v2.0 release notes, moving all xpki imports in the release that takes a porto built on v2: a process that uses PKCS#11 links one major only. porto, kubeca and trustyca are on v2.1 (2026-12-22); the state of secdi and martini was not checked. trusty and promptviser stay on their v1 pins until someone moves them. | None | Medium per repository: the compiler finds each import |
 | KM15 | `cryptoprov/gcpkmscrypto` | Run `TestLiveKMSSign` once against the real service (`XPKI_LIVE_GCP_KMS_KEYRING=projects/<p>/locations/<l>/keyRings/<r> go test ./cryptoprov/gcpkmscrypto/ -run 'TestLiveKMSSign$' -count=1 -v`): for RSA 2048, 3072 and 4096 and ECDSA P-256 and P-384 it creates an HSM key, signs and verifies, loads the key by version, bare id and URI, describes it, signs a CSR and a certificate, lists it and schedules it for destruction. The flow passes on the in-process KMS (`TestLiveKMSSignOnFake`). It creates five billable HSM keys; the 4096-bit one can take a while to generate.                                                                                                                                                                                     | GCP access and a key ring                       | Low: the same code signs on the in-process KMS; a live difference would be in generation latency or a request shape |
-
-### Gate before clients migrate
-
-A client that moves to v2 rewrites every xpki import, so it should do that
-once (decision K9). Every signature item 12 planned to change has changed,
-and so has the signing half of roadmap item 1 (`authority.Issuer.Sign`,
-`csr.Provider.SignRequest`, `cryptoprov.ContextSigner`), which is in v2.0
-since 2026-11-17: the gate is open for KM14 once KM10 is done. An
-application moves all of its xpki imports in the release in which it takes
-the porto built on v2, and a process that uses PKCS#11 links one major only.
 
 ### Validation protocol
 
@@ -250,3 +174,13 @@ KM11 and KM15 are runs: record the date, the region, and the result in the
 "Validation" section of the release notes of the next version
 (`Documentation/RELEASE_NOTES_2.1.md`) and remove the item here. A difference a run finds becomes a finding in FINDINGS.md with its
 batch above.
+
+## Provider credentials: remaining work
+
+Roadmap item [15](ROADMAP.md#15-provider-credentials). The code and its tests on
+fake servers are in place; the design is in
+[`Documentation/design/credentials.md`](Documentation/design/credentials.md).
+
+| Batch | Owner packages | Scope | Depends on | Regression risk |
+| ----- | -------------- | ----- | ---------- | --------------- |
+| CR4 | `awskmscrypto`, `gcpkmscrypto` | Load a provider with `LoadProviderWithCredentials` against the real services and list its keys: on AWS an access key, a role with an external ID assumed from the identity of the process, and a role assumed with an access key; on Google Cloud a service account key, impersonation from Application Default Credentials, and impersonation through a delegate. Check that a wrong external ID and a revoked key fail. Record the date, the region and the IAM policies in the release notes. Listing creates no key. | An AWS account with a second role; a Google Cloud project with two service accounts and a key ring | Low: the SDKs build the requests; a live difference would be in permissions or an error text |

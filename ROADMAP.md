@@ -7,48 +7,34 @@ defects in [FINDINGS.md](FINDINGS.md). Completed milestones live in git history.
 Items here are larger than a bug fix: they change an API, a contract, or the
 shape of the module. A defect that can be fixed in place belongs in FINDINGS.
 
-Every work item has a number, never reused. A finished item keeps its row in
-the table below as `Done` with the release notes that describe it, and loses
-its text in the section.
+Every work item has a number, never reused: the next free one is **16**. A
+finished item is removed from this file, table and section, and described in
+the release notes of its version, so a number that is not below is done
+(items 1, 4 to 6, 8, 11 and 12, and parts of 3, 14 and 15).
 
 ## Status
 
 `Open` can be picked up, `Blocked` is waiting for what the row names, `Later`
-is deliberately not started, `Done` shipped in the named version.
+is deliberately not started.
 
-| #    | Work item                                                                                              | Status                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| 1    | Provider interface: context propagation                                                                | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 2    | [KMS encryption keys](#2-kms-encryption-keys)                                                          | Open                                                                                   |
-| 3    | [Post-quantum signatures: ML-DSA (FIPS 204)](#3-post-quantum-signatures-ml-dsa-fips-204)               | See 3.1 to 3.7                                                                         |
-| 3.1  | `crypto11` verification on a PKCS#11 v3.2 token                                                        | Done (v1.1, [release notes](Documentation/RELEASE_NOTES_1.1.md))                       |
-| 3.2  | Live KMS confirmation                                                                                  | Blocked: no ML-DSA for HSM keys on Cloud KMS (2026-11-12); AWS passed on 2026-11-09    |
-| 3.3  | OCSP with an ML-DSA responder                                                                          | Done (v1.1, [release notes](Documentation/RELEASE_NOTES_1.1.md))                       |
-| 3.4  | ML-DSA in `jwt` and `jwt/dpop`                                                                         | Done (v1.1, [release notes](Documentation/RELEASE_NOTES_1.1.md))                       |
-| 3.5  | Composite/hybrid signatures                                                                            | Later                                                                                  |
-| 3.6  | SLH-DSA (FIPS 205)                                                                                     | Later                                                                                  |
-| 3.7  | ML-KEM (FIPS 203)                                                                                      | Later                                                                                  |
-| 4    | DPoP: replay protection and access-token binding                                                       | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 4.1  | Shared `ReplayCache` implementation                                                                    | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 4.2  | Server-issued nonces                                                                                   | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 5    | JWKS client hardening                                                                                  | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 6    | PKCS#11 session management                                                                             | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 7    | [certutil bundler concurrency](#7-certutil-bundler-concurrency)                                        | Open                                                                                   |
-| 8    | Dependency hygiene                                                                                     | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 8.1  | Replace `gopkg.in/yaml.v3`                                                                             | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 8.2  | Move to `crypto/hkdf`                                                                                  | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 9    | [dataprotection: versioned blobs and key rotation](#9-dataprotection-versioned-blobs-and-key-rotation) | Open                                                                                   |
-| 10   | [Tooling and CI](#10-tooling-and-ci)                                                                   | See 10.1                                                                               |
-| 10.1 | Regenerate `cmd/*/README.md` from `--help`                                                             | Open                                                                                   |
-| 11   | OCSP responder authorization                                                                           | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 12   | [Key management interfaces (v2)](#12-key-management-interfaces-keymanager-and-keygenerator-v2)         | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md)); live runs in PLAN.md |
-| 13   | [Typed extensions: remaining types and uses](#13-typed-extensions-remaining-types-and-uses)            | Open                                                                                   |
-| 14   | [Provider selection at build time](#14-provider-selection-at-build-time)                               | See 14.4 and 14.5; stage 1 (14.1 to 14.3) is done                                      |
-| 14.1 | Build tags for the KMS providers                                                                       | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 14.2 | `crypto11` under a build tag and without cgo                                                           | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 14.3 | Tagged builds in CI, dependency check                                                                  | Done (v2.0, [release notes](Documentation/RELEASE_NOTES_2.0.md))                       |
-| 14.4 | Provider modules: check through the module proxy                                                       | Blocked: approval of decisions S5 and S6                                               |
-| 14.5 | Provider modules for the KMS providers and `hsm-tool`                                                  | Blocked: 14.4                                                                          |
+| #    | Work item                                                                                              | Status                                                                              |
+| ---- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| 2    | [KMS encryption keys](#2-kms-encryption-keys)                                                          | Open                                                                                |
+| 3    | [Post-quantum signatures: ML-DSA (FIPS 204)](#3-post-quantum-signatures-ml-dsa-fips-204)               | See 3.2 to 3.7                                                                      |
+| 3.2  | Live KMS confirmation                                                                                  | Blocked: no ML-DSA for HSM keys on Cloud KMS (2026-11-12); AWS passed on 2026-11-09 |
+| 3.5  | Composite/hybrid signatures                                                                            | Later                                                                               |
+| 3.6  | SLH-DSA (FIPS 205)                                                                                     | Later                                                                               |
+| 3.7  | ML-KEM (FIPS 203)                                                                                      | Later                                                                               |
+| 7    | [certutil bundler concurrency](#7-certutil-bundler-concurrency)                                        | Open                                                                                |
+| 9    | [dataprotection: versioned blobs and key rotation](#9-dataprotection-versioned-blobs-and-key-rotation) | Open                                                                                |
+| 10   | [Tooling and CI](#10-tooling-and-ci)                                                                   | See 10.1                                                                            |
+| 10.1 | Regenerate `cmd/*/README.md` from `--help`                                                             | Open                                                                                |
+| 13   | [Typed extensions: remaining types and uses](#13-typed-extensions-remaining-types-and-uses)            | Open                                                                                |
+| 14   | [Provider selection at build time](#14-provider-selection-at-build-time)                               | See 14.4 and 14.5; stage 1 shipped in v2.0                                          |
+| 14.4 | Provider modules: check through the module proxy                                                       | Blocked: approval of decisions S5 and S6                                            |
+| 14.5 | Provider modules for the KMS providers and `hsm-tool`                                                  | Blocked: 14.4                                                                       |
+| 15   | [Provider credentials](#15-provider-credentials)                                                       | See 15.4; the providers take credentials since v2.1                                 |
+| 15.4 | Live confirmation of provider credentials                                                              | Open: needs an AWS and a Google Cloud account                                       |
 
 ## 2. KMS encryption keys
 
@@ -118,15 +104,6 @@ accepting the legacy unversioned blob during migration.
 - **10.1** Regenerate `cmd/*/README.md` from `--help` output and add per-command
   examples.
 
-## 12. Key management interfaces: `KeyManager` and `KeyGenerator` (v2)
-
-Done in v2.0: see
-[`Documentation/RELEASE_NOTES_2.0.md`](Documentation/RELEASE_NOTES_2.0.md) and
-[`Documentation/design/keymanager.md`](Documentation/design/keymanager.md).
-The runs against the real AWS and Google Cloud services, the `release-v1`
-branch and the migration of the client repositories are in
-[PLAN.md](PLAN.md#key-management-interfaces-xpki-v2-remaining-work).
-
 ## 13. Typed extensions: remaining types and uses
 
 v2.0 gave the common certificate extensions Go types in `oid`, typed
@@ -193,8 +170,9 @@ release.
   of `cryptoprov/awskmscrypto`, `cryptoprov/gcpkmscrypto` and
   `cmd/hsm-tool` under `v2/`, each with a `go.mod` that requires the root
   module at the split release. That release has a tag chosen in advance
-  (`.VERSION` moves to `v2.1`, the release is `v2.1.0`), because the
-  provider modules name it in the commit that creates it. The KMS tests of
+  (`.VERSION` moves to the next minor version, `v2.<n>`, and the release is
+  `v2.<n>.0`), because the provider modules name it in the commit that
+  creates it. v2.1 shipped without the split. The KMS tests of
   `authority`, `jwt`, `certutil` and `cryptoprov` move into the provider
   modules. A `go.work` for the four modules; the Makefile targets (`build`,
   `test`, `covtest` with one merged report for `MIN_TESTCOV`, `lint`,
@@ -208,3 +186,15 @@ release.
   written for the previous release builds after `go mod tidy` with no
   source change, and `go install github.com/effective-security/xpki/v2/cmd/hsm-tool@latest`
   installs the tool. The release notes tell a client to run `go mod tidy`.
+
+## 15. Provider credentials
+
+v2.1 loads a KMS provider with credentials that are not those of the process
+(`cryptoprov.LoadProviderWithCredentials`); see the
+[release notes](Documentation/RELEASE_NOTES_2.1.md) and
+[`Documentation/design/credentials.md`](Documentation/design/credentials.md).
+It was asked for by trustyca (its item RM-013, the key provider of an org).
+
+- **15.4 Live confirmation** (PLAN.md CR4): the credentials ran against fake
+  STS, token and KMS servers only. Run each form once against the real
+  services and record the permissions that were enough.

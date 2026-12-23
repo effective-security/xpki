@@ -1,6 +1,6 @@
 # Key management interfaces: `KeyManager` and `KeyGenerator` (v2)
 
-Design for [roadmap item 12](../../ROADMAP.md#12-key-management-interfaces-keymanager-and-keygenerator-v2):
+Design of roadmap item 12, done in v2.0:
 a provider contract that lists, describes, creates and destroys keys at a
 cost that follows the size of the answer, not the size of the cloud account,
 and that still fits a PKCS#11 token. It replaced the v1 `KeyManager` and
@@ -474,7 +474,8 @@ done after this work, in the same v2.0 (`cryptoprov.ContextSigner`, see
 
 ### Mechanics
 
-- `release-v1` is cut from the last v1 commit and takes fixes only; the CI
+- `release-v1` is cut from the last v1 commit (`b5001f2`) when a v1 fix is
+  requested, and takes fixes only (it did not exist on 2026-12-22); the CI
   workflow already builds `release-*` branches, and `settag.yml` tags from
   `.VERSION` on whichever branch it runs.
 - `main` becomes `module github.com/effective-security/xpki/v2` with
