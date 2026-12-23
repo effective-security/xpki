@@ -616,3 +616,70 @@ func TestExportAndDestroyKey(t *testing.T) {
 
 	require.NoError(t, provider.Close())
 }
+
+// TestExportKey_EscapedURI checks that the key URI of a provider whose model
+// has characters that are not allowed in a URI finds the provider and the key
+// (XPKI-137).
+func TestExportKey_EscapedURI(t *testing.T) {
+	t.Parallel()
+
+	for model, escaped := range map[string]string{
+		"a;b":   "a%3Bb",
+		"a?b":   "a%3Fb",
+		"100%":  "100%25",
+		"a%20b": "a%2520b",
+		"a b":   "a%20b",
+	} {
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+
+			client := newFakeKMS()
+			cfg := testTokenCfg()
+			cfg.model = model
+			provider := awskmscrypto.NewTestProvider(cfg, client)
+			keyID := client.mustAddKey(t, "export", types.KeySpecEccNistP256, types.KeyUsageTypeSignVerify)
+
+			uri, raw, err := provider.ExportKey(t.Context(), keyID)
+			require.NoError(t, err)
+			assert.Contains(t, uri, ";model="+escaped+";id="+keyID+";")
+			assert.Equal(t, uri, string(raw))
+
+			providers, err := cryptoprov.New(provider, nil)
+			require.NoError(t, err)
+			found, key, err := providers.LoadPrivateKey(t.Context(), []byte(uri))
+			require.NoError(t, err)
+			assert.Same(t, provider, found)
+			assert.Equal(t, keyID, key.(*awskmscrypto.Signer).KeyID())
+		})
+	}
+}
+
+// TestLoadPrivateKey_PaddedModel checks that the URI of a provider with a padded
+// model sends no request to the KMS of another provider (XPKI-140).
+func TestLoadPrivateKey_PaddedModel(t *testing.T) {
+	t.Parallel()
+
+	paddedKMS, otherKMS := newFakeKMS(), newFakeKMS()
+	newModel := func(model string, client *fakeKMS) *awskmscrypto.Provider {
+		cfg := testTokenCfg()
+		cfg.model = model
+		return awskmscrypto.NewTestProvider(cfg, client)
+	}
+	padded, other := newModel("a;b ", paddedKMS), newModel("a;b", otherKMS)
+	keyID := paddedKMS.mustAddKey(t, "padded", types.KeySpecEccNistP256, types.KeyUsageTypeSignVerify)
+	uri, _, err := padded.ExportKey(t.Context(), keyID)
+	require.NoError(t, err)
+
+	_, err = cryptoprov.New(padded, []cryptoprov.Provider{other})
+	require.ErrorIs(t, err, cryptoprov.ErrDuplicateProvider)
+	_, err = cryptoprov.New(other, []cryptoprov.Provider{padded})
+	require.ErrorIs(t, err, cryptoprov.ErrDuplicateProvider)
+
+	providers, err := cryptoprov.New(padded, nil)
+	require.NoError(t, err)
+	found, key, err := providers.LoadPrivateKey(t.Context(), []byte(uri))
+	require.NoError(t, err)
+	assert.Same(t, padded, found)
+	assert.Equal(t, keyID, key.(*awskmscrypto.Signer).KeyID())
+	assert.Zero(t, totalCalls(otherKMS))
+}

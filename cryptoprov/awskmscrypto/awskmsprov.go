@@ -121,6 +121,11 @@ const (
 	actionGenMLDSA = "genkey_mldsa"
 )
 
+// ErrClosed is returned after Close by the operations that call KMS:
+// GenerateKey, GetKey, ExportKey, ListKeys, KeyInfo, DestroyKey and
+// Signer.Sign. IdentifyKey makes no request and keeps working.
+var ErrClosed = errors.New("awskms: provider is closed")
+
 // errEmptyResponse is the cause of an error for a nil KMS response.
 var errEmptyResponse = errors.New("empty response")
 
@@ -313,7 +318,8 @@ func parseOptions(attributes string) (*options, error) {
 }
 
 // Provider implements cryptoprov.Provider and cryptoprov.KeyManager for AWS
-// KMS: the keys of one account and Region. It is safe for concurrent use.
+// KMS: the keys of one account and Region. Its methods and signers are safe for
+// concurrent use, also with Close, which stops both.
 type Provider struct {
 	tc        cryptoprov.TokenConfig
 	kmsClient KmsClient
@@ -333,6 +339,8 @@ type Provider struct {
 	// metaCache has the immutable metadata of the keys described so far;
 	// nil when the cache is disabled.
 	metaCache *metadataCache
+	// life is shared with the signers of the provider.
+	life *lifecycle
 }
 
 // Init creates a provider for tc. Its Attributes may carry "Endpoint=<url>"
@@ -360,23 +368,9 @@ func initProvider(tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) (
 	if err != nil {
 		return nil, err
 	}
-	if creds != nil && opts.region == "" {
-		return nil, errors.Errorf("the %s attribute is required with credentials", attrRegion)
-	}
-
-	var awsops []func(*awsconfig.LoadOptions) error
-	if opts.region != "" {
-		awsops = append(awsops, awsconfig.WithRegion(opts.region))
-	}
-	if creds != nil {
-		awsops = append(awsops, awsconfig.WithDefaultsMode("", withoutMetadata))
-	}
-	if creds != nil && creds.HasAccessKey() {
-		awsops = append(awsops, awsconfig.WithCredentialsProvider(accessKeyProvider(creds)))
-	}
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsops...)
+	cfg, err := loadConfig(opts.region, creds)
 	if err != nil {
-		return nil, errors.WithMessage(err, "failed to load AWS configuration")
+		return nil, err
 	}
 	// the Region of the requests: the attribute, or the one of the SDK
 	// chain (AWS_REGION, the shared config) when the attribute is not set
@@ -414,6 +408,30 @@ func initProvider(tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) (
 	return newProvider(tc, client, tagClient, opts), nil
 }
 
+// loadConfig returns the SDK configuration of region with the access key of
+// creds, and with the identity of the process when creds, which may be nil, has
+// none. Credentials need a region.
+func loadConfig(region string, creds *cryptoprov.AWSCredentials) (aws.Config, error) {
+	if creds != nil && region == "" {
+		return aws.Config{}, errors.Errorf("the %s attribute is required with credentials", attrRegion)
+	}
+	var awsops []func(*awsconfig.LoadOptions) error
+	if region != "" {
+		awsops = append(awsops, awsconfig.WithRegion(region))
+	}
+	if creds != nil {
+		awsops = append(awsops, awsconfig.WithDefaultsMode("", withoutMetadata))
+	}
+	if creds != nil && creds.HasAccessKey() {
+		awsops = append(awsops, awsconfig.WithCredentialsProvider(accessKeyProvider(creds)))
+	}
+	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsops...)
+	if err != nil {
+		return aws.Config{}, errors.WithMessage(err, "failed to load AWS configuration")
+	}
+	return cfg, nil
+}
+
 // newProvider returns a provider over client, and over tagClient when it is
 // not nil.
 func newProvider(tc cryptoprov.TokenConfig, client KmsClient, tagClient TaggingClient, opts *options) *Provider {
@@ -426,6 +444,7 @@ func newProvider(tc cryptoprov.TokenConfig, client KmsClient, tagClient TaggingC
 		labelScan:           opts.labelScan,
 		describeConcurrency: opts.describeConcurrency,
 		metaCache:           newMetadataCache(opts.metadataCacheSize),
+		life:                &lifecycle{},
 	}
 }
 
@@ -514,6 +533,11 @@ func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyR
 	if err != nil {
 		return nil, err
 	}
+	exit, err := p.life.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer exit()
 	return p.createSigningKey(ctx, req.Label, spec, tags)
 }
 
@@ -638,7 +662,7 @@ func (p *Provider) signer(ctx context.Context, keyID, label string) (crypto.Priv
 	if err != nil {
 		return nil, errors.WithMessagef(err, "failed to parse public key, id=%s", keyID)
 	}
-	return NewSigner(keyID, label, resp.SigningAlgorithms, pub, p.kmsClient), nil
+	return newSigner(keyID, label, resp.SigningAlgorithms, pub, p.kmsClient, p.life), nil
 }
 
 // parsePublicKey parses the PKIX public key of a GetPublicKey response.
@@ -712,6 +736,11 @@ func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey,
 	if err := ctx.Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}
+	exit, err := p.life.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer exit()
 	meta, err := p.describeKey(ctx, keyID)
 	if err != nil {
 		return nil, err
@@ -815,6 +844,11 @@ func (p *Provider) DestroyKey(ctx context.Context, keyID string) error {
 	if err := ctx.Err(); err != nil {
 		return errors.WithStack(err)
 	}
+	exit, err := p.life.enter()
+	if err != nil {
+		return err
+	}
+	defer exit()
 	resp, err := p.kmsClient.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
 		KeyId: aws.String(keyID),
 	})
@@ -844,6 +878,11 @@ func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.
 	if err := ctx.Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}
+	exit, err := p.life.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer exit()
 	meta, err := p.describeKey(ctx, keyID)
 	if err != nil {
 		return nil, err
@@ -902,25 +941,33 @@ func (p *Provider) resourceTags(ctx context.Context, keyID string) (map[string]s
 // ExportKey returns PKCS#11 URI for specified key ID.
 // It does not return key bytes
 func (p *Provider) ExportKey(ctx context.Context, keyID string) (string, []byte, error) {
+	exit, err := p.life.enter()
+	if err != nil {
+		return "", nil, err
+	}
+	defer exit()
 	meta, err := p.describeKey(ctx, keyID)
 	if err != nil {
 		return "", nil, err
 	}
 
 	uri := fmt.Sprintf("pkcs11:manufacturer=%s;model=%s;id=%s;serial=%s;type=private",
-		p.Manufacturer(),
-		p.Model(),
-		keyID,
-		aws.ToString(meta.Arn),
+		cryptoprov.EscapeURIValue(p.Manufacturer()),
+		cryptoprov.EscapeURIValue(p.Model()),
+		cryptoprov.EscapeURIValue(keyID),
+		cryptoprov.EscapeURIValue(aws.ToString(meta.Arn)),
 	)
 
 	return uri, []byte(uri), nil
 }
 
-// Close does nothing and returns nil: the provider has no resource to free.
-// The provider and its signers can still be used, and renew the credentials of
-// a role; to stop them, drop every reference or revoke the credentials.
+// Close stops the provider and the signers it returned: new operations are
+// refused with ErrClosed before any request, so a role is not assumed again.
+// It waits for the operations in flight, a key generation or a listing as a
+// whole, and returns nil. Later and concurrent calls wait too. The credentials
+// stay valid in AWS; revoke them there when they must not be used again.
 func (p *Provider) Close() error {
+	p.life.close()
 	return nil
 }
 

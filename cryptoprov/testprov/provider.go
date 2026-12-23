@@ -470,11 +470,11 @@ func (p *Provider) ExportKey(_ context.Context, keyID string) (string, []byte, e
 	}
 
 	uri := fmt.Sprintf("pkcs11:manufacturer=%s;model=%s;serial=%s;token=%s;id=%s;type=private",
-		strings.TrimSpace(strings.TrimRight(p.Manufacturer(), "\x00")),
-		strings.TrimSpace(p.Model()),
-		strings.TrimSpace(p.Serial()),
-		strings.TrimSpace(si.Label()),
-		strings.TrimSpace(keyID),
+		cryptoprov.EscapeURIValue(strings.TrimSpace(strings.TrimRight(p.Manufacturer(), "\x00"))),
+		cryptoprov.EscapeURIValue(strings.TrimSpace(p.Model())),
+		cryptoprov.EscapeURIValue(strings.TrimSpace(p.Serial())),
+		cryptoprov.EscapeURIValue(strings.TrimSpace(si.Label())),
+		cryptoprov.EscapeURIValue(strings.TrimSpace(keyID)),
 	)
 
 	return uri, nil, nil

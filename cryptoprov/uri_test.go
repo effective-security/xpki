@@ -289,3 +289,40 @@ func Test_ParsePrivateKeyURI(t *testing.T) {
 		})
 	}
 }
+
+// Test_EscapeURIValue checks that the characters of the values in use, an ARN
+// included, stay as they are, that every other one is percent-encoded, and
+// that ParsePrivateKeyURI returns the value (XPKI-137).
+func Test_EscapeURIValue(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		value string
+		want  string
+	}{
+		{value: "", want: ""},
+		{value: "AWSKMS", want: "AWSKMS"},
+		{value: "arn:aws:kms:us-west-2:123456789012:key/mrk-1a2b", want: "arn:aws:kms:us-west-2:123456789012:key/mrk-1a2b"},
+		{value: "rot/cryptoKeyVersions/1", want: "rot/cryptoKeyVersions/1"},
+		{value: "az_AZ.09~-:[]@!$'()*+,=&/", want: "az_AZ.09~-:[]@!$'()*+,=&/"},
+		{value: "a;b", want: "a%3Bb"},
+		{value: "a?b", want: "a%3Fb"},
+		{value: "a#b", want: "a%23b"},
+		{value: "100%", want: "100%25"},
+		{value: "a%20b", want: "a%2520b"},
+		{value: "SoftHSM v2", want: "SoftHSM%20v2"},
+		{value: "a|b\"<>\\^`{}", want: "a%7Cb%22%3C%3E%5C%5E%60%7B%7D"},
+		{value: "é", want: "%C3%A9"},
+		{value: "\x01\xff\n", want: "%01%FF%0A"},
+	} {
+		got := cryptoprov.EscapeURIValue(tc.value)
+		assert.Equal(t, tc.want, got)
+		if tc.value == "" {
+			continue
+		}
+		uri, err := cryptoprov.ParsePrivateKeyURI("pkcs11:serial=" + got + ";id=" + got + ";type=private")
+		require.NoError(t, err, tc.value)
+		assert.Equal(t, tc.value, uri.TokenSerial())
+		assert.Equal(t, tc.value, uri.ID())
+	}
+}

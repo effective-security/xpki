@@ -36,7 +36,23 @@ for key, err := range cryptoprov.AllKeys(ctx, provider, req) {
 
 ### Credentials
 
-InitWithCredentials, and cryptoprov.LoadProviderWithCredentials, load a provider that does not authenticate as the process: with an access key, with a role \(which needs an external ID when the process assumes it\), or with a role that the access key assumes. The external ID protects only a role whose trust policy checks it \(sts:ExternalId\), which the application has to verify. The Region attribute is required then. The Endpoint attributes say where the credentials are used: do not take them from the owner of the credentials.
+InitWithCredentials, and cryptoprov.LoadProviderWithCredentials, load a provider that does not authenticate as the process: with an access key, with a role \(which needs an external ID when the process assumes it\), or with a role that the access key assumes. The external ID protects only a role whose trust policy checks it \(sts:ExternalId\), which the application has to verify with CheckRoleExternalID:
+
+```
+err := awskmscrypto.CheckRoleExternalID(ctx, cfg, creds.AWS)
+switch {
+case errors.Is(err, awskmscrypto.ErrExternalIDNotRequired):
+	// refuse the role: another customer could use it
+case errors.Is(err, awskmscrypto.ErrRoleDenied):
+	// the customer has to install the trust policy
+case err != nil:
+	// not checked: try again, and do not accept the role
+}
+```
+
+The Region attribute is required with credentials. The Endpoint attributes say where the credentials are used: do not take them from the owner of the credentials.
+
+Provider.Close stops the provider and the signers it returned: they refuse new operations with ErrClosed, and do not assume the role again.
 
 ### Builds without AWS KMS
 
@@ -46,12 +62,13 @@ The build tag xpki\_without\_aws replaces the package with a stub that does not 
 go build -tags xpki_without_aws ./...
 ```
 
-The stub has ProviderName, ExcludedReason, KmsLoader and KmsCredentialsLoader and nothing else. The loader stays registered, so loading an "AWSKMS" token config fails with an error that is cryptoprov.ErrProviderExcluded and names the tag, and ExcludedReason returns the same reason, which is empty in a build that has the provider. Code that uses any other name of this package does not compile with the tag.
+The stub has ProviderName, ExcludedReason, KmsLoader, KmsCredentialsLoader and CheckRoleExternalID with its two errors, and nothing else. The loader stays registered, so loading an "AWSKMS" token config fails with an error that is cryptoprov.ErrProviderExcluded and names the tag, and ExcludedReason returns the same reason, which is empty in a build that has the provider. Code that uses any other name of this package does not compile with the tag.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func CheckRoleExternalID\(ctx context.Context, tc cryptoprov.TokenConfig, creds \*cryptoprov.AWSCredentials\) error](<#CheckRoleExternalID>)
 - [func ExcludedReason\(\) string](<#ExcludedReason>)
 - [func KmsCredentialsLoader\(tc cryptoprov.TokenConfig, creds \*cryptoprov.Credentials\) \(cryptoprov.Provider, error\)](<#KmsCredentialsLoader>)
 - [func KmsLoader\(tc cryptoprov.TokenConfig\) \(cryptoprov.Provider, error\)](<#KmsLoader>)
@@ -93,6 +110,27 @@ const ProviderName = "AWSKMS"
 
 ## Variables
 
+<a name="ErrExternalIDNotRequired"></a>The results of CheckRoleExternalID that are about the role. They are in every build, so that code that tests them compiles without the provider.
+
+```go
+var (
+    // ErrExternalIDNotRequired is the error of a role that is assumed without
+    // its external ID, or with another one: whoever knows its ARN can use it
+    // through the application, which must refuse it.
+    ErrExternalIDNotRequired = errors.New("the trust policy of the role does not require the external ID")
+    // ErrRoleDenied is the error of a role that is denied with its external ID:
+    // it does not exist, its trust policy does not name the process or has
+    // another external ID, or the process may not assume it.
+    ErrRoleDenied = errors.New("the role can not be assumed")
+)
+```
+
+<a name="ErrClosed"></a>ErrClosed is returned after Close by the operations that call KMS: GenerateKey, GetKey, ExportKey, ListKeys, KeyInfo, DestroyKey and Signer.Sign. IdentifyKey makes no request and keeps working.
+
+```go
+var ErrClosed = errors.New("awskms: provider is closed")
+```
+
 <a name="KmsClientFactory"></a>KmsClientFactory creates the KMS client for Init; tests override it.
 
 ```go
@@ -109,8 +147,23 @@ var TaggingClientFactory = func(cfg aws.Config, optFns ...func(*resourcegroupsta
 }
 ```
 
+<a name="CheckRoleExternalID"></a>
+## func [CheckRoleExternalID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/rolecheck.go#L56>)
+
+```go
+func CheckRoleExternalID(ctx context.Context, tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) error
+```
+
+CheckRoleExternalID checks that the role of creds, which the process assumes, can be assumed with its external ID only. An application calls it when a customer names the role, and again from time to time, since the customer can change the trust policy: STS ignores an external ID that the policy does not ask for, and any customer that knows the ARN of such a role would get its keys \(the confused deputy\). tc and creds are those of InitWithCredentials; of tc only the Region attribute is used.
+
+It asks STS for the role with the identity of the process three times: with the external ID, which must work, without one, and with a random one, which must both be denied. It returns nil only then. ErrRoleDenied is a role that is denied with its external ID, and ErrExternalIDNotRequired one that is assumed in another way. Any other error, such as a timeout or a throttled request, says nothing about the role: do not accept the role, and check again. Credentials that are not a role assumed by the process are a wrapped cryptoprov.ErrInvalidCredentials.
+
+The check sees the answers of STS and not the policy. The policies of the process must not have a condition on sts:ExternalId, which would deny the last two requests for a role that is open. A trust policy that accepts a pattern, such as "org\-\*", is not found: choose external IDs that are random as a whole.
+
+Each request ends with ctx, and at most after 30 seconds. A change of a trust policy takes some time to have an effect in AWS. The credentials of the role are not used, and whether the role may use KMS is not checked.
+
 <a name="ExcludedReason"></a>
-## func [ExcludedReason](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/name.go#L14>)
+## func [ExcludedReason](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/name.go#L29>)
 
 ```go
 func ExcludedReason() string
@@ -119,7 +172,7 @@ func ExcludedReason() string
 ExcludedReason returns why the build left the provider out: "build tag xpki\_without\_aws". It is empty in a build that has the provider. It is the reason that the error of KmsLoader gives in such a build, for an application that shows what its build has before it loads a configuration.
 
 <a name="KmsCredentialsLoader"></a>
-## func [KmsCredentialsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/credentials.go#L59>)
+## func [KmsCredentialsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/credentials.go#L67>)
 
 ```go
 func KmsCredentialsLoader(tc cryptoprov.TokenConfig, creds *cryptoprov.Credentials) (cryptoprov.Provider, error)
@@ -128,7 +181,7 @@ func KmsCredentialsLoader(tc cryptoprov.TokenConfig, creds *cryptoprov.Credentia
 KmsCredentialsLoader is the cryptoprov.CredentialsLoader of the provider: InitWithCredentials with the AWS credentials of creds.
 
 <a name="KmsLoader"></a>
-## func [KmsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L928>)
+## func [KmsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L975>)
 
 ```go
 func KmsLoader(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error)
@@ -137,16 +190,16 @@ func KmsLoader(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error)
 KmsLoader provides loader for KMS provider
 
 <a name="NewSigner"></a>
-## func [NewSigner](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L69>)
+## func [NewSigner](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L72>)
 
 ```go
 func NewSigner(keyID string, label string, signingAlgorithms []types.SigningAlgorithmSpec, publicKey crypto.PublicKey, kmsClient KmsClient) crypto.Signer
 ```
 
-NewSigner creates a signer for the KMS key keyID. signingAlgorithms are the algorithms KMS reports for the key \(KeyMetadata.SigningAlgorithms or GetPublicKeyOutput.SigningAlgorithms\); Sign accepts only those, so a key without any, such as an ENCRYPT\_DECRYPT key, can not sign.
+NewSigner creates a signer for the KMS key keyID. signingAlgorithms are the algorithms KMS reports for the key \(KeyMetadata.SigningAlgorithms or GetPublicKeyOutput.SigningAlgorithms\); Sign accepts only those, so a key without any, such as an ENCRYPT\_DECRYPT key, can not sign. The signer belongs to no provider, so no Provider.Close stops it.
 
 <a name="KmsClient"></a>
-## type [KmsClient](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L234-L244>)
+## type [KmsClient](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L239-L249>)
 
 KmsClient is the subset of the KMS client the provider uses.
 
@@ -165,9 +218,9 @@ type KmsClient interface {
 ```
 
 <a name="Provider"></a>
-## type [Provider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L317-L336>)
+## type [Provider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L323-L344>)
 
-Provider implements cryptoprov.Provider and cryptoprov.KeyManager for AWS KMS: the keys of one account and Region. It is safe for concurrent use.
+Provider implements cryptoprov.Provider and cryptoprov.KeyManager for AWS KMS: the keys of one account and Region. Its methods and signers are safe for concurrent use, also with Close, which stops both.
 
 ```go
 type Provider struct {
@@ -176,7 +229,7 @@ type Provider struct {
 ```
 
 <a name="Init"></a>
-### func [Init](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L349>)
+### func [Init](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L357>)
 
 ```go
 func Init(tc cryptoprov.TokenConfig) (*Provider, error)
@@ -196,16 +249,16 @@ InitWithCredentials creates a provider for tc that authenticates with creds and 
 Incomplete credentials and a RoleARN that is not one are a wrapped cryptoprov.ErrInvalidCredentials. No request is made: a role is assumed at the first key operation, and again before its credentials expire. An operation waits for that as long as its context allows, and at most 30 seconds.
 
 <a name="Provider.Close"></a>
-### func \(\*Provider\) [Close](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L923>)
+### func \(\*Provider\) [Close](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L969>)
 
 ```go
 func (p *Provider) Close() error
 ```
 
-Close does nothing and returns nil: the provider has no resource to free. The provider and its signers can still be used, and renew the credentials of a role; to stop them, drop every reference or revoke the credentials.
+Close stops the provider and the signers it returned: new operations are refused with ErrClosed before any request, so a role is not assumed again. It waits for the operations in flight, a key generation or a listing as a whole, and returns nil. Later and concurrent calls wait too. The credentials stay valid in AWS; revoke them there when they must not be used again.
 
 <a name="Provider.DestroyKey"></a>
-### func \(\*Provider\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L814>)
+### func \(\*Provider\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L843>)
 
 ```go
 func (p *Provider) DestroyKey(ctx context.Context, keyID string) error
@@ -214,7 +267,7 @@ func (p *Provider) DestroyKey(ctx context.Context, keyID string) error
 DestroyKey schedules the deletion of the key keyID with the default KMS waiting period, during which the deletion can be cancelled in KMS. A key KMS does not have is a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.ExportKey"></a>
-### func \(\*Provider\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L904>)
+### func \(\*Provider\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L943>)
 
 ```go
 func (p *Provider) ExportKey(ctx context.Context, keyID string) (string, []byte, error)
@@ -223,7 +276,7 @@ func (p *Provider) ExportKey(ctx context.Context, keyID string) (string, []byte,
 ExportKey returns PKCS\#11 URI for specified key ID. It does not return key bytes
 
 <a name="Provider.GenerateKey"></a>
-### func \(\*Provider\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L489>)
+### func \(\*Provider\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L508>)
 
 ```go
 func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyRequest) (crypto.PrivateKey, error)
@@ -234,7 +287,7 @@ GenerateKey creates a KMS signing key as req describes it: RSA of 2048, 3072 or 
 An ML\-DSA signer signs messages through the EXTERNAL\_MU operation: μ is computed locally, so the message never leaves the process and the RAW message size limit of KMS does not apply; see cryptoprov.MLDSASignerOptions for the options it accepts. This provider has no decrypter, so cryptoprov.KeyUsageEncrypt is a wrapped cryptoprov.ErrNotSupported before any request \(XPKI\-031\), as is a size KMS does not offer.
 
 <a name="Provider.GetKey"></a>
-### func \(\*Provider\) [GetKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L707>)
+### func \(\*Provider\) [GetKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L731>)
 
 ```go
 func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey, error)
@@ -243,7 +296,7 @@ func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey,
 GetKey returns the Signer of the KMS key keyID \(a key id, ARN, alias name or alias ARN\), labelled with the key description. The key usage must be SIGN\_VERIFY, otherwise the error wraps cryptoprov.ErrNotSupported, and the key must not be pending deletion: neither can sign, so no signer is returned for them \(XPKI\-031\). A disabled key gets a signer, since it can be enabled again; its Sign fails until then. A key KMS does not have is a wrapped cryptoprov.ErrKeyNotFound.
 
 <a name="Provider.IdentifyKey"></a>
-### func \(\*Provider\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L693>)
+### func \(\*Provider\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L717>)
 
 ```go
 func (p *Provider) IdentifyKey(_ context.Context, priv crypto.PrivateKey) (keyID, label string, err error)
@@ -252,7 +305,7 @@ func (p *Provider) IdentifyKey(_ context.Context, priv crypto.PrivateKey) (keyID
 IdentifyKey returns key id and label for the given private key. It makes no request.
 
 <a name="Provider.KeyInfo"></a>
-### func \(\*Provider\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L838>)
+### func \(\*Provider\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L872>)
 
 ```go
 func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error)
@@ -280,7 +333,7 @@ It then makes only the requests the filter and req.Fields need, at most Describe
 A call examines at most one page of its source, so a page can have fewer keys than req.PageSize, or none, and still a NextPageToken. A key the caller may not describe \(AccessDeniedException\), or that is gone, is not listed and is logged. Keys pending deletion are listed unless req.Filter.States excludes them.
 
 <a name="Provider.Manufacturer"></a>
-### func \(\*Provider\) [Manufacturer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L447>)
+### func \(\*Provider\) [Manufacturer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L466>)
 
 ```go
 func (p *Provider) Manufacturer() string
@@ -289,7 +342,7 @@ func (p *Provider) Manufacturer() string
 Manufacturer returns manufacturer for the provider
 
 <a name="Provider.Model"></a>
-### func \(\*Provider\) [Model](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L452>)
+### func \(\*Provider\) [Model](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L471>)
 
 ```go
 func (p *Provider) Model() string
@@ -298,7 +351,7 @@ func (p *Provider) Model() string
 Model returns model for the provider
 
 <a name="Provider.Region"></a>
-### func \(\*Provider\) [Region](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L465>)
+### func \(\*Provider\) [Region](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L484>)
 
 ```go
 func (p *Provider) Region() string
@@ -307,7 +360,7 @@ func (p *Provider) Region() string
 Region returns the AWS Region of the keys: the Region attribute of the token config, or the one the default AWS SDK chain resolved \(AWS\_REGION, the shared config\) when the attribute is not set. It is empty when neither names a Region.
 
 <a name="Provider.Type"></a>
-### func \(\*Provider\) [Type](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L457>)
+### func \(\*Provider\) [Type](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L476>)
 
 ```go
 func (p *Provider) Type() cryptoprov.ProviderType
@@ -316,7 +369,7 @@ func (p *Provider) Type() cryptoprov.ProviderType
 Type returns cryptoprov.ProviderTypeAWS.
 
 <a name="Signer"></a>
-## type [Signer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L57-L63>)
+## type [Signer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L57-L65>)
 
 Signer implements crypto.Signer interface
 
@@ -327,7 +380,7 @@ type Signer struct {
 ```
 
 <a name="Signer.KeyID"></a>
-### func \(\*Signer\) [KeyID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L81>)
+### func \(\*Signer\) [KeyID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L90>)
 
 ```go
 func (s *Signer) KeyID() string
@@ -336,7 +389,7 @@ func (s *Signer) KeyID() string
 KeyID returns key id of the signer
 
 <a name="Signer.Label"></a>
-### func \(\*Signer\) [Label](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L86>)
+### func \(\*Signer\) [Label](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L95>)
 
 ```go
 func (s *Signer) Label() string
@@ -345,7 +398,7 @@ func (s *Signer) Label() string
 Label returns key label of the signer
 
 <a name="Signer.Public"></a>
-### func \(\*Signer\) [Public](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L96>)
+### func \(\*Signer\) [Public](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L105>)
 
 ```go
 func (s *Signer) Public() crypto.PublicKey
@@ -354,7 +407,7 @@ func (s *Signer) Public() crypto.PublicKey
 Public returns public key for the signer
 
 <a name="Signer.Sign"></a>
-### func \(\*Signer\) [Sign](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L123>)
+### func \(\*Signer\) [Sign](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L132>)
 
 ```go
 func (s *Signer) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) (signature []byte, err error)
@@ -365,16 +418,16 @@ Sign signs digest with the KMS key. For an RSA or ECDSA key opts is required \(X
 An ML\-DSA key signs the message: digest is the message with nil, a zero hash or \*mldsa.Options, or the 64\-byte representative μ with crypto.MLDSAMu \(cryptoprov.MLDSASignerOptions\); every other hash is an error. The signer computes μ locally and calls KMS with MessageType EXTERNAL\_MU and ML\_DSA\_SHAKE\_256, so the message itself is never sent. Invalid options fail before any RPC. Sign is SignContext with context.Background\(\).
 
 <a name="Signer.SignContext"></a>
-### func \(\*Signer\) [SignContext](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L129>)
+### func \(\*Signer\) [SignContext](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L139>)
 
 ```go
 func (s *Signer) SignContext(ctx context.Context, _ io.Reader, digest []byte, opts crypto.SignerOpts) (signature []byte, err error)
 ```
 
-SignContext is Sign with the KMS request bounded by ctx \(cryptoprov.ContextSigner\); invalid options still fail before any RPC.
+SignContext is Sign with the KMS request bounded by ctx \(cryptoprov.ContextSigner\); invalid options still fail before any RPC. After Close of the provider that returned the signer, it returns ErrClosed.
 
 <a name="Signer.SigningAlgorithms"></a>
-### func \(\*Signer\) [SigningAlgorithms](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L91>)
+### func \(\*Signer\) [SigningAlgorithms](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L100>)
 
 ```go
 func (s *Signer) SigningAlgorithms() []types.SigningAlgorithmSpec
@@ -383,7 +436,7 @@ func (s *Signer) SigningAlgorithms() []types.SigningAlgorithmSpec
 SigningAlgorithms returns the KMS signing algorithms the key supports.
 
 <a name="Signer.String"></a>
-### func \(\*Signer\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L100>)
+### func \(\*Signer\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/signer.go#L109>)
 
 ```go
 func (s *Signer) String() string
@@ -392,7 +445,7 @@ func (s *Signer) String() string
 
 
 <a name="TaggingClient"></a>
-## type [TaggingClient](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L248-L250>)
+## type [TaggingClient](<https://github.com/effective-security/xpki/blob/main/cryptoprov/awskmscrypto/awskmsprov.go#L253-L255>)
 
 TaggingClient is the subset of the Resource Groups Tagging API client the provider uses when the TagSearch attribute is on.
 

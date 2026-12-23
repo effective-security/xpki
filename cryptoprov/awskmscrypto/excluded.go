@@ -3,6 +3,8 @@
 package awskmscrypto
 
 import (
+	"context"
+
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 )
@@ -20,6 +22,12 @@ func init() {
 // the binary. It returns an error that is cryptoprov.ErrProviderExcluded.
 func KmsLoader(cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
 	return nil, errors.Wrapf(cryptoprov.ErrProviderExcluded, "%s: %s", ProviderName, excludedReason)
+}
+
+// CheckRoleExternalID returns the error of KmsLoader: no role is checked.
+func CheckRoleExternalID(_ context.Context, tc cryptoprov.TokenConfig, _ *cryptoprov.AWSCredentials) error {
+	_, err := KmsLoader(tc)
+	return err
 }
 
 // KmsCredentialsLoader is KmsLoader for a provider with credentials; it

@@ -50,9 +50,25 @@
 // provider that does not authenticate as the process: with an access key, with
 // a role (which needs an external ID when the process assumes it), or with a
 // role that the access key assumes. The external ID protects only a role whose
-// trust policy checks it (sts:ExternalId), which the application has to verify.
-// The Region attribute is required then. The Endpoint attributes say where the
-// credentials are used: do not take them from the owner of the credentials.
+// trust policy checks it (sts:ExternalId), which the application has to verify
+// with CheckRoleExternalID:
+//
+//	err := awskmscrypto.CheckRoleExternalID(ctx, cfg, creds.AWS)
+//	switch {
+//	case errors.Is(err, awskmscrypto.ErrExternalIDNotRequired):
+//		// refuse the role: another customer could use it
+//	case errors.Is(err, awskmscrypto.ErrRoleDenied):
+//		// the customer has to install the trust policy
+//	case err != nil:
+//		// not checked: try again, and do not accept the role
+//	}
+//
+// The Region attribute is required with credentials. The Endpoint attributes say
+// where the credentials are used: do not take them from the owner of the
+// credentials.
+//
+// Provider.Close stops the provider and the signers it returned: they refuse new
+// operations with ErrClosed, and do not assume the role again.
 //
 // # Builds without AWS KMS
 //
@@ -61,10 +77,10 @@
 //
 //	go build -tags xpki_without_aws ./...
 //
-// The stub has ProviderName, ExcludedReason, KmsLoader and
-// KmsCredentialsLoader and nothing else. The loader stays registered, so loading an "AWSKMS" token config fails with an
-// error that is cryptoprov.ErrProviderExcluded and names the tag, and
-// ExcludedReason returns the same reason, which is empty in a build that
-// has the provider. Code that uses any other name of this package does not
+// The stub has ProviderName, ExcludedReason, KmsLoader, KmsCredentialsLoader and
+// CheckRoleExternalID with its two errors, and nothing else. The loader stays
+// registered, so loading an "AWSKMS" token config fails with an error that is
+// cryptoprov.ErrProviderExcluded and names the tag, and ExcludedReason returns
+// the same reason, which is empty in a build that has the provider. Code that uses any other name of this package does not
 // compile with the tag.
 package awskmscrypto

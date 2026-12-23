@@ -57,8 +57,8 @@ type AWSCredentials struct {
 	// the role of another. The application chooses it for each customer; it
 	// must not come from the customer. It protects only a role whose trust
 	// policy has the condition on sts:ExternalId, which the provider can not
-	// see: when a role is entered, check that it can not be assumed without
-	// the external ID or with another one.
+	// see: when a role is entered, check it with
+	// awskmscrypto.CheckRoleExternalID.
 	ExternalID string `json:"external_id,omitempty" yaml:"external_id,omitempty"`
 }
 

@@ -197,6 +197,12 @@ func (p *Provider) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest
 		return nil, err
 	}
 
+	exit, err := p.life.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer exit()
+
 	sources := p.sources(&req.Filter)
 	phase := 0
 	if cursor.Source != "" {

@@ -45,6 +45,9 @@ flowchart LR
 | `RegisterWithCredentials`     | `loader.go`      | A provider package registers its `CredentialsLoader` after its `ProviderLoader`; without that one, or nil, is an error     |
 | `ParseTokenConfig`            | `config.go`      | A token configuration from its content; it reads no file, so a `file:` PIN is an error                                  |
 | `InitWithCredentials`         | both KMS packages | The typed constructor, for code that imports the provider                                                              |
+| `CheckRoleExternalID`         | `awskmscrypto/rolecheck.go` | Checks that a role that the process assumes requires its external ID; `ErrExternalIDNotRequired`, `ErrRoleDenied` |
+| `LoadPrivateKeyFrom`, `NewSignerFrom` | `utils.go`, `signer.go` | Load a key from a given provider; a URI of another one is `ErrProviderMismatch`                              |
+| `Crypto.AddWithID`, `ByID`, `IDs`, `Remove` | `provider.go` | Providers that only an ID of the application finds                                                       |
 
 ## What each provider accepts
 
@@ -85,6 +88,27 @@ can not set up the trust.
   for, so a role without the condition is open to every customer that knows its
   ARN. The provider can not see the policy; the application
   [checks the role](#what-the-application-must-do).
+- **The check of a role counts only a denial as one.** `CheckRoleExternalID` asks
+  STS with the right external ID first, because a role that does not exist is
+  denied in every way, then without one and with a random one. The three requests
+  have one identity of the process, which is resolved before them: a pod whose web
+  identity is refused gets the same `AccessDenied`, and that says nothing about
+  the role. A timeout, a throttled request and an expired identity are errors that
+  are neither `ErrRoleDenied` nor `ErrExternalIDNotRequired`. So is an answer to
+  the right external ID without complete credentials; the same answer to another ID
+  is not a denial, so the role is refused. The check is not a part of loading, which
+  makes no request.
+- **An ID of a provider is not in its names or its key URIs (roadmap item 16).**
+  `Crypto` found a provider by manufacturer and model only, so two customers of
+  one cloud had a collision, and a key URI, which a caller can write, selected the
+  provider. A provider of `AddWithID` is found by `ByID` alone: a lookup by names,
+  `LoadPrivateKey` and `Providers` do not return it, also when it is the only one
+  with its names. One instance can not be in a `Crypto` both ways, so a provider
+  that can not be compared with itself gets no ID. The ID is no
+  method of `Provider` or `TokenConfig`, which would break every implementation.
+- **The provider of a key is an argument.** `LoadPrivateKeyFrom` takes the
+  provider that the application selected and compares the names in the URI with
+  it before any request. The names are a check and not a lookup.
 - **Google Cloud has no external ID.** A service account that is impersonated
   with the identity of the process has the same problem. An application either
   checks that the customer owns the account, or creates a service account of its
@@ -134,10 +158,11 @@ can not set up the trust.
   not call them, such as one of TOML, has to do it itself.
 - **No rotation in place.** Load a new provider and replace the old one, and the
   signers taken from it. Credentials of a role and tokens are renewed by the
-  provider. `Close` is not the same for both clouds: a closed Google Cloud
-  provider and its signers return `ErrClosed`, and `Close` of an AWS provider does
-  nothing, so it and its signers go on, and assume the role again when its
-  credentials expire.
+  provider. A closed provider and its signers return `ErrClosed`, for both clouds.
+  `Close` waits for the operations in flight, each as a whole, so that a key
+  generation is not stopped between two requests. A renewal of a role that such an
+  operation started may end after it, within its 30 seconds; its credentials are
+  not used.
 - **Secrets are not printed.** `String` and `Format` redact, so every `fmt`
   verb does, also one that is wrong for the type, such as `%d`. `fmt` calls no
   method for `%p` of a value or for credentials in an unexported field of
@@ -158,11 +183,15 @@ can not set up the trust.
   show which identity asked for the token.
 - Choose the external ID, and the delegate, for each customer.
 - Accept a role that the process assumes only when its trust policy requires the
-  external ID. Give the customer the policy with the condition, and when the role
-  is entered call `sts:AssumeRole` with the identity of the process twice:
-  without an external ID, and with a random one. Refuse the role unless both are
-  denied and the right external ID works. Repeat the check from time to time,
-  since the customer can change the policy:
+  external ID. Give the customer the policy with the condition below, and when the
+  role is entered call `awskmscrypto.CheckRoleExternalID`. Accept the role only
+  when it returns nil. Repeat the check from time to time, since the customer can
+  change the policy. The check sees the answers of STS only, so:
+  - the policies of the process must not have a condition on `sts:ExternalId`,
+    which would deny the probes for a role that is open;
+  - choose external IDs that are random as a whole: a trust policy that accepts a
+    pattern, such as `org-*`, denies the random ID of the check and accepts the
+    external IDs of other customers.
 
   ```json
   {
@@ -178,17 +207,19 @@ can not set up the trust.
 - Not take `Endpoint`, `TaggingEndpoint` or the `Path` of a PKCS#11 module from a
   customer: the first two decide where the credentials are sent and which hosts
   the process calls, the last loads a library into the process.
-- Keep each provider to its customer: give each customer a `Crypto` of its own.
-  `Crypto` finds a provider by manufacturer and model, and `LoadPrivateKey` takes
-  both from the key URI. It does not know customers: in a shared `Crypto`, a
-  customer that can choose a key URI can name the provider of another, and a model
-  for each customer does not prevent it. Share one only when the application
-  checks, before the lookup, that the provider belongs to the authenticated
-  customer, and test that a URI of another customer makes no request to its KMS.
-- Retire the old provider when credentials change or a customer leaves: replace
-  the signers that are cached, wait for the operations in flight, and drop the
-  provider. When it must not be used again, revoke the access in the cloud account:
-  `Close` does not stop an AWS provider.
+- Keep each provider to its customer. Select the provider from the records of the
+  application, after the check that it belongs to the authenticated customer, and
+  load the key with `LoadPrivateKeyFrom` or `NewSignerFrom`. Keep the providers in
+  a `Crypto` with `AddWithID`, or give each customer a `Crypto` of its own. An ID
+  identifies a provider and authorizes nobody: `Crypto` does not know customers.
+  Do not use `Add` and `LoadPrivateKey` for the providers of several customers:
+  they take the provider from the names in the key URI, so a customer that can
+  choose a URI can name the provider of another, and a model for each customer does
+  not prevent it. Test that a URI of another customer makes no request to its KMS.
+- Retire the old provider when credentials change or a customer leaves: `Remove`
+  it, replace the signers that are cached, and `Close` it. `Remove` does not close
+  it. The credentials stay valid in the cloud account: revoke them there when they
+  must not be used again.
 
 Some settings of the process still apply, since they are about the network and
 not about identity: the AWS SDK reads `AWS_ENDPOINT_URL` (and its forms for a
@@ -200,6 +231,8 @@ The tests set an identity of the process and check that no request has it.
 `awskmscrypto/credentials_test.go` runs the SDK against local STS and KMS
 servers and reads the access key ID and the region from the signature of each
 request; a local metadata server shows that loading does not ask it.
+`awskmscrypto/rolecheck_test.go` gives the check of a role each answer of STS, and
+`awskmscrypto/lifecycle_test.go` closes a provider with operations in flight.
 `gcpkmscrypto/credentials_test.go` has a token server, the IAM
 Credentials API and a KMS over TLS, and reads the token and the quota project of
 each request. Both load several customers at once and run with `-race`.

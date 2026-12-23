@@ -322,8 +322,26 @@ Commented samples of each form are in
 [`awskmscrypto/testdata`](cryptoprov/awskmscrypto/testdata) and
 [`gcpkmscrypto/testdata`](cryptoprov/gcpkmscrypto/testdata). The application
 chooses the external ID, accepts a role only when its trust policy requires that
-ID (`sts:ExternalId`), and does not take the `Endpoint` attributes from the
-customer. The rules are in
+ID (`awskmscrypto.CheckRoleExternalID` returns nil), and does not take the
+`Endpoint` attributes from the customer.
+
+A key of the customer is loaded from its provider, and not from the one that the
+key URI names. `providers` is a `*cryptoprov.Crypto`:
+
+```go
+if err = providers.AddWithID(providerID, provider); err != nil {
+    return err
+}
+
+// later, after the check that providerID belongs to the caller
+provider, err = providers.ByID(providerID)
+if err != nil {
+    return err
+}
+signer, err := cryptoprov.NewSignerFrom(ctx, provider, keyURI)
+```
+
+The rules are in
 [`Documentation/design/credentials.md`](Documentation/design/credentials.md).
 
 ### List the providers

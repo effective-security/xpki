@@ -7,10 +7,10 @@ defects in [FINDINGS.md](FINDINGS.md). Completed milestones live in git history.
 Items here are larger than a bug fix: they change an API, a contract, or the
 shape of the module. A defect that can be fixed in place belongs in FINDINGS.
 
-Every work item has a number, never reused: the next free one is **16**. A
+Every work item has a number, never reused: the next free one is **17**. A
 finished item is removed from this file, table and section, and described in
 the release notes of its version, so a number that is not below is done
-(items 1, 4 to 6, 8, 11 and 12, and parts of 3, 14 and 15).
+(items 1, 4 to 6, 8, 11, 12 and 16, and parts of 3, 14 and 15).
 
 ## Status
 
@@ -196,5 +196,6 @@ v2.1 loads a KMS provider with credentials that are not those of the process
 It was asked for by trustyca (its item RM-013, the key provider of an org).
 
 - **15.4 Live confirmation** (PLAN.md CR4): the credentials ran against fake
-  STS, token and KMS servers only. Run each form once against the real
+  STS, token and KMS servers only, and so did the check of a role
+  (`awskmscrypto.CheckRoleExternalID`). Run each form once against the real
   services and record the permissions that were enough.

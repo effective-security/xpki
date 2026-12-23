@@ -33,11 +33,25 @@ provider, err := cryptoprov.LoadProviderWithCredentials(cfg, &cryptoprov.Credent
 })
 ```
 
+Such an application knows whose provider it uses. It loads a key from that provider with LoadPrivateKeyFrom or NewSignerFrom, which refuse the key URI of another provider, and may keep the providers in a Crypto by an ID of its own \(AddWithID, ByID, Remove\), where no key URI finds them:
+
+```
+if err := providers.AddWithID(org.ProviderID, provider); err != nil {
+	return err
+}
+// for a request, after the check that the provider is of the caller's org
+provider, err = providers.ByID(issuer.ProviderID)
+if err != nil {
+	return err // errors.Is(err, cryptoprov.ErrProviderNotFound): load it
+}
+signer, err := cryptoprov.NewSignerFrom(ctx, provider, issuer.KeyURI)
+```
+
 An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
 
 The build of a binary may leave out a provider that its source imports: the tags xpki\_without\_pkcs11 \(crypto11, which a build without cgo leaves out too\), xpki\_without\_aws \(awskmscrypto\) and xpki\_without\_gcp \(gcpkmscrypto\) replace the package with a stub that links nothing of its SDK. The stub keeps the loader registered, so a token config that names the provider fails in Load with ErrProviderExcluded and the reason. A build with no tag has every imported provider.
 
-A Crypto holds the providers of a process: Load reads them from token configs, Default and ByManufacturer return one, and Providers lists them, the default first. Each provider names the kind of its backend \(Type\) and, for a cloud KMS, where its keys are \(Region; RegionLocal for a PKCS\#11 token and for the in\-memory providers\):
+A Crypto holds the providers of a process: Load reads them from token configs, Default and ByManufacturer return one, and Providers lists them, the default first, without those that have an ID. Each provider names the kind of its backend \(Type\) and, for a cloud KMS, where its keys are \(Region; RegionLocal for a PKCS\#11 token and for the in\-memory providers\):
 
 ```
 for _, p := range crypto.Providers() {
@@ -95,15 +109,18 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
 - [func BindContext\(ctx context.Context, signer crypto.Signer\) crypto.Signer](<#BindContext>)
 - [func DecryptContext\(ctx context.Context, decrypter crypto.Decrypter, rand io.Reader, ciphertext \[\]byte, opts crypto.DecrypterOpts\) \(\[\]byte, error\)](<#DecryptContext>)
 - [func ECDSACurve\(size int\) \(elliptic.Curve, error\)](<#ECDSACurve>)
+- [func EscapeURIValue\(value string\) string](<#EscapeURIValue>)
 - [func GcmDecrypt\(ciphertext \[\]byte, key \[\]byte\) \(\[\]byte, error\)](<#GcmDecrypt>)
 - [func GcmEncrypt\(plaintext \[\]byte, key \[\]byte\) \(\[\]byte, error\)](<#GcmEncrypt>)
 - [func GetPrivateKeyDERFromPEM\(in \[\]byte, password \[\]byte\) \(\[\]byte, error\)](<#GetPrivateKeyDERFromPEM>)
+- [func LoadPrivateKeyFrom\(ctx context.Context, provider Provider, uri string\) \(crypto.PrivateKey, error\)](<#LoadPrivateKeyFrom>)
 - [func MLDSAMu\(pub \*mldsa.PublicKey, context string, message \[\]byte\) \(\[\]byte, error\)](<#MLDSAMu>)
 - [func MLDSAParameters\(size int\) \(mldsa.Parameters, error\)](<#MLDSAParameters>)
 - [func MLDSASignerOptions\(opts crypto.SignerOpts\) \(mu bool, context string, err error\)](<#MLDSASignerOptions>)
 - [func MLDSASize\(params mldsa.Parameters\) int](<#MLDSASize>)
 - [func MarkError\(err, sentinel error\) error](<#MarkError>)
 - [func NewPageToken\(req \*ListKeysRequest, cursor PageCursor\) \(string, error\)](<#NewPageToken>)
+- [func NewSignerFrom\(ctx context.Context, provider Provider, uri string\) \(crypto.Signer, error\)](<#NewSignerFrom>)
 - [func ParsePrivateKeyDER\(keyDER \[\]byte\) \(crypto.PrivateKey, error\)](<#ParsePrivateKeyDER>)
 - [func ParsePrivateKeyPEM\(keyPEM \[\]byte\) \(key crypto.PrivateKey, err error\)](<#ParsePrivateKeyPEM>)
 - [func ParsePrivateKeyPEMWithPassword\(keyPEM \[\]byte, password \[\]byte\) \(key crypto.PrivateKey, err error\)](<#ParsePrivateKeyPEMWithPassword>)
@@ -131,13 +148,17 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
   - [func Load\(defaultConfig string, providersConfigs \[\]string\) \(c \*Crypto, err error\)](<#Load>)
   - [func New\(defaultProvider Provider, providers \[\]Provider\) \(\*Crypto, error\)](<#New>)
   - [func \(c \*Crypto\) Add\(p Provider\) error](<#Crypto.Add>)
+  - [func \(c \*Crypto\) AddWithID\(id string, p Provider\) error](<#Crypto.AddWithID>)
+  - [func \(c \*Crypto\) ByID\(id string\) \(Provider, error\)](<#Crypto.ByID>)
   - [func \(c \*Crypto\) ByManufacturer\(manufacturer, model string\) \(Provider, error\)](<#Crypto.ByManufacturer>)
   - [func \(c \*Crypto\) Default\(\) Provider](<#Crypto.Default>)
+  - [func \(c \*Crypto\) IDs\(\) \[\]string](<#Crypto.IDs>)
   - [func \(c \*Crypto\) LoadPrivateKey\(ctx context.Context, key \[\]byte\) \(Provider, crypto.PrivateKey, error\)](<#Crypto.LoadPrivateKey>)
   - [func \(c \*Crypto\) LoadTLSKeyPair\(ctx context.Context, certFile, keyFile string\) \(\*tls.Certificate, error\)](<#Crypto.LoadTLSKeyPair>)
   - [func \(c \*Crypto\) NewSignerFromFromFile\(ctx context.Context, caKeyFile string\) \(crypto.Signer, error\)](<#Crypto.NewSignerFromFromFile>)
   - [func \(c \*Crypto\) NewSignerFromPEM\(ctx context.Context, caKey \[\]byte\) \(crypto.Signer, error\)](<#Crypto.NewSignerFromPEM>)
   - [func \(c \*Crypto\) Providers\(\) \[\]Provider](<#Crypto.Providers>)
+  - [func \(c \*Crypto\) Remove\(id string\) \(Provider, error\)](<#Crypto.Remove>)
   - [func \(c \*Crypto\) TLSKeyPair\(ctx context.Context, certPEMBlock, keyPEMBlock \[\]byte\) \(\*tls.Certificate, error\)](<#Crypto.TLSKeyPair>)
 - [type GCPCredentials](<#GCPCredentials>)
   - [func \(c GCPCredentials\) Format\(s fmt.State, verb rune\)](<#GCPCredentials.Format>)
@@ -258,7 +279,7 @@ const RegionLocal = "local"
 
 ## Variables
 
-<a name="ErrDuplicateProvider"></a>ErrDuplicateProvider is returned by Crypto.Add, New and Load when a different provider is already registered for the same manufacturer and model, and by Register when a loader is already registered for the manufacturer.
+<a name="ErrDuplicateProvider"></a>ErrDuplicateProvider is returned by Crypto.Add, New and Load when a different provider is already registered for the same manufacturer and model, by Crypto.AddWithID for an ID that is taken and by both for a provider that the other one added, and by Register when a loader is already registered for the manufacturer.
 
 ```go
 var ErrDuplicateProvider = errors.New("duplicate provider")
@@ -310,6 +331,18 @@ var ErrNotSupported = errors.New("not supported by the provider")
 
 ```go
 var ErrProviderExcluded = errors.New("provider is excluded from this build")
+```
+
+<a name="ErrProviderMismatch"></a>ErrProviderMismatch is returned by LoadPrivateKeyFrom and NewSignerFrom for a key URI with another manufacturer or model than those of the provider.
+
+```go
+var ErrProviderMismatch = errors.New("key URI names another provider")
+```
+
+<a name="ErrProviderNotFound"></a>ErrProviderNotFound is returned by Crypto.ByID and Crypto.Remove for an ID that no provider has.
+
+```go
+var ErrProviderNotFound = errors.New("provider not found")
 ```
 
 <a name="ErrTokenNotFound"></a>ErrTokenNotFound is the cause of the error SelectTokens returns when no token of the provider matches the selector.
@@ -369,6 +402,15 @@ func ECDSACurve(size int) (elliptic.Curve, error)
 
 ECDSACurve returns the curve of an ECDSA key size as GenerateKeyRequest.Size carries it: 256, 384 or 521. Any other size is an error.
 
+<a name="EscapeURIValue"></a>
+## func [EscapeURIValue](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L283>)
+
+```go
+func EscapeURIValue(value string) string
+```
+
+EscapeURIValue percent\-encodes value for a path attribute of a PKCS \#11 URI \(RFC 7512\), so that ParsePrivateKeyURI returns it as it is, except for the padding of a manufacturer or a model. A provider uses it in ExportKey for the values it does not choose: the names of the token configuration, the serial and the label of a token, and the key ID \(XPKI\-137\).
+
 <a name="GcmDecrypt"></a>
 ## func [GcmDecrypt](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcm.go#L29>)
 
@@ -388,13 +430,24 @@ func GcmEncrypt(plaintext []byte, key []byte) ([]byte, error)
 GcmEncrypt returns encrypted blob with GCM cipher
 
 <a name="GetPrivateKeyDERFromPEM"></a>
-## func [GetPrivateKeyDERFromPEM](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L79>)
+## func [GetPrivateKeyDERFromPEM](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L118>)
 
 ```go
 func GetPrivateKeyDERFromPEM(in []byte, password []byte) ([]byte, error)
 ```
 
 GetPrivateKeyDERFromPEM parses a PEM\-encoded private key and returns DER\-format key bytes.
+
+<a name="LoadPrivateKeyFrom"></a>
+## func [LoadPrivateKeyFrom](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L68>)
+
+```go
+func LoadPrivateKeyFrom(ctx context.Context, provider Provider, uri string) (crypto.PrivateKey, error)
+```
+
+LoadPrivateKeyFrom returns the key of provider that uri, a pkcs11: key URI, names. It is for an application that knows the provider and does not look it up by the names in a URI that the caller of a request may have written, as Crypto.LoadPrivateKey does.
+
+A URI with another manufacturer or model than those of provider is a wrapped ErrProviderMismatch, without a request to the backend; the padding of a PKCS\#11 token is not a difference. The serial and the token label are not compared, and the ID may be any that the backend accepts, so what the credentials of provider may use is what the URI can reach. A PEM key is refused with ErrInvalidURI, and a nil provider is ErrNilProvider. ctx is as in Crypto.LoadPrivateKey.
 
 <a name="MLDSAMu"></a>
 ## func [MLDSAMu](<https://github.com/effective-security/xpki/blob/main/cryptoprov/mldsa.go#L112>)
@@ -450,8 +503,17 @@ func NewPageToken(req *ListKeysRequest, cursor PageCursor) (string, error)
 
 NewPageToken returns the page token that resumes the listing of req at cursor. It is for provider implementations.
 
+<a name="NewSignerFrom"></a>
+## func [NewSignerFrom](<https://github.com/effective-security/xpki/blob/main/cryptoprov/signer.go#L43>)
+
+```go
+func NewSignerFrom(ctx context.Context, provider Provider, uri string) (crypto.Signer, error)
+```
+
+NewSignerFrom returns the signer of the key of provider that uri names, see LoadPrivateKeyFrom.
+
 <a name="ParsePrivateKeyDER"></a>
-## func [ParsePrivateKeyDER](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L109>)
+## func [ParsePrivateKeyDER](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L148>)
 
 ```go
 func ParsePrivateKeyDER(keyDER []byte) (crypto.PrivateKey, error)
@@ -460,7 +522,7 @@ func ParsePrivateKeyDER(keyDER []byte) (crypto.PrivateKey, error)
 ParsePrivateKeyDER parses a PKCS \#1, PKCS \#8, ECDSA DER\-encoded private key. The key must not be in PEM format. PKCS \#8 keys may be RSA, ECDSA, Ed25519 or ML\-DSA; an ML\-DSA key must be in the seed form \(RFC 9881\), the form x509.MarshalPKCS8PrivateKey and "openssl genpkey \-provparam ml\-dsa.output\_formats=seed\-only" write.
 
 <a name="ParsePrivateKeyPEM"></a>
-## func [ParsePrivateKeyPEM](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L59>)
+## func [ParsePrivateKeyPEM](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L98>)
 
 ```go
 func ParsePrivateKeyPEM(keyPEM []byte) (key crypto.PrivateKey, err error)
@@ -469,7 +531,7 @@ func ParsePrivateKeyPEM(keyPEM []byte) (key crypto.PrivateKey, err error)
 ParsePrivateKeyPEM parses and returns a PEM\-encoded private key. The private key may be either an unencrypted PKCS\#8, PKCS\#1, or elliptic private key; see ParsePrivateKeyDER for the key types.
 
 <a name="ParsePrivateKeyPEMWithPassword"></a>
-## func [ParsePrivateKeyPEMWithPassword](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L68>)
+## func [ParsePrivateKeyPEMWithPassword](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L107>)
 
 ```go
 func ParsePrivateKeyPEMWithPassword(keyPEM []byte, password []byte) (key crypto.PrivateKey, err error)
@@ -537,8 +599,8 @@ type AWSCredentials struct {
     // the role of another. The application chooses it for each customer; it
     // must not come from the customer. It protects only a role whose trust
     // policy has the condition on sts:ExternalId, which the provider can not
-    // see: when a role is entered, check that it can not be assumed without
-    // the external ID or with another one.
+    // see: when a role is entered, check it with
+    // awskmscrypto.CheckRoleExternalID.
     ExternalID string `json:"external_id,omitempty" yaml:"external_id,omitempty"`
 }
 ```
@@ -696,9 +758,9 @@ type CredentialsLoader func(cfg TokenConfig, creds *Credentials) (Provider, erro
 ```
 
 <a name="Crypto"></a>
-## type [Crypto](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L147-L155>)
+## type [Crypto](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L157-L165>)
 
-Crypto exposes instances of Provider, found by manufacturer and model. It is safe for concurrent use: Add may run while other goroutines call ByManufacturer, Providers or LoadPrivateKey.
+Crypto exposes instances of Provider, found by manufacturer and model, or by an ID that the application chooses \(AddWithID\). It is safe for concurrent use: Add, AddWithID and Remove may run while other goroutines call ByManufacturer, ByID, Providers or LoadPrivateKey.
 
 ```go
 type Crypto struct {
@@ -716,7 +778,7 @@ func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error
 Load returns Crypto with loaded providers from the given config locations. Each config must name a different manufacturer and model than the others \(ErrDuplicateProvider\). On error, Load closes the providers it already loaded that implement Close\(\) error.
 
 <a name="New"></a>
-### func [New](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L181>)
+### func [New](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L210>)
 
 ```go
 func New(defaultProvider Provider, providers []Provider) (*Crypto, error)
@@ -725,31 +787,64 @@ func New(defaultProvider Provider, providers []Provider) (*Crypto, error)
 New creates an instance of Crypto providers. defaultProvider is required; providers are added with Add, so a nil entry or a conflicting duplicate fails New.
 
 <a name="Crypto.Add"></a>
-### func \(\*Crypto\) [Add](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L232>)
+### func \(\*Crypto\) [Add](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L263>)
 
 ```go
 func (c *Crypto) Add(p Provider) error
 ```
 
-Add registers p for lookup by its manufacturer and model. Adding the same provider again, including the default one, is a no\-op when its dynamic value is comparable, such as a pointer; the provider types in this module are. A provider value that is not comparable \(a struct holding a map, slice or func\) can not be matched, so adding it again returns ErrDuplicateProvider. A different provider with the manufacturer and model of a registered or the default provider returns ErrDuplicateProvider \(XPKI\-016\), and a nil provider, including a typed nil, returns ErrNilProvider.
+Add registers p for lookup by its manufacturer and model. Adding the same provider again, including the default one, is a no\-op when its dynamic value is comparable, such as a pointer; the provider types in this module are. A provider value that is not comparable \(a struct holding a map, slice or func\) can not be matched, so adding it again returns ErrDuplicateProvider. A different provider with the manufacturer and model of a registered or the default provider returns ErrDuplicateProvider \(XPKI\-016\), as does a provider that AddWithID added, and a nil provider, including a typed nil, returns ErrNilProvider. Names that differ only in the spaces and NULs around them are the same, as in ByManufacturer.
+
+<a name="Crypto.AddWithID"></a>
+### func \(\*Crypto\) [AddWithID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L343>)
+
+```go
+func (c *Crypto) AddWithID(id string, p Provider) error
+```
+
+AddWithID registers p under id, for an application whose providers change while it runs, such as the KMS accounts of its customers. Several providers may have one manufacturer and model when their IDs differ. Only ByID finds p: ByManufacturer, LoadPrivateKey and Providers never return a provider that has an ID, so a key URI does not reach it. Load its keys with LoadPrivateKeyFrom.
+
+The ID identifies a provider and authorizes nobody. The application checks that the caller owns the provider before it uses the ID, and does not take the ID from a request without that check.
+
+p must be comparable: a pointer, as every provider of this module, or a value that equals itself. Another one, such as a struct with a slice, is an error, since Add could not tell that it has an ID already and would let a key URI reach it. A wrapper of p is another provider than p.
+
+An empty id is an error, and a nil p is ErrNilProvider. Adding p again under its ID is a no\-op, as for Add. An ID that another provider has is ErrDuplicateProvider, and so is a p that c has already: under another ID, from Add, or as the default provider.
+
+<a name="Crypto.ByID"></a>
+### func \(\*Crypto\) [ByID](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L400>)
+
+```go
+func (c *Crypto) ByID(id string) (Provider, error)
+```
+
+ByID returns the provider that AddWithID registered under id. An ID that no provider has is a wrapped ErrProviderNotFound. It does not lock and may run concurrently with AddWithID and Remove.
 
 <a name="Crypto.ByManufacturer"></a>
-### func \(\*Crypto\) [ByManufacturer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L273>)
+### func \(\*Crypto\) [ByManufacturer](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L311>)
 
 ```go
 func (c *Crypto) ByManufacturer(manufacturer, model string) (Provider, error)
 ```
 
-ByManufacturer returns the default provider or the registered provider for manufacturer and model. It does not lock and may run concurrently with Add.
+ByManufacturer returns the default provider or the registered provider for manufacturer and model. The spaces and NULs around a name, the padding of a PKCS\#11 token, are not a difference. It does not lock and may run concurrently with Add.
 
 <a name="Crypto.Default"></a>
-### func \(\*Crypto\) [Default](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L205>)
+### func \(\*Crypto\) [Default](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L234>)
 
 ```go
 func (c *Crypto) Default() Provider
 ```
 
 Default returns a default crypto provider
+
+<a name="Crypto.IDs"></a>
+### func \(\*Crypto\) [IDs](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L409>)
+
+```go
+func (c *Crypto) IDs() []string
+```
+
+IDs returns the IDs of the providers that AddWithID registered, sorted.
 
 <a name="Crypto.LoadPrivateKey"></a>
 ### func \(\*Crypto\) [LoadPrivateKey](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L24>)
@@ -761,7 +856,7 @@ func (c *Crypto) LoadPrivateKey(ctx context.Context, key []byte) (Provider, cryp
 LoadPrivateKey returns crypto.PrivateKey. The input key can be in PEM encoded format, or PKCS11 URI. A URI is resolved by the provider it names with ctx, which bounds the KMS requests or the wait for a PKCS\#11 session; the returned Provider is nil for a PEM key.
 
 <a name="Crypto.LoadTLSKeyPair"></a>
-### func \(\*Crypto\) [LoadTLSKeyPair](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L143>)
+### func \(\*Crypto\) [LoadTLSKeyPair](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L182>)
 
 ```go
 func (c *Crypto) LoadTLSKeyPair(ctx context.Context, certFile, keyFile string) (*tls.Certificate, error)
@@ -788,16 +883,25 @@ func (c *Crypto) NewSignerFromPEM(ctx context.Context, caKey []byte) (crypto.Sig
 NewSignerFromPEM returns the signer of caKey, a PEM encoded key or a PKCS\#11 URI; ctx is for the URI, see LoadPrivateKey.
 
 <a name="Crypto.Providers"></a>
-### func \(\*Crypto\) [Providers](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L214>)
+### func \(\*Crypto\) [Providers](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L244>)
 
 ```go
 func (c *Crypto) Providers() []Provider
 ```
 
-Providers returns every provider of c: the default one first, then the others in the order they were added, which for Load is the order of the configurations. Each provider is listed once. The slice is a copy that the caller may change. It does not lock and may run concurrently with Add; a provider added meanwhile is in this result or in the next one.
+Providers returns the providers of c that ByManufacturer finds: the default one first, then the others in the order they were added, which for Load is the order of the configurations. Each provider is listed once. Those that have an ID are not listed; IDs returns their IDs. The slice is a copy that the caller may change. It does not lock and may run concurrently with Add; a provider added meanwhile is in this result or in the next one.
+
+<a name="Crypto.Remove"></a>
+### func \(\*Crypto\) [Remove](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L418>)
+
+```go
+func (c *Crypto) Remove(id string) (Provider, error)
+```
+
+Remove removes the provider that AddWithID registered under id and returns it. An ID that no provider has is a wrapped ErrProviderNotFound. Remove does not close the provider: a caller that ByID returned it to may still use it, and so may the owner of a signer. The application closes it when it has to stop. A provider without an ID can not be removed.
 
 <a name="Crypto.TLSKeyPair"></a>
-### func \(\*Crypto\) [TLSKeyPair](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L160>)
+### func \(\*Crypto\) [TLSKeyPair](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L199>)
 
 ```go
 func (c *Crypto) TLSKeyPair(ctx context.Context, certPEMBlock, keyPEMBlock []byte) (*tls.Certificate, error)
@@ -1018,7 +1122,7 @@ func (f *KeyFilter) Match(key *KeyInfo) bool
 Match reports whether key passes every condition of the filter. The groups Fields names must be filled in key.
 
 <a name="KeyGenerator"></a>
-## type [KeyGenerator](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L40-L58>)
+## type [KeyGenerator](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L49-L67>)
 
 KeyGenerator creates keys and returns handles to them. A handle is a crypto.Signer for a signing key and a crypto.Decrypter for an encryption key; an ML\-DSA signer follows the contract MLDSASignerOptions describes. Every method takes the caller's context: a KMS provider passes it to its requests, and crypto11, whose PKCS\#11 calls cannot be cancelled, checks it before the call and while it waits for a session.
 
@@ -1111,7 +1215,7 @@ type KeyInfo struct {
 ```
 
 <a name="KeyManager"></a>
-## type [KeyManager](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L64-L81>)
+## type [KeyManager](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L73-L90>)
 
 KeyManager lists, describes and destroys the keys of the provider's store: the token it is logged in to, the AWS account and Region, the Google Cloud key ring. It is optional: callers type\-assert a Provider. The rules of a listing are in Documentation/design/keymanager.md.
 
@@ -1315,7 +1419,7 @@ func ParsePageToken(req *ListKeysRequest) (PageCursor, error)
 ParsePageToken returns the cursor of req.PageToken, the zero cursor for an empty token, or a wrapped ErrInvalidPageToken for a token that is malformed, has a negative offset or was issued for another Filter or Fields. It is for provider implementations.
 
 <a name="PrivateKeyURI"></a>
-## type [PrivateKeyURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L19-L34>)
+## type [PrivateKeyURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L20-L35>)
 
 PrivateKeyURI holds PKCS\#11 private key information.
 
@@ -1341,7 +1445,7 @@ type PrivateKeyURI interface {
 ```
 
 <a name="ParsePrivateKeyURI"></a>
-### func [ParsePrivateKeyURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L339>)
+### func [ParsePrivateKeyURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L369>)
 
 ```go
 func ParsePrivateKeyURI(uri string) (PrivateKeyURI, error)
@@ -1350,7 +1454,7 @@ func ParsePrivateKeyURI(uri string) (PrivateKeyURI, error)
 ParsePrivateKeyURI parses a PKCS \#11 URI \(RFC 7512\) into a key configuration. The URI must have type=private, serial and id \(the id is percent\-decoded and may hold binary data\). Query attributes are validated like ParseTokenURI does but not returned.
 
 <a name="Provider"></a>
-## type [Provider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L124-L142>)
+## type [Provider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L133-L151>)
 
 Provider is a key backend: a PKCS\#11 token, a cloud KMS or an in\-process store. Manufacturer and Model identify it in Crypto and in key URIs; Type and Region describe it to an application that lists the providers it has \(Crypto.Providers\). The four methods make no request to the backend and return the same values for the life of the provider.
 
@@ -1428,7 +1532,7 @@ func Unregister(manufacturer string) (ProviderLoader, error)
 Unregister removes the loader of manufacturer and returns it. The loader of RegisterWithCredentials is removed with it.
 
 <a name="ProviderType"></a>
-## type [ProviderType](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L99>)
+## type [ProviderType](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L108>)
 
 ProviderType is the kind of backend a Provider keeps its keys in. It tells an application what Manufacturer and Model do not: those are names a token configuration chooses, and a PKCS\#11 token has the names of its vendor. The providers of this module have the types below; a provider of another module may return a value of its own.
 
@@ -1538,7 +1642,7 @@ ParseTokenConfig returns the token configuration with the content data, for an a
 The configuration depends on data only. A PIN with the prefix "file:" is an error, so that a configuration that comes from a customer can not name a file of the process, and no other value is expanded. A configuration without any known field is an error.
 
 <a name="ParseTokenURI"></a>
-### func [ParseTokenURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L286>)
+### func [ParseTokenURI](<https://github.com/effective-security/xpki/blob/main/cryptoprov/uri.go#L316>)
 
 ```go
 func ParseTokenURI(uri string) (TokenConfig, error)
@@ -1572,7 +1676,7 @@ type TokenInfo struct {
 ```
 
 <a name="TokenManager"></a>
-## type [TokenManager](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L86-L92>)
+## type [TokenManager](<https://github.com/effective-security/xpki/blob/main/cryptoprov/provider.go#L95-L101>)
 
 TokenManager is implemented by a provider with several stores, which is crypto11 with the slots of its PKCS\#11 module. The KeyManager methods of the provider itself work on the token it is logged in to.
 

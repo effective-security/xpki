@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/cockroachdb/errors"
 )
@@ -268,10 +269,39 @@ func parseAttribute(segment string) (name, value string, err error) {
 	return name, value, nil
 }
 
+// uriValuePunctuation are the characters besides letters and digits that
+// EscapeURIValue keeps: those that RFC 7512 allows in a path attribute, and
+// "/", which it does not allow and parsers accept. An AWS ARN and a Google Cloud
+// key version have a "/", and applications store the URIs of these keys.
+const uriValuePunctuation = "-._~:[]@!$'()*+,=&/"
+
+// EscapeURIValue percent-encodes value for a path attribute of a PKCS #11 URI
+// (RFC 7512), so that ParsePrivateKeyURI returns it as it is, except for the
+// padding of a manufacturer or a model. A provider uses it in ExportKey for the
+// values it does not choose: the names of the token configuration, the serial
+// and the label of a token, and the key ID (XPKI-137).
+func EscapeURIValue(value string) string {
+	var b strings.Builder
+	b.Grow(len(value))
+	for _, c := range []byte(value) {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			strings.IndexByte(uriValuePunctuation, c) >= 0:
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
 // trimTokenField removes the padding a PKCS #11 token reports in its
-// manufacturer and model fields.
+// manufacturer and model fields: white space, and NULs at the end, in any order,
+// so that a trimmed value does not change when it is trimmed again.
 func trimTokenField(s string) string {
-	return strings.TrimSpace(strings.TrimRight(s, "\x00"))
+	return strings.TrimLeftFunc(strings.TrimRightFunc(s, func(r rune) bool {
+		return r == 0 || unicode.IsSpace(r)
+	}), unicode.IsSpace)
 }
 
 // ParseTokenURI parses a PKCS #11 URI (RFC 7512) into a token

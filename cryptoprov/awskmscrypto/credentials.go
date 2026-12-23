@@ -45,13 +45,21 @@ var roleARN = regexp.MustCompile(`^arn:aws(-[a-z]+)*:iam::[0-9]{12}:role/([!-~]+
 // operation waits for that as long as its context allows, and at most 30
 // seconds.
 func InitWithCredentials(tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) (*Provider, error) {
-	if err := creds.Validate(); err != nil {
+	if err := validateCredentials(creds); err != nil {
 		return nil, err
 	}
-	if creds.RoleARN != "" && !roleARN.MatchString(creds.RoleARN) {
-		return nil, errors.Wrapf(cryptoprov.ErrInvalidCredentials, "aws: %q is not the ARN of an IAM role", creds.RoleARN)
-	}
 	return initProvider(tc, creds)
+}
+
+// validateCredentials checks that creds are complete and that their role is one.
+func validateCredentials(creds *cryptoprov.AWSCredentials) error {
+	if err := creds.Validate(); err != nil {
+		return err
+	}
+	if creds.RoleARN != "" && !roleARN.MatchString(creds.RoleARN) {
+		return errors.Wrapf(cryptoprov.ErrInvalidCredentials, "aws: %q is not the ARN of an IAM role", creds.RoleARN)
+	}
+	return nil
 }
 
 // KmsCredentialsLoader is the cryptoprov.CredentialsLoader of the provider:

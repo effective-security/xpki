@@ -4,6 +4,7 @@ package crypto11
 
 import (
 	"context"
+	"crypto/elliptic"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -559,4 +560,78 @@ func TestWithSessionCtx_CancelDoesNotLoseWakeups(t *testing.T) {
 	_, _, _, maxLive := sessions.counts()
 	assert.LessOrEqual(t, maxLive, maxSessions)
 	require.NoError(t, lib.Close())
+}
+
+// modelConfig is a token configuration with another model.
+type modelConfig struct {
+	TokenConfig
+	model string
+}
+
+func (c modelConfig) Model() string { return c.model }
+
+// TestExportKey_EscapedURI checks that the key URI of a provider whose model
+// has characters that are not allowed in a URI finds the provider and the key
+// (XPKI-137).
+func TestExportKey_EscapedURI(t *testing.T) {
+	requireP11(t)
+
+	const model = "a;b?c 100%20"
+	lib, err := Init(modelConfig{
+		TokenConfig: loadTestConfig(t),
+		model:       model,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeLib(t, lib) })
+
+	priv, err := lib.GenerateECDSAKeyPair(t.Context(), elliptic.P256())
+	require.NoError(t, err)
+	keyID := string(mustKeyID(t, priv))
+	t.Cleanup(func() { assert.NoError(t, lib.DestroyKey(context.Background(), keyID)) })
+
+	uri, _, err := lib.ExportKey(t.Context(), keyID)
+	require.NoError(t, err)
+	assert.Contains(t, uri, ";model=a%3Bb%3Fc%20100%2520;")
+	assert.Contains(t, uri, ";id="+keyID+";")
+
+	providers, err := cryptoprov.New(lib, nil)
+	require.NoError(t, err)
+	found, _, err := providers.LoadPrivateKey(t.Context(), []byte(uri))
+	require.NoError(t, err)
+	assert.Same(t, lib, found)
+}
+
+// TestExportKey_BinaryID checks that the URI of a key has every byte of its
+// CKA_ID, which is binary: an ID that ends with white space is the ID of another
+// key without it (XPKI-139). Not parallel: it destroys its keys, which fails a
+// listing of the whole token that runs meanwhile (XPKI-133).
+func TestExportKey_BinaryID(t *testing.T) {
+	requireP11(t)
+
+	prefix := uuid.New().String()
+	newKey := func(id string) string {
+		t.Helper()
+		_, err := p11lib.GenerateECDSAKeyPairOnSlot(t.Context(), p11lib.Slot.id, []byte(id), []byte("xpki-139"), elliptic.P256())
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, p11lib.DestroyKey(context.Background(), id)) })
+		return id
+	}
+	reload := func(id string) {
+		t.Helper()
+		uri, _, err := p11lib.ExportKey(t.Context(), id)
+		require.NoError(t, err)
+		key, err := cryptoprov.LoadPrivateKeyFrom(t.Context(), p11lib, uri)
+		require.NoError(t, err, "%q", id)
+		got, _, err := p11lib.IdentifyKey(t.Context(), key)
+		require.NoError(t, err)
+		assert.Equal(t, id, got)
+	}
+
+	// alone, and next to the key with the trimmed ID
+	tab := newKey(prefix + "\t")
+	reload(tab)
+	base := newKey(prefix)
+	reload(tab)
+	reload(base)
+	reload(newKey(" " + prefix + "\n\x00\xff "))
 }

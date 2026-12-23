@@ -52,6 +52,15 @@ func TestExcluded(t *testing.T) {
 	assert.EqualError(t, err, excludedError)
 	assert.Nil(t, prov)
 
+	err = awskmscrypto.CheckRoleExternalID(t.Context(), cfg, &cryptoprov.AWSCredentials{
+		RoleARN:    "arn:aws:iam::123456789012:role/kms",
+		ExternalID: "id",
+	})
+	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)
+	assert.EqualError(t, err, excludedError)
+	assert.NotErrorIs(t, err, awskmscrypto.ErrRoleDenied)
+	assert.NotErrorIs(t, err, awskmscrypto.ErrExternalIDNotRequired)
+
 	// as the default provider and as an additional one
 	c, err := cryptoprov.Load(kmsConfig, nil)
 	require.ErrorIs(t, err, cryptoprov.ErrProviderExcluded)

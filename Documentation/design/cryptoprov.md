@@ -89,6 +89,9 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
 4. Anything else is parsed as PEM (`ParsePrivateKeyPEM`), with the legacy
    RFC 1423 encrypted-PEM path kept for compatibility.
 
+`LoadPrivateKeyFrom` and `NewSignerFrom` skip the lookup: the caller gives the
+provider, and a URI with other names is `ErrProviderMismatch`. They take no PEM.
+
 ## Design decisions
 
 - **Opaque keys, standard interfaces.** Backends return `crypto.PrivateKey`
@@ -105,8 +108,18 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
   the caller.
 - **Provider identity = manufacturer + model.** `Crypto` indexes providers
   by that pair, a key URI carries it, and `Load` rejects two configs with
-  the same pair (`ErrDuplicateProvider`, XPKI-016). This lets several
+  the same pair (`ErrDuplicateProvider`, XPKI-016). The padding of a name is not
+  a part of it, in `Crypto` as in a key URI (XPKI-140). This lets several
   tokens or KMS accounts coexist in one process.
+- **An ID for providers that a key URI must not select (v2.1).** An application
+  with the KMS accounts of its customers adds and removes providers at run time,
+  often with the same names. `AddWithID`, `ByID` and `Remove` keep them apart
+  from the providers above: no lookup by names returns one. The reasons are in
+  [credentials.md](credentials.md#design-decisions).
+- **A key URI is escaped by the provider that writes it.** `ExportKey` passes each
+  value it does not choose through `EscapeURIValue` (RFC 7512). A "/" stays as it
+  is, although the RFC does not allow it in the path, because applications store
+  the URIs of AWS and Google Cloud keys, which have one.
 - **Process-global loader registry, instance-level provider registry.**
   Loaders are registered once per process from `init()` (`Register` fails
   on a duplicate name with a wrapped `ErrDuplicateProvider`); providers are
@@ -135,9 +148,10 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
   identity of the process, through a loader that the provider registers for it;
   a provider without one is refused. The design is in
   [credentials.md](credentials.md).
-- **Lock-free lookups.** `Crypto.Add` copies the provider set (the map and
-  the providers in the order they were added) and publishes it through an
-  `atomic.Pointer`; `ByManufacturer` and `Providers` read without a lock,
+- **Lock-free lookups.** `Crypto.Add`, `AddWithID` and `Remove` copy the
+  provider set (the maps and the providers in the order they were added) and
+  publish it through an `atomic.Pointer`; `ByManufacturer`, `ByID` and
+  `Providers` read without a lock,
   so a hot signing path never contends with provider loading.
 - **A provider describes itself (v2.1).** An application or an
   administration page that shows what a process signs with had only
@@ -196,6 +210,7 @@ Resolving a key reference (`Crypto.LoadPrivateKey`, used by
   [keymanager.md](keymanager.md).
 - **Errors.** `cockroachdb/errors` everywhere; sentinels (`ErrInvalidURI`,
   `ErrInvalidPrivateKeyURI`, `ErrNilProvider`, `ErrDuplicateProvider`,
+  `ErrProviderNotFound`, `ErrProviderMismatch`,
   `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken`) are
   always wrapped so `errors.Is` works and stacks are preserved. Where a
   backend error must stay reachable with `errors.As` (the KMS "not found"),
