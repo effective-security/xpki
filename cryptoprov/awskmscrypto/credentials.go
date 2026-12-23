@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go/middleware"
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/cryptoprov"
 )
@@ -22,9 +23,17 @@ const (
 	// CloudTrail shows in the account of the role.
 	roleSessionName = "xpki"
 
-	// roleTimeout bounds one renewal of the credentials of a role, with the
-	// retries of the SDK.
+	// roleTimeout bounds one renewal of the credentials of a role, and one
+	// request for the identity of the process that assumes it, with the retries
+	// of the SDK.
 	roleTimeout = 30 * time.Second
+
+	// discardTimeout bounds the deletion of a key whose creation did not
+	// complete, which does not end with the context of the caller.
+	discardTimeout = 30 * time.Second
+
+	// boundedOperationsID is the name of the middleware of boundedOperations.
+	boundedOperationsID = "xpki.OperationTimeout"
 )
 
 // roleARN is the ARN of an IAM role: a partition, no Region, an account, and
@@ -105,6 +114,23 @@ func (r boundedRole) Retrieve(ctx context.Context) (aws.Credentials, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	return r.AssumeRoleProvider.Retrieve(ctx)
+}
+
+// boundedOperations is an API option that ends each operation of a client, with
+// its retries, after timeout. The clients that the SDK makes to get the identity
+// of the process need it for the reason that boundedRole has: the credentials
+// cache of the SDK drops the deadline of the operation. It is the last of its
+// step, so a client that has a shorter default, as the one of the EC2 metadata
+// server, keeps it.
+func boundedOperations(timeout time.Duration) func(*middleware.Stack) error {
+	return func(stack *middleware.Stack) error {
+		return stack.Initialize.Add(middleware.InitializeMiddlewareFunc(boundedOperationsID,
+			func(ctx context.Context, in middleware.InitializeInput, next middleware.InitializeHandler) (middleware.InitializeOutput, middleware.Metadata, error) {
+				ctx, cancel := context.WithTimeout(ctx, timeout)
+				defer cancel()
+				return next.HandleInitialize(ctx, in)
+			}), middleware.After)
+	}
 }
 
 // assumeRole returns the credentials of the role of creds, assumed with the

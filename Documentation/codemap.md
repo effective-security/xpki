@@ -939,7 +939,9 @@ use the identity of the process, except to assume a role or impersonate an
 account when there is no key. AWS requires the `Region` attribute; the KMS and
 the tagging client share the credentials; `assumeRole` (session name `xpki`)
 runs at the first key operation, and `boundedRole` ends one renewal after
-`roleTimeout`, since the SDK cache drops the context of the operation;
+`roleTimeout`, since the SDK cache drops the context of the operation; for the
+same reason `loadConfig` gives the SDK clients that get the identity of the process
+the API option `boundedOperations`, and not the KMS client;
 `withoutMetadata` stops the EC2 metadata request that the SDK makes at load with
 `AWS_DEFAULTS_MODE=auto`. `CheckRoleExternalID` (`rolecheck.go`) assumes a role
 with its external ID, without one and with a random one, all with one resolved

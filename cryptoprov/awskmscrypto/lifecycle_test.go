@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -264,4 +265,45 @@ func TestNewSigner_OwnClient(t *testing.T) {
 	digest := sha256.Sum256([]byte("to be signed"))
 	_, err = signer.Sign(rand.Reader, digest[:], crypto.SHA256)
 	assert.NoError(t, err)
+}
+
+// stalledDeletion is a KMS that does not answer ScheduleKeyDeletion.
+type stalledDeletion struct {
+	*fakeKMS
+}
+
+func (stalledDeletion) ScheduleKeyDeletion(ctx context.Context, _ *kms.ScheduleKeyDeletionInput, _ ...func(*kms.Options)) (*kms.ScheduleKeyDeletionOutput, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// TestClose_StalledDiscard checks that the deletion of a key whose creation did
+// not complete ends when KMS does not answer it, and Close with it: the deletion
+// does not end with the context of the caller.
+func TestClose_StalledDiscard(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		client := newFakeKMS()
+		client.getPublicKey = func(*kms.GetPublicKeyInput) (*kms.GetPublicKeyOutput, error) {
+			return nil, context.DeadlineExceeded
+		}
+		provider := awskmscrypto.NewTestProvider(testTokenCfg(), stalledDeletion{fakeKMS: client})
+
+		start := time.Now()
+		generated := make(chan error, 1)
+		go func() {
+			_, err := provider.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
+				Label: "stalled",
+				Type:  certutil.KeyTypeECDSA,
+				Size:  256,
+			})
+			generated <- err
+		}()
+		synctest.Wait() // the deletion is in flight
+
+		require.NoError(t, provider.Close())
+		assert.Equal(t, awskmscrypto.DiscardTimeout, time.Since(start))
+		require.ErrorContains(t, <-generated, "failed to get public key", "the creation error is returned")
+	})
 }

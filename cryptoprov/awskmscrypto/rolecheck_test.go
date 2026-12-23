@@ -309,3 +309,16 @@ func TestCheckRoleExternalID_Credentials(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckRoleExternalID_StalledIdentity checks that the request for the
+// identity of the process does not outlive the check, which has its own deadline
+// for it.
+func TestCheckRoleExternalID_StalledIdentity(t *testing.T) {
+	_, stopped := stalledIdentity(t)
+
+	err := awskmscrypto.CheckRole(t.Context(), tokenCfg(roleRegion), checkedRole(), 200*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorContains(t, err, "identity of the process")
+	assert.NotErrorIs(t, err, awskmscrypto.ErrRoleDenied)
+	requireStopped(t, stopped)
+}

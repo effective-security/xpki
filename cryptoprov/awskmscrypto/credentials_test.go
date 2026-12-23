@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -539,4 +540,73 @@ func TestCredentials_Concurrent(t *testing.T) {
 		seen[req.keyID] = true
 	}
 	assert.Len(t, seen, orgs)
+}
+
+// stalledIdentity is an STS that does not answer the web identity of the process
+// until answer is closed. stopped gets a value for each request that the client
+// gives up.
+func stalledIdentity(t *testing.T) (answer func(), stopped <-chan struct{}) {
+	t.Helper()
+	isolateAWSEnv(t)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	writeFile(t, tokenFile, "web-identity-token")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", tokenFile)
+	t.Setenv("AWS_ROLE_ARN", "arn:aws:iam::210987654321:role/pod")
+
+	answered := make(chan struct{})
+	gone := make(chan struct{}, 16)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !assert.NoError(t, r.ParseForm()) {
+			return
+		}
+		assert.Equal(t, "AssumeRoleWithWebIdentity", r.PostForm.Get("Action"))
+		select {
+		case <-r.Context().Done():
+			gone <- struct{}{}
+			return
+		case <-answered:
+		}
+		w.Header().Set("Content-Type", "text/xml")
+		_, _ = fmt.Fprintf(w, `<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleWithWebIdentityResult><Credentials>`+
+			`<AccessKeyId>%s</AccessKeyId><SecretAccessKey>s</SecretAccessKey><SessionToken>t</SessionToken><Expiration>%s</Expiration>`+
+			`</Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`, podKeyID, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	}))
+	t.Cleanup(server.Close)
+	answer = sync.OnceFunc(func() { close(answered) })
+	t.Cleanup(answer) // before the server is closed
+	t.Setenv("AWS_ENDPOINT_URL_STS", server.URL)
+	return answer, gone
+}
+
+func requireStopped(t *testing.T, stopped <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		require.Fail(t, "the request for the identity of the process does not end")
+	}
+}
+
+// TestCredentials_IdentityTimeout checks that a request for the identity of the
+// process that is not answered ends, although the credentials cache of the SDK
+// drops the deadline of the operation, so that the next renewal does not wait for
+// it, and that the bound is not one of the KMS client.
+func TestCredentials_IdentityTimeout(t *testing.T) {
+	answer, stopped := stalledIdentity(t)
+
+	cfg, err := awskmscrypto.LoadConfig(orgRegion, &cryptoprov.AWSCredentials{RoleARN: orgRole}, 200*time.Millisecond)
+	require.NoError(t, err)
+	assert.Empty(t, cfg.APIOptions)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err = cfg.Credentials.Retrieve(ctx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NoError(t, ctx.Err(), "the renewal ends before the operation")
+	requireStopped(t, stopped)
+
+	answer()
+	got, err := cfg.Credentials.Retrieve(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, podKeyID, got.AccessKeyID)
 }

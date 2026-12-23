@@ -5,6 +5,7 @@ package awskmscrypto
 import (
 	"context"
 	"crypto/rand"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -54,6 +55,11 @@ var errIncompleteCredentials = errors.New("incomplete credentials in the respons
 // policy takes some time to have an effect in AWS. The credentials of the role
 // are not used, and whether the role may use KMS is not checked.
 func CheckRoleExternalID(ctx context.Context, tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) error {
+	return checkRole(ctx, tc, creds, roleTimeout)
+}
+
+// checkRole is CheckRoleExternalID, with at most timeout for each request.
+func checkRole(ctx context.Context, tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials, timeout time.Duration) error {
 	if isNil(tc) {
 		return errors.New("nil token configuration")
 	}
@@ -67,13 +73,13 @@ func CheckRoleExternalID(ctx context.Context, tc cryptoprov.TokenConfig, creds *
 	if err != nil {
 		return err
 	}
-	cfg, err := loadConfig(opts.region, creds)
+	cfg, err := loadConfig(opts.region, creds, timeout)
 	if err != nil {
 		return err
 	}
 	// one identity for the three requests: STS may also deny the process its own
 	// identity, with the same code, and that is not a denial of the role
-	identity, err := processIdentity(ctx, cfg)
+	identity, err := processIdentity(ctx, cfg, timeout)
 	if err != nil {
 		return err
 	}
@@ -81,7 +87,7 @@ func CheckRoleExternalID(ctx context.Context, tc cryptoprov.TokenConfig, creds *
 	client := sts.NewFromConfig(cfg)
 
 	// the right ID is first: a role that does not exist is denied in every way
-	if err := tryRole(ctx, client, creds.RoleARN, aws.String(creds.ExternalID)); err != nil {
+	if err := tryRole(ctx, client, creds.RoleARN, aws.String(creds.ExternalID), timeout); err != nil {
 		err = errors.WithMessagef(err, "role %s with its external ID", creds.RoleARN)
 		if isRoleDenied(err) {
 			return cryptoprov.MarkError(err, ErrRoleDenied)
@@ -95,7 +101,7 @@ func CheckRoleExternalID(ctx context.Context, tc cryptoprov.TokenConfig, creds *
 		{name: "without an external ID"},
 		{name: "with a random external ID", externalID: aws.String(rand.Text())},
 	} {
-		err := tryRole(ctx, client, creds.RoleARN, probe.externalID)
+		err := tryRole(ctx, client, creds.RoleARN, probe.externalID, timeout)
 		switch {
 		case err == nil, errors.Is(err, errIncompleteCredentials):
 			return errors.Wrapf(ErrExternalIDNotRequired, "role %s is assumed %s", creds.RoleARN, probe.name)
@@ -108,8 +114,8 @@ func CheckRoleExternalID(ctx context.Context, tc cryptoprov.TokenConfig, creds *
 
 // processIdentity returns the credentials that cfg has now. They are not
 // renewed.
-func processIdentity(ctx context.Context, cfg aws.Config) (aws.CredentialsProvider, error) {
-	ctx, cancel := context.WithTimeout(ctx, roleTimeout)
+func processIdentity(ctx context.Context, cfg aws.Config, timeout time.Duration) (aws.CredentialsProvider, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	identity, err := cfg.Credentials.Retrieve(ctx)
 	if err != nil {
@@ -124,8 +130,8 @@ func processIdentity(ctx context.Context, cfg aws.Config) (aws.CredentialsProvid
 // and drops the credentials. An answer without all of them is
 // errIncompleteCredentials: STS did not deny the role, and did not show that it
 // can be used either.
-func tryRole(ctx context.Context, client *sts.Client, arn string, externalID *string) error {
-	ctx, cancel := context.WithTimeout(ctx, roleTimeout)
+func tryRole(ctx context.Context, client *sts.Client, arn string, externalID *string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := client.AssumeRole(ctx, &sts.AssumeRoleInput{
 		RoleArn:         aws.String(arn),

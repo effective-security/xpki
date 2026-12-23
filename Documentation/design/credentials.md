@@ -160,7 +160,9 @@ can not set up the trust.
   signers taken from it. Credentials of a role and tokens are renewed by the
   provider. A closed provider and its signers return `ErrClosed`, for both clouds.
   `Close` waits for the operations in flight, each as a whole, so that a key
-  generation is not stopped between two requests. A renewal of a role that such an
+  generation is not stopped between two requests. The deletion of a key whose
+  creation did not complete does not end with the caller, so it has 30 seconds of
+  its own. A renewal of a role that such an
   operation started may end after it, within its 30 seconds; its credentials are
   not used.
 - **Secrets are not printed.** `String` and `Format` redact, so every `fmt`

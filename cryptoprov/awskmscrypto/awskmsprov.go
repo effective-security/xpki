@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
 	"github.com/aws/smithy-go"
+	"github.com/aws/smithy-go/middleware"
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xlog"
 	"github.com/effective-security/xpki/v2/certutil"
@@ -368,7 +369,7 @@ func initProvider(tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) (
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := loadConfig(opts.region, creds)
+	cfg, err := loadConfig(opts.region, creds, roleTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -410,8 +411,9 @@ func initProvider(tc cryptoprov.TokenConfig, creds *cryptoprov.AWSCredentials) (
 
 // loadConfig returns the SDK configuration of region with the access key of
 // creds, and with the identity of the process when creds, which may be nil, has
-// none. Credentials need a region.
-func loadConfig(region string, creds *cryptoprov.AWSCredentials) (aws.Config, error) {
+// none. Credentials need a region. With creds, a request for the identity of the
+// process ends after timeout (boundedOperations).
+func loadConfig(region string, creds *cryptoprov.AWSCredentials, timeout time.Duration) (aws.Config, error) {
 	if creds != nil && region == "" {
 		return aws.Config{}, errors.Errorf("the %s attribute is required with credentials", attrRegion)
 	}
@@ -425,9 +427,18 @@ func loadConfig(region string, creds *cryptoprov.AWSCredentials) (aws.Config, er
 	if creds != nil && creds.HasAccessKey() {
 		awsops = append(awsops, awsconfig.WithCredentialsProvider(accessKeyProvider(creds)))
 	}
+	bounded := creds != nil && !creds.HasAccessKey()
+	if bounded {
+		awsops = append(awsops, awsconfig.WithAPIOptions([]func(*middleware.Stack) error{boundedOperations(timeout)}))
+	}
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsops...)
 	if err != nil {
 		return aws.Config{}, errors.WithMessage(err, "failed to load AWS configuration")
+	}
+	if bounded {
+		// the clients of the identity have their copy; the others end with the
+		// context of the operation
+		cfg.APIOptions = nil
 	}
 	return cfg, nil
 }
@@ -639,9 +650,11 @@ func (p *Provider) createSigningKey(ctx context.Context, label string, spec type
 // discardKey schedules the deletion of a key whose creation did not
 // complete. A failure is logged: the caller gets the creation error. The
 // caller's context may be why the creation failed, so the request does not
-// inherit its cancellation.
+// inherit its cancellation and has its own deadline: Close waits for it.
 func (p *Provider) discardKey(ctx context.Context, keyID string) {
-	_, err := p.kmsClient.ScheduleKeyDeletion(context.WithoutCancel(ctx), &kms.ScheduleKeyDeletionInput{
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardTimeout)
+	defer cancel()
+	_, err := p.kmsClient.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
 		KeyId: aws.String(keyID),
 	})
 	if err != nil {

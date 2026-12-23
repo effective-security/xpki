@@ -181,7 +181,12 @@ that a key URI names (roadmap item 16, asked for by trustyca; the reasons are in
 - **`Close` of an AWS KMS provider stops it.** It did nothing. Now the provider and
   the signers it returned refuse new operations with `awskmscrypto.ErrClosed`, so
   the role of a customer that has left is not assumed again. `Close` waits for the
-  operations in flight, as the Google Cloud provider does.
+  operations in flight, as the Google Cloud provider does. The deletion of a key
+  whose creation did not complete ends after 30 seconds; it had no limit.
+- **A request for the identity of the process ends after 30 seconds** when an AWS
+  provider assumes a role with it, and in `CheckRoleExternalID`. The SDK drops the
+  deadline of the operation, so an STS that did not answer a web identity stopped
+  every later renewal of that provider.
 - **A key URI is percent-encoded (XPKI-137).** `ExportKey` of the AWS, Google
   Cloud, PKCS#11 and test providers wrote the names of the token configuration, and
   the serial and the label of a token, as they are. A key of a provider with a model
@@ -632,7 +637,7 @@ application that uses the new functions.
 
 Run on 2026-12-23 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
 `local-kms` containers, with `XPKI_INTEGRATION=required`: `make lint`
-(0 issues), `make test-tags`, `make covtest` (94.7% of 11381 statements) and
+(0 issues), `make test-tags`, `make covtest` (94.7% of 11394 statements) and
 `make test RACE=true` pass. The tests of XPKI-137 in the four providers, on the
 SoftHSM token for `crypto11`, those of `Close` and those of XPKI-138 to XPKI-141
 (XPKI-139 on the SoftHSM token) fail on the code before the change.
