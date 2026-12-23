@@ -7,6 +7,8 @@ application needs besides (see
 [For a key management application](#for-a-key-management-application)),
 loads a KMS provider with the credentials of a customer (see
 [KMS providers with credentials of their own](#kms-providers-with-credentials-of-their-own)),
+keeps the providers of several customers apart (see
+[Providers of several customers](#providers-of-several-customers)),
 and changes the fixtures of the tests:
 the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
 post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
@@ -138,13 +140,70 @@ the reasons are in [design/credentials.md](design/credentials.md)):
   `cryptoprov.Unregister` removes that loader too.
 
 The application chooses the external ID and the delegates, accepts a role only
-when its trust policy requires the external ID (`sts:ExternalId`), and does not
-take the `Endpoint` and `TaggingEndpoint` attributes, which say where the
-credentials are used, from the customer. It gives each customer a `Crypto` of its
-own, since a key URI selects the provider, and does not rely on `Close` to stop an
-AWS provider, for which it does nothing. `Load` and configuration files
+when its trust policy requires the external ID (`awskmscrypto.CheckRoleExternalID`,
+below), and does not take the `Endpoint` and `TaggingEndpoint` attributes, which
+say where the credentials are used, from the customer. It loads a key from the
+provider of the customer and not from the one that a key URI names (below). `Load` and configuration files
 are unchanged; `Init` of both packages returns an error for a nil configuration,
 which was a panic.
+
+### Providers of several customers
+
+An application that loads the KMS accounts of its customers while it runs had to
+work around `Crypto`, which finds a provider by the manufacturer and the model
+that a key URI names (roadmap item 16, asked for by trustyca; the reasons are in
+[design/credentials.md](design/credentials.md)):
+
+- **`cryptoprov.LoadPrivateKeyFrom(ctx, provider, uri)`** loads a key from the
+  given provider, and **`NewSignerFrom`** its signer. A URI with another
+  manufacturer or model is `ErrProviderMismatch`, before any request. It takes a
+  `pkcs11:` URI only, not a PEM key.
+- **`Crypto.AddWithID(id, provider)`, `ByID`, `IDs` and `Remove`** keep a
+  provider under an ID that the application chooses. Providers with the same
+  manufacturer and model are allowed when their IDs differ, and none of them is
+  found by its names: `ByManufacturer`, `LoadPrivateKey` and `Providers` do not
+  return a provider that has an ID. `Remove` returns the provider and does not
+  close it. An unknown ID is `ErrProviderNotFound`. The ID authorizes nobody: the
+  application checks the owner. A provider with an ID must be comparable, as a
+  pointer is: a struct with a slice, passed by value, is refused, because `Add`
+  could not tell that it has an ID and would let a key URI reach it (XPKI-138).
+  Without an ID nothing changes.
+- **`awskmscrypto.CheckRoleExternalID(ctx, cfg, creds)`** checks that a role that
+  the process assumes requires its external ID, so an application needs no AWS SDK
+  of its own. It asks STS for the role with the external ID, without one and with a
+  random one, and returns nil only when the first works and the others are denied.
+  A role that is open is `ErrExternalIDNotRequired`, and one that is denied with
+  its external ID, or does not exist, is `ErrRoleDenied`. A timeout, a throttled
+  request, a refused identity of the process or an answer without complete
+  credentials (XPKI-141) is another error and never a pass.
+  A build with `xpki_without_aws` has the function, which returns
+  `ErrProviderExcluded`.
+- **`Close` of an AWS KMS provider stops it.** It did nothing. Now the provider and
+  the signers it returned refuse new operations with `awskmscrypto.ErrClosed`, so
+  the role of a customer that has left is not assumed again. `Close` waits for the
+  operations in flight, as the Google Cloud provider does. The deletion of a key
+  whose creation did not complete ends after 30 seconds; it had no limit.
+- **A request for the identity of the process ends after 30 seconds** when an AWS
+  provider assumes a role with it, and in `CheckRoleExternalID`. The SDK drops the
+  deadline of the operation, so an STS that did not answer a web identity stopped
+  every later renewal of that provider.
+- **A key URI is percent-encoded (XPKI-137).** `ExportKey` of the AWS, Google
+  Cloud, PKCS#11 and test providers wrote the names of the token configuration, and
+  the serial and the label of a token, as they are. A key of a provider with a model
+  such as `a;b`, `a?b`, `100%` or `a%20b` was made and could not be loaded by its
+  URI. A URI without such a character is the same byte for byte, that of an AWS key
+  with its ARN included. `cryptoprov.EscapeURIValue` is there for a provider of
+  another module.
+- **The key URI of a PKCS#11 key has its whole `CKA_ID` (XPKI-139).**
+  `crypto11.ExportKey` removed white space around the ID, which is binary. The URI
+  of a key whose ID ends with a tab, a new line or a space found no key, or another
+  key with the shorter ID.
+- **The padding of a manufacturer or a model does not select a provider
+  (XPKI-140).** `ParsePrivateKeyURI` removes the spaces and NULs around these
+  names, and `Crypto` kept them, so the key URI of a provider with the model
+  `"a "` found the provider with the model `"a"`, or none. `Crypto` now removes
+  them too: `ByManufacturer` finds the provider by both names, and two providers
+  whose names differ only in the padding are `ErrDuplicateProvider`.
 
 ### For a key management application
 
@@ -463,7 +522,23 @@ a release candidate: move the pin to 4.0.0 when it is released.
 
 ## Client changes
 
-- An application that uses the providers of this module changes nothing.
+- An application that uses the providers of this module changes nothing, unless one
+  of the next four points is about it.
+- **An application that uses an AWS KMS provider, or a signer from it, after
+  `Close`** gets `awskmscrypto.ErrClosed`. Close it when the last signer is no
+  longer used. `Close` now also waits for the operations in flight, so do not call
+  it from one.
+- **`ExportKey` returns another text for a value with a character that RFC 7512
+  does not allow**, such as the space in the token label `my token`, which is now
+  `my%20token`. `ParsePrivateKeyURI` returns the same values for both, and stored
+  URIs that worked still do. Code that compares URIs as text, or reads them without
+  `ParsePrivateKeyURI`, has to decode them.
+- **A stored URI of a PKCS#11 key whose `CKA_ID` begins or ends with white space**
+  lost these bytes and can not be repaired from its text: find the key with
+  `ListKeys` and export it again. The IDs that this module generates have none.
+- **Two token configurations whose manufacturer and model differ only in spaces or
+  NULs around them** can not be in one `Crypto`: `Load`, `New` and `Add` return
+  `ErrDuplicateProvider`. Rename one, or give the providers an ID.
 - **`effective-security/x` is v1.1**, which changes how a configuration is
   read. Read the
   [release notes of x](https://github.com/effective-security/x/blob/main/Documentation/RELEASE_NOTES_1.1.md);
@@ -557,6 +632,21 @@ fix.
 
 Not run: the real AWS and Google Cloud services (PLAN.md CR4), and an
 application that uses the new functions.
+
+### Providers of several customers
+
+Run on 2026-12-23 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers, with `XPKI_INTEGRATION=required`: `make lint`
+(0 issues), `make test-tags`, `make covtest` (94.7% of 11394 statements) and
+`make test RACE=true` pass. The tests of XPKI-137 in the four providers, on the
+SoftHSM token for `crypto11`, those of `Close` and those of XPKI-138 to XPKI-141
+(XPKI-139 on the SoftHSM token) fail on the code before the change.
+`CheckRoleExternalID` ran against a local STS server that gives each answer: open,
+open for any external ID, denied, throttled, unavailable, incomplete credentials,
+an expired identity and a refused web identity.
+
+Not run: the real AWS STS (PLAN.md CR4), and an application that uses the new
+functions.
 
 ### Variables in a CSR profile
 

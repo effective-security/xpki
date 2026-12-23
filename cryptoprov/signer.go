@@ -35,6 +35,20 @@ func (c *Crypto) NewSignerFromPEM(ctx context.Context, caKey []byte) (crypto.Sig
 		return nil, err
 	}
 
+	return asSigner(pvk)
+}
+
+// NewSignerFrom returns the signer of the key of provider that uri names, see
+// LoadPrivateKeyFrom.
+func NewSignerFrom(ctx context.Context, provider Provider, uri string) (crypto.Signer, error) {
+	pvk, err := LoadPrivateKeyFrom(ctx, provider, uri)
+	if err != nil {
+		return nil, err
+	}
+	return asSigner(pvk)
+}
+
+func asSigner(pvk crypto.PrivateKey) (crypto.Signer, error) {
 	signer, supported := pvk.(crypto.Signer)
 	if !supported {
 		return nil, errors.Errorf("loaded key of %T type does not support crypto.Signer", pvk)

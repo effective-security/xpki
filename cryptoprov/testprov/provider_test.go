@@ -163,3 +163,30 @@ func Test_SignRSA(t *testing.T) {
 	_, err = signer.Sign(rand.Reader, digest, crypto.SHA1)
 	require.NoError(t, err)
 }
+
+// TestExportKey_EscapedURI checks that a label with characters that are not
+// allowed in a URI is percent-encoded in the key URI (XPKI-137).
+func TestExportKey_EscapedURI(t *testing.T) {
+	t.Parallel()
+
+	const label = "a;b?c 100%20"
+	p, err := Init()
+	require.NoError(t, err)
+	priv, err := p.GenerateKey(t.Context(), &cryptoprov.GenerateKeyRequest{
+		Label: label,
+		Type:  certutil.KeyTypeECDSA,
+		Size:  256,
+	})
+	require.NoError(t, err)
+	keyID, _, err := p.IdentifyKey(t.Context(), priv)
+	require.NoError(t, err)
+
+	uri, _, err := p.ExportKey(t.Context(), keyID)
+	require.NoError(t, err)
+	assert.Equal(t, "pkcs11:manufacturer=testprov;model=inmem;serial=20764350726;token=a%3Bb%3Fc%20100%2520;id="+keyID+";type=private", uri)
+
+	parsed, err := cryptoprov.ParsePrivateKeyURI(uri)
+	require.NoError(t, err)
+	assert.Equal(t, label, parsed.TokenLabel())
+	assert.Equal(t, keyID, parsed.ID())
+}

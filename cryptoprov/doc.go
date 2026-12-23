@@ -36,6 +36,21 @@
 //		},
 //	})
 //
+// Such an application knows whose provider it uses. It loads a key from that
+// provider with LoadPrivateKeyFrom or NewSignerFrom, which refuse the key URI of
+// another provider, and may keep the providers in a Crypto by an ID of its own
+// (AddWithID, ByID, Remove), where no key URI finds them:
+//
+//	if err := providers.AddWithID(org.ProviderID, provider); err != nil {
+//		return err
+//	}
+//	// for a request, after the check that the provider is of the caller's org
+//	provider, err = providers.ByID(issuer.ProviderID)
+//	if err != nil {
+//		return err // errors.Is(err, cryptoprov.ErrProviderNotFound): load it
+//	}
+//	signer, err := cryptoprov.NewSignerFrom(ctx, provider, issuer.KeyURI)
+//
 // An application that loads its providers from one configuration file uses
 // the cryptoprov/loader package instead, which imports every provider and
 // registers the PKCS#11 loader under the vendor names the file lists.
@@ -50,7 +65,7 @@
 //
 // A Crypto holds the providers of a process: Load reads them from token
 // configs, Default and ByManufacturer return one, and Providers lists them,
-// the default first. Each provider names the kind of its backend (Type) and,
+// the default first, without those that have an ID. Each provider names the kind of its backend (Type) and,
 // for a cloud KMS, where its keys are (Region; RegionLocal for a PKCS#11
 // token and for the in-memory providers):
 //

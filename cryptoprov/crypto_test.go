@@ -2,6 +2,7 @@ package cryptoprov_test
 
 import (
 	stderrors "errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -493,4 +494,69 @@ func TestLoadProviderFromConfig_LoaderError(t *testing.T) {
 	assert.Same(t, excluded, err)
 	assertIs(t, err, cryptoprov.ErrProviderExcluded)
 	assert.Nil(t, p)
+}
+
+// TestCrypto_PaddedNames checks that the padding that ParsePrivateKeyURI removes
+// from the names of a provider does not matter for a lookup, and that two
+// providers whose names differ only in it are refused (XPKI-140).
+func TestCrypto_PaddedNames(t *testing.T) {
+	t.Parallel()
+
+	const trimmed = "a;b"
+	for _, padded := range []string{"a;b ", " a;b", "a;b\x00\x00", "a;b \x00", "a;b \x00 \x00 "} {
+		t.Run(fmt.Sprintf("%q", padded), func(t *testing.T) {
+			t.Parallel()
+
+			def := newNamedProvider("inmem", "m")
+			p, uri := newOrgProvider(t, "AWSKMS ", padded)
+			other, _ := newOrgProvider(t, "AWSKMS", trimmed)
+
+			check := func(cp *cryptoprov.Crypto) {
+				t.Helper()
+				before := p.lookups.Load()
+				found, _, err := cp.LoadPrivateKey(t.Context(), []byte(uri))
+				require.NoError(t, err)
+				assert.Same(t, p, found)
+				assert.Equal(t, before+1, p.lookups.Load())
+				for _, names := range [][2]string{
+					{p.Manufacturer(), p.Model()},
+					{"AWSKMS", trimmed},
+				} {
+					found, err = cp.ByManufacturer(names[0], names[1])
+					require.NoError(t, err)
+					assert.Same(t, p, found)
+				}
+			}
+
+			// alone, and before its trimmed equivalent
+			cp, err := cryptoprov.New(def, []cryptoprov.Provider{p})
+			require.NoError(t, err)
+			check(cp)
+			assertIs(t, cp.Add(other), cryptoprov.ErrDuplicateProvider)
+			check(cp)
+			assertProviders(t, []cryptoprov.Provider{def, p}, cp.Providers())
+
+			// as the default provider
+			cp, err = cryptoprov.New(p, nil)
+			require.NoError(t, err)
+			check(cp)
+			assertIs(t, cp.Add(other), cryptoprov.ErrDuplicateProvider)
+			require.NoError(t, cp.Add(p))
+			check(cp)
+
+			// after its trimmed equivalent
+			_, err = cryptoprov.New(other, []cryptoprov.Provider{p})
+			assertIs(t, err, cryptoprov.ErrDuplicateProvider)
+			cp, err = cryptoprov.New(def, []cryptoprov.Provider{other})
+			require.NoError(t, err)
+			assertIs(t, cp.Add(p), cryptoprov.ErrDuplicateProvider)
+			assertProviders(t, []cryptoprov.Provider{def, other}, cp.Providers())
+
+			// an ID keeps them apart, and the given provider is used
+			require.NoError(t, cp.AddWithID("padded", p))
+			_, err = cryptoprov.LoadPrivateKeyFrom(t.Context(), p, uri)
+			require.NoError(t, err)
+			assert.Zero(t, other.lookups.Load())
+		})
+	}
 }

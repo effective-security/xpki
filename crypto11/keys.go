@@ -240,11 +240,11 @@ func (lib *PKCS11Lib) ExportKey(ctx context.Context, keyID string) (string, []by
 	}
 
 	uri := fmt.Sprintf("pkcs11:manufacturer=%s;model=%s;serial=%s;token=%s;id=%s;type=private",
-		lib.Config.Manufacturer(),
-		lib.Config.Model(),
-		strings.TrimSpace(ti.SerialNumber),
-		strings.TrimSpace(ti.Label),
-		strings.TrimSpace(keyID),
+		cryptoprov.EscapeURIValue(lib.Config.Manufacturer()),
+		cryptoprov.EscapeURIValue(lib.Config.Model()),
+		cryptoprov.EscapeURIValue(strings.TrimSpace(ti.SerialNumber)),
+		cryptoprov.EscapeURIValue(strings.TrimSpace(ti.Label)),
+		cryptoprov.EscapeURIValue(keyID), // binary, so white space is a part of it
 	)
 
 	return uri, nil, nil

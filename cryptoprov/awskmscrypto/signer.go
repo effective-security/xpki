@@ -60,13 +60,21 @@ type Signer struct {
 	signingAlgorithms []types.SigningAlgorithmSpec
 	pubKey            crypto.PublicKey
 	kmsClient         KmsClient
+	// life is that of the provider, nil for a signer of NewSigner.
+	life *lifecycle
 }
 
 // NewSigner creates a signer for the KMS key keyID. signingAlgorithms are
 // the algorithms KMS reports for the key (KeyMetadata.SigningAlgorithms or
 // GetPublicKeyOutput.SigningAlgorithms); Sign accepts only those, so a key
-// without any, such as an ENCRYPT_DECRYPT key, can not sign.
+// without any, such as an ENCRYPT_DECRYPT key, can not sign. The signer belongs
+// to no provider, so no Provider.Close stops it.
 func NewSigner(keyID string, label string, signingAlgorithms []types.SigningAlgorithmSpec, publicKey crypto.PublicKey, kmsClient KmsClient) crypto.Signer {
+	return newSigner(keyID, label, signingAlgorithms, publicKey, kmsClient, nil)
+}
+
+// newSigner is NewSigner for a signer that ends with life.
+func newSigner(keyID string, label string, signingAlgorithms []types.SigningAlgorithmSpec, publicKey crypto.PublicKey, kmsClient KmsClient, life *lifecycle) *Signer {
 	logger.KV(xlog.DEBUG, "id", keyID, "label", label, "algos", signingAlgorithms)
 	return &Signer{
 		keyID:             keyID,
@@ -74,6 +82,7 @@ func NewSigner(keyID string, label string, signingAlgorithms []types.SigningAlgo
 		signingAlgorithms: slices.Clone(signingAlgorithms),
 		pubKey:            publicKey,
 		kmsClient:         kmsClient,
+		life:              life,
 	}
 }
 
@@ -125,7 +134,8 @@ func (s *Signer) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) (si
 }
 
 // SignContext is Sign with the KMS request bounded by ctx
-// (cryptoprov.ContextSigner); invalid options still fail before any RPC.
+// (cryptoprov.ContextSigner); invalid options still fail before any RPC. After
+// Close of the provider that returned the signer, it returns ErrClosed.
 func (s *Signer) SignContext(ctx context.Context, _ io.Reader, digest []byte, opts crypto.SignerOpts) (signature []byte, err error) {
 	defer metricskey.PerfCryptoOperation.MeasureSince(time.Now(), ProviderName, "sign")
 
@@ -136,6 +146,11 @@ func (s *Signer) SignContext(ctx context.Context, _ io.Reader, digest []byte, op
 	if err = ctx.Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}
+	exit, err := s.life.enter()
+	if err != nil {
+		return nil, err
+	}
+	defer exit()
 	resp, err := s.kmsClient.Sign(ctx, req)
 	if err != nil {
 		return nil, ctxError(ctx, errors.WithMessage(err, "unable to sign"))

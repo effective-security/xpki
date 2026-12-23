@@ -53,6 +53,45 @@ func (c *Crypto) LoadPrivateKey(ctx context.Context, key []byte) (Provider, cryp
 	return provider, pvk, nil
 }
 
+// LoadPrivateKeyFrom returns the key of provider that uri, a pkcs11: key URI,
+// names. It is for an application that knows the provider and does not look it
+// up by the names in a URI that the caller of a request may have written, as
+// Crypto.LoadPrivateKey does.
+//
+// A URI with another manufacturer or model than those of provider is a wrapped
+// ErrProviderMismatch, without a request to the backend; the padding of a
+// PKCS#11 token is not a difference. The serial and the token label are not
+// compared, and the ID may be any that the backend accepts, so what the
+// credentials of provider may use is what the URI can reach. A PEM key is
+// refused with ErrInvalidURI, and a nil provider is ErrNilProvider. ctx is as in
+// Crypto.LoadPrivateKey.
+func LoadPrivateKeyFrom(ctx context.Context, provider Provider, uri string) (crypto.PrivateKey, error) {
+	if isNil(provider) {
+		return nil, errors.Wrap(ErrNilProvider, "unable to load key")
+	}
+	uri = strings.TrimSpace(uri)
+	if len(uri) < len(pkcs11Scheme) || !strings.EqualFold(uri[:len(pkcs11Scheme)], pkcs11Scheme) {
+		// the value may be a PEM key: the errors of the parser quote it
+		return nil, errors.Wrap(ErrInvalidURI, "not a pkcs11 key URI")
+	}
+	pkuri, err := ParsePrivateKeyURI(uri)
+	if err != nil {
+		return nil, errors.WithMessage(err, "failed to parse key")
+	}
+
+	manufacturer, model := trimTokenField(provider.Manufacturer()), trimTokenField(provider.Model())
+	if pkuri.Manufacturer() != manufacturer || pkuri.Model() != model {
+		return nil, errors.Wrapf(ErrProviderMismatch, "key of manufacturer %q and model %q, provider %q and model %q",
+			pkuri.Manufacturer(), pkuri.Model(), manufacturer, model)
+	}
+
+	pvk, err := provider.GetKey(ctx, pkuri.ID())
+	if err != nil {
+		return nil, errors.WithMessagef(err, "unable to get key: %s", pkuri.ID())
+	}
+	return pvk, nil
+}
+
 // ParsePrivateKeyPEM parses and returns a PEM-encoded private
 // key. The private key may be either an unencrypted PKCS#8, PKCS#1,
 // or elliptic private key; see ParsePrivateKeyDER for the key types.

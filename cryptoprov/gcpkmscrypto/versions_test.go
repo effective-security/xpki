@@ -341,3 +341,41 @@ func TestInvalidKeyIDs(t *testing.T) {
 	}
 	assert.Empty(t, client.Calls(), "no RPC for an invalid key ID")
 }
+
+// TestExportKey_EscapedURI checks that the key URI of a provider whose model
+// has characters that are not allowed in a URI finds the provider and the key
+// (XPKI-137).
+func TestExportKey_EscapedURI(t *testing.T) {
+	t.Parallel()
+
+	for model, escaped := range map[string]string{
+		"a;b":   "a%3Bb",
+		"a?b":   "a%3Fb",
+		"100%":  "100%25",
+		"a%20b": "a%2520b",
+		"a b":   "a%20b",
+	} {
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+
+			s := newFakeKMSServer()
+			keyName := s.AddKey(t, rotatedKey, kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256, rotatedLabel)
+			cfg := testTokenCfg(testKeyring)
+			cfg.model = model
+			provider := gcpkmscrypto.NewTestProvider(cfg, grpcClient(t, startFakeKMS(t, s)), testKeyring)
+			keyID := rotatedKey + "/cryptoKeyVersions/1"
+
+			uri, raw, err := provider.ExportKey(t.Context(), keyID)
+			require.NoError(t, err)
+			assert.Contains(t, uri, ";model="+escaped+";id="+keyID+";")
+			assert.Equal(t, uri, string(raw))
+
+			providers, err := cryptoprov.New(provider, nil)
+			require.NoError(t, err)
+			found, key, err := providers.LoadPrivateKey(t.Context(), []byte(uri))
+			require.NoError(t, err)
+			assert.Same(t, provider, found)
+			ecSigner(t, s, key, keyID, keyName+"/cryptoKeyVersions/1")
+		})
+	}
+}

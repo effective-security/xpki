@@ -53,6 +53,15 @@ func Client(p *Provider) KmsClient {
 // AssumeRole is assumeRole, so tests can set its timeout.
 var AssumeRole = assumeRole
 
+// LoadConfig is loadConfig, so tests can set its timeout.
+var LoadConfig = loadConfig
+
+// CheckRole is checkRole, so tests can set its timeout.
+var CheckRole = checkRole
+
+// DiscardTimeout is discardTimeout.
+const DiscardTimeout = discardTimeout
+
 // ParseKmsAttributes is parseKmsAttributes.
 var ParseKmsAttributes = parseKmsAttributes
 

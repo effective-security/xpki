@@ -75,16 +75,18 @@ consumers. Nothing in the library imports `cmd/`.
 | ML-DSA signer contract, μ, parameter sets  | `cryptoprov/mldsa.go`                                                                        | `MLDSAParameters`, `MLDSASize`, `MLDSASignerOptions`, `MLDSAMu`, `MLDSA44/65/87`, `MetaParameterSet`, `MLDSAMuSize`                                                                                                                                                                                                                                           |
 | Provider registry / loading                | `cryptoprov/loader.go`                                                                       | `Register` (wrapped `ErrDuplicateProvider` for a taken name), `Unregister`, `LoadProvider`, `LoadProviderFromConfig` (a `TokenConfig` that is not a file, such as one with a typed PIN), `Load`, `Registered`                                                                                                                                                  |
 | Provider credentials that are not those of the process | `cryptoprov/credentials.go`, `cryptoprov/credentials_decode.go`, `cryptoprov/loader.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/credentials.go` | `Credentials` (`AWSCredentials`, `GCPCredentials`, `Validate`), `LoadProviderWithCredentials`, `RegisterWithCredentials`, `CredentialsLoader`, `ErrInvalidCredentials`; `InitWithCredentials` and `KmsCredentialsLoader` of the KMS packages; [design](./design/credentials.md) |
+| Check that an AWS role requires its external ID | `cryptoprov/awskmscrypto/rolecheck.go`, `name.go` (errors) | `CheckRoleExternalID`, `ErrExternalIDNotRequired`, `ErrRoleDenied` |
+| Providers of several customers (IDs, a key from a given provider) | `cryptoprov/provider.go`, `utils.go`, `signer.go`, `provider_id_test.go` | `Crypto.AddWithID`, `ByID`, `IDs`, `Remove`, `ErrProviderNotFound`; `LoadPrivateKeyFrom`, `NewSignerFrom`, `ErrProviderMismatch` |
 | Application crypto config, PKCS#11 vendor names | `cryptoprov/loader/loader.go` | `CryptoConfig` (`default`, `providers`, `pkcs11_manufacturers`), `LoadConfig`, `FromConfig`, `Load`, `RegisterPKCS11` |
-| Providers of a build (build tags, stubs)   | `cryptoprov/loader.go`, `crypto11/excluded*.go`, `crypto11/included.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/{excluded,included}.go`, `name.go` of the three packages, `scripts/check-provider-deps.sh` | `ErrProviderExcluded`; tags `xpki_without_pkcs11`, `xpki_without_aws`, `xpki_without_gcp`; stub `LoadProvider`/`ListModuleTokens`/`KmsLoader`/`KmsCredentialsLoader`; `ProviderName` and `ExcludedReason` of each package; `make test-tags`, `make check-provider-deps`, `make lint-tags` |
+| Providers of a build (build tags, stubs)   | `cryptoprov/loader.go`, `crypto11/excluded*.go`, `crypto11/included.go`, `cryptoprov/{awskmscrypto,gcpkmscrypto}/{excluded,included}.go`, `name.go` of the three packages, `scripts/check-provider-deps.sh` | `ErrProviderExcluded`; tags `xpki_without_pkcs11`, `xpki_without_aws`, `xpki_without_gcp`; stub `LoadProvider`/`ListModuleTokens`/`KmsLoader`/`KmsCredentialsLoader`/`CheckRoleExternalID` (AWS); `ProviderName` and `ExcludedReason` of each package; `make test-tags`, `make check-provider-deps`, `make lint-tags` |
 | Which providers a build has, and why one is left out | `cryptoprov/loader/build.go` | `Providers`, `ProviderBuild` (`Type`, `Manufacturer`, `Excluded`, `Built`) |
 | Token selection by serial number and label | `cryptoprov/tokens.go`                                                                       | `TokenSelector` (`Match`, `IsDefault`), `SelectTokens`, `SelectedToken`, `ErrTokenNotFound`; used by `hsm-tool hsm key`                                                                                                                                                                                                                                      |
 | Multi-provider registry                    | `cryptoprov/provider.go`, `crypto_concurrency_test.go`                                       | `Crypto`, `New`, `Add`, `ByManufacturer`, `Providers`, `Default`, `ErrNilProvider`, `ErrDuplicateProvider`                                                                                                                                                                                                                                                                 |
 | Provider type and region, listing providers | `cryptoprov/provider.go`; `Type`/`Region` in `crypto11/provider.go`, `awskmscrypto/awskmsprov.go`, `gcpkmscrypto/gcpkmsprov.go` (`keyringLocation`), `inmemcrypto/provider.go`, `testprov/provider.go` | `ProviderType`, `ProviderTypePKCS11`/`AWS`/`GCP`/`InMemory`, `RegionLocal`, `Provider.Type`, `Provider.Region`, `Crypto.Providers` |
 | Config file formats (JSON, YAML, TOML), strict decoding | `internal/configfile/configfile.go`, `x/configloader` | `Unmarshal`, `UnmarshalStrict`, `IsJSON`, `Expand` (`expand.go`); `configloader.Unmarshal`, `UnmarshalAndExpand`, `Expander` |
 | Token config file (JSON/YAML/TOML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `ParseTokenConfig` (content, no file), `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
-| PKCS#11 key URI                            | `cryptoprov/uri.go`                                                                          | `ParseTokenURI`, `ParsePrivateKeyURI`, `PrivateKeyURI`                                                                                                                                                                                                                                                                                                        |
-| Load key from PEM or URI                   | `cryptoprov/utils.go`, `cryptoprov/signer.go`                                                | `Crypto.LoadPrivateKey`, `NewSignerFromPEM`, `NewSignerFromFromFile`, `LoadTLSKeyPair`, `TLSKeyPair` (all take `ctx`)                                                                                                                                                                                                                                         |
+| PKCS#11 key URI                            | `cryptoprov/uri.go`                                                                          | `ParseTokenURI`, `ParsePrivateKeyURI`, `PrivateKeyURI`, `EscapeURIValue` (for `ExportKey`)                                                                                                                                                                                                                                                                                                        |
+| Load key from PEM or URI                   | `cryptoprov/utils.go`, `cryptoprov/signer.go`                                                | `Crypto.LoadPrivateKey`, `NewSignerFromPEM`, `NewSignerFromFromFile`, `LoadTLSKeyPair`, `TLSKeyPair`, and from a given provider `LoadPrivateKeyFrom`, `NewSignerFrom` (all take `ctx`)                                                                                                                                                                                                                                         |
 | AES-GCM helpers                            | `cryptoprov/gcm.go`                                                                          | `GcmEncrypt`, `GcmDecrypt`                                                                                                                                                                                                                                                                                                                                    |
 | PKCS#11 init / token select / login        | `crypto11/config.go`                                                                         | `Init`, `selectToken`, `ConfigureFromFile`, `LoadTokenConfig`, `WithMaxSessions`, `DefaultMaxSessions`                                                                                                                                                                                                                                                        |
 | PKCS#11 module sharing / finalize          | `crypto11/module.go`, `crypto11/crypto11.go`                                                 | `openModule`, `module.release`, `PKCS11Lib.Close`                                                                                                                                                                                                                                                                                                             |
@@ -94,7 +96,7 @@ consumers. Nothing in the library imports `cmd/`.
 | PKCS#11 token / key listing                | `crypto11/provider.go`, `crypto11/util.go`                                                   | `ListKeys`, `KeyInfo`, `DestroyKey`, `ListTokens`, `Token` (per-slot `KeyManager`), `TokensInfo`, `CurrentSlotID`, `newKeySearch`, `findObjectsWindow`, `slotTokens`, `tokenInfos`                                                                                                                                                                            |
 | Tokens of a PKCS#11 module without a login | `crypto11/util.go`, `crypto11/excluded.go`                                                   | `ListModuleTokens` (no token config, no session, no login; the module is shared as `Init` shares it)                                                                                                                                                                                                                                                         |
 | Key protection attributes (PKCS#11)        | `cryptoprov/keys.go`, `crypto11/provider.go`                                                 | `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable` in `KeyInfo.Meta`; `protectionAttributes`, `readKeyDetails`, `setMeta`                                                                                                                                                                                                       |
-| AWS KMS                                    | `cryptoprov/awskmscrypto/awskmsprov.go`, `signer.go`                                         | `Init`, `KmsLoader`, `KmsClientFactory`, `KmsClient`, `TaggingClientFactory`, `TaggingClient`, `NewSigner`, `Signer.SigningAlgorithms`, `Provider.GenerateKey`, `KeyInfo`, `DestroyKey`                                                                                                                                                                       |
+| AWS KMS                                    | `cryptoprov/awskmscrypto/awskmsprov.go`, `signer.go`, `lifecycle.go` (`Close`)               | `Init`, `KmsLoader`, `KmsClientFactory`, `KmsClient`, `TaggingClientFactory`, `TaggingClient`, `NewSigner`, `Signer.SigningAlgorithms`, `Provider.GenerateKey`, `KeyInfo`, `DestroyKey`, `Close`, `ErrClosed`                                                                                                                                                                       |
 | AWS KMS listing planner                    | `cryptoprov/awskmscrypto/listkeys.go`, `metacache.go`                                        | `Provider.ListKeys`, `sources`, `listing.fetch`/`evaluate`/`resolve`, `metadataCache`, token config attributes `TagSearch`, `TaggingEndpoint`, `LabelSearch`, `DescribeConcurrency`, `MetadataCacheSize`                                                                                                                                                      |
 | GCP KMS                                    | `cryptoprov/gcpkmscrypto/gcpkmsprov.go`, `signer.go`                                         | `Init`, `KmsLoader`, `KmsClientFactory` (takes the endpoint), `KmsClient`, `KeyLabelAndID`, `NewSigner`, `Signer.Algorithm`, `Signer.SignatureAlgorithm`, `Crc32c`, `Provider.GenerateKey`, `ListKeys` (`pushdownFilter`), `KeyInfo`, `DestroyKey`, `Close`, `ErrClosed`                                                                                      |
 | In-memory keys                             | `cryptoprov/inmemcrypto/provider.go`, `concurrency_test.go`                                  | `NewProvider`, `Loader`, `ProviderName`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                   |
@@ -175,7 +177,7 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 
 | File          | Role                                                                                                                                                                                                                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `provider.go` | Interfaces (`Provider`, `KeyGenerator`, `KeyManager`, `TokenManager`), `ProviderType` and its constants, `RegionLocal`, `Crypto` (`New`, `Add`, `ByManufacturer`, `Providers`, `Default`), `ErrNilProvider`, `ErrDuplicateProvider`, `isNil` (nil or typed nil) |
+| `provider.go` | Interfaces (`Provider`, `KeyGenerator`, `KeyManager`, `TokenManager`), `ProviderType` and its constants, `RegionLocal`, `Crypto` (`New`, `Add`, `ByManufacturer`, `Providers`, `Default`; `AddWithID`, `ByID`, `IDs`, `Remove`), `ErrNilProvider`, `ErrDuplicateProvider`, `ErrProviderNotFound`, `ErrProviderMismatch`, `isNil` (nil or typed nil) |
 | `tokens.go`   | `TokenSelector` (serial and label, both when both are set; empty is the current token), `SelectTokens` (a non-`TokenManager` is one current token), `SelectedToken`, `ErrTokenNotFound` (marked on the error that names the selector) |
 | `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the `KeyInfo.Meta` names `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
 | `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity                                                                                                                                                                                                                                      |
@@ -299,16 +301,34 @@ TokenLabel, Pin, Attributes`; YAML and TOML keys are
   redacted whole); an unreadable
   `pin-source` file keeps its `*fs.PathError` in the chain (`uriError`
   unwraps to both `ErrInvalidURI` and the cause) (XPKI-027, fixed).
-- `Crypto` is safe for concurrent use (XPKI-016): `Add` is serialized by a
-  mutex and publishes a new `providerSet` (the
-  `providerKey{manufacturer, model}` map and the providers in the order of
-  `Add`) through an `atomic.Pointer`; `ByManufacturer` and `Providers` do
-  not lock. The default provider's key is memoized in `New` and checked
+- `ExportKey` percent-encodes the values of a key URI with `EscapeURIValue`
+  (XPKI-137, fixed): letters, digits and `-._~:[]@!$'()*+,=&/` stay, "/" because
+  applications store the URIs of KMS keys. The `CKA_ID` of a `crypto11` key is
+  binary and is not trimmed (XPKI-139, fixed).
+- `trimTokenField` removes the padding of a manufacturer and a model (white space,
+  NULs at the end) and is idempotent. `ParsePrivateKeyURI`, `providerKey`
+  (`newProviderKey`: `Add`, `New`, `ByManufacturer`) and `LoadPrivateKeyFrom` all
+  use it, so names that differ only in padding are one provider (XPKI-140, fixed).
+- `Crypto` is safe for concurrent use (XPKI-016): `Add`, `AddWithID` and
+  `Remove` are serialized by a mutex and publish a new `providerSet` (the
+  `providerKey{manufacturer, model}` map, the providers in the order of
+  `Add`, and the `byID` map) through an `atomic.Pointer`; `ByManufacturer`,
+  `ByID` and `Providers` do not lock. The default provider's key is memoized in `New` and checked
   first; the default is never in the set. The zero value works (no default).
 - `Crypto.Providers` (v2.1) returns the default provider first, then the
   others in the order they were added (for `Load`, the order of the
   configs), each once, in a new slice. It is a snapshot: a provider added
   meanwhile is in that result or in the next.
+- A provider of `Crypto.AddWithID` (v2.1) is found by `ByID` only, never by
+  `ByManufacturer`, `LoadPrivateKey` or `Providers`; its names may be those of
+  other providers. One instance is in a `Crypto` either with one ID or without
+  one, otherwise it is `ErrDuplicateProvider`; a value that is not comparable can
+  not be recognized, so it gets no ID (XPKI-138, fixed). `Remove` returns the
+  provider and does not close it. The ID authorizes nobody.
+- `LoadPrivateKeyFrom` compares the manufacturer and the model of the URI with
+  those of the given provider (both trimmed) before `GetKey`; a difference is
+  `ErrProviderMismatch`. What is not a `pkcs11:` URI is refused without quoting
+  it, since it may be a PEM key.
 - Duplicates: re-adding the same instance, including the default, is a
   no-op when its dynamic value is comparable (pointers; every provider in
   this module). Instances are compared with `reflect`, never panicking; a
@@ -444,7 +464,9 @@ manufacturer names in every build, since a stub registers too.
 (stubbed `KmsClientFactory`, restored at cleanup) loaders without KMS
 (XPKI-099), and asserts the listing of the three with their types and
 regions. `crypto_concurrency_test.go` has the Add/lookup/listing race test and
-`BenchmarkByManufacturer`/`BenchmarkByManufacturerWithAdd`. `mldsa_test.go`
+`BenchmarkByManufacturer`/`BenchmarkByManufacturerWithAdd`.
+`provider_id_test.go` has the providers with an ID, with a race test, and
+`LoadPrivateKeyFrom`. `mldsa_test.go`
 tables the parameter sets and the signer-option contract and proves μ
 against the standard library (a signature over the local μ verifies the
 message, with and without a context). `keys_test.go` covers the key
@@ -890,9 +912,11 @@ RSA and ECDSA keys and for an extractable key made with a raw
 
 Builds: `awskmscrypto` and `gcpkmscrypto` are stubs with `xpki_without_aws`
 and `xpki_without_gcp` ([Providers of a build](#providers-of-a-build)).
-In each, `name.go` (`ProviderName`) and `doc.go` are compiled in every
+In each, `name.go` (`ProviderName`, and for AWS the errors of
+`CheckRoleExternalID`) and `doc.go` are compiled in every
 build, `excluded.go` is the stub (`init()` registration, a `KmsLoader` and a
-`KmsCredentialsLoader` that return `cryptoprov.ErrProviderExcluded`), and `excluded_test.go`
+`KmsCredentialsLoader`, and for AWS a `CheckRoleExternalID`, that return
+`cryptoprov.ErrProviderExcluded`), and `excluded_test.go`
 (`TestExcluded`, run by `make test-tags`) asserts the registered name and
 the exact error from `KmsLoader`, `cryptoprov.LoadProvider` and `Load`.
 Every other file, tests included, has the opposite constraint.
@@ -915,9 +939,19 @@ use the identity of the process, except to assume a role or impersonate an
 account when there is no key. AWS requires the `Region` attribute; the KMS and
 the tagging client share the credentials; `assumeRole` (session name `xpki`)
 runs at the first key operation, and `boundedRole` ends one renewal after
-`roleTimeout`, since the SDK cache drops the context of the operation;
+`roleTimeout`, since the SDK cache drops the context of the operation; for the
+same reason `loadConfig` gives the SDK clients that get the identity of the process
+the API option `boundedOperations`, and not the KMS client;
 `withoutMetadata` stops the EC2 metadata request that the SDK makes at load with
-`AWS_DEFAULTS_MODE=auto`. AWS `Close` does nothing. GCP does not call `KmsClientFactory`: it
+`AWS_DEFAULTS_MODE=auto`. `CheckRoleExternalID` (`rolecheck.go`) assumes a role
+with its external ID, without one and with a random one, all with one resolved
+identity of the process; only the STS code `AccessDenied` is a denial
+(`isRoleDenied`), and an answer without every field of the credentials
+(`isComplete`) is no pass for the right ID and an open role for the other two
+(XPKI-141, fixed). AWS `Close` (`lifecycle.go`) refuses new operations of the
+provider and of its signers with `ErrClosed` and waits for those in flight: each
+method that calls KMS, `ExportKey` included, calls `lifecycle.enter` once (not
+nested) after its validation; a signer of `NewSigner` has no lifecycle. GCP does not call `KmsClientFactory`: it
 accepts a `service_account` key with Google's token server and universe only
 (`parseServiceAccountKey`), and `withTokens` sends the tokens as per-RPC
 credentials (`tokenCredentials`: operations share one token request and stop
@@ -1192,7 +1226,10 @@ ids, the usage filter, the alias index, one label and a scan);
 secrets are placeholders and a sample without a test fails it);
 `credentials_test.go` the credentials of a customer while the process has its
 own, on local STS and KMS servers that read the signer of each request (not
-parallel: it sets the environment);
+parallel: it sets the environment); `rolecheck_test.go` `CheckRoleExternalID`
+for each answer of STS and a refused web identity (not parallel);
+`lifecycle_test.go` `Close` with a signature and a key generation in flight, and
+every operation after it;
 `init_test.go` the SDK credential chain, region/endpoint attributes, the
 listing attributes with `TaggingClientFactory`, and `Init` errors (it swaps the global factory and the environment, so it is not
 parallel). GCP tests need no fixture and no
