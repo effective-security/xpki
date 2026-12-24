@@ -9,6 +9,8 @@ loads a KMS provider with the credentials of a customer (see
 [KMS providers with credentials of their own](#kms-providers-with-credentials-of-their-own)),
 keeps the providers of several customers apart (see
 [Providers of several customers](#providers-of-several-customers)),
+tells an error of a sign request from a failure of the issuer (see
+[Errors of a sign request](#errors-of-a-sign-request)),
 and changes the fixtures of the tests:
 the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
 post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
@@ -325,6 +327,39 @@ library and adds what was missing:
   those of the call, the signature is empty, and a root has a placeholder
   public key of its algorithm and size.
 
+### Errors of a sign request
+
+A service had to look for words such as "not allowed" in the error of
+`authority.Issuer.Sign` to answer with a bad request or with a failure of its
+own, so a changed message changed the answer. The messages are as they were, and
+the errors have an identity now (roadmap item 17, asked for by trustyca):
+
+- **`csr.ErrInvalidRequest`** is what `errors.Is` reports for every error that
+  the request causes, from `Issuer.Sign`, `Issuer.Preview`,
+  `authority.PreviewRoot`, `authority.NewRoot` and `Issuer.GenCert`, and from the
+  functions of `csr` that check a request (`Parse`, `ParsePEM`, `ParseSAN`,
+  `ApplySAN`, the `Validate` methods, `GenerateKeyAndRequest`, `SignRequest`). It
+  covers the CSR, the profile name, the names, the key algorithm, the extensions,
+  the validity, and a subject or an extension that X.509 cannot encode.
+- **It never matches** an error of the CA key, of a key provider or of a context
+  that ended, an expired CA, or a profile that is not valid: one without expiry
+  or usages, or with invalid policies or extensions. A profile that refuses the
+  delegated OCSP responder of the issuer is no error of a request either. The
+  whole table is in
+  [`authority/README.md`](../authority/README.md#errors-of-a-request).
+- **`CertProfile.DisplayName`** is the name of the profile in these errors, for
+  an application that registers profiles under names of its own that a client
+  must not see. It is set in code before the profile is registered; a
+  configuration file cannot set it. Without it the errors have the registered
+  name, as before.
+
+```go
+crt, certPEM, err := issuer.Sign(ctx, req)
+if errors.Is(err, csr.ErrInvalidRequest) {
+    // the client can fix it: err.Error() says what
+}
+```
+
 ### TOML configuration files
 
 Every configuration file and CSR profile of the module may be TOML, by the
@@ -539,6 +574,11 @@ a release candidate: move the pin to 4.0.0 when it is released.
 - **Two token configurations whose manufacturer and model differ only in spaces or
   NULs around them** can not be in one `Crypto`: `Load`, `New` and `Add` return
   `ErrDuplicateProvider`. Rename one, or give the providers an ID.
+- **Code that looks for words in the errors of `Issuer.Sign`** tests
+  `errors.Is(err, csr.ErrInvalidRequest)` instead. Nothing requires it, since the
+  messages did not change. An invalid profile (`expiry is not set`,
+  `invalid profile: no key usages`) is not an error of the request, which code
+  that looks for "invalid" may take it for.
 - **`effective-security/x` is v1.1**, which changes how a configuration is
   read. Read the
   [release notes of x](https://github.com/effective-security/x/blob/main/Documentation/RELEASE_NOTES_1.1.md);
@@ -647,6 +687,21 @@ an expired identity and a refused web identity.
 
 Not run: the real AWS STS (PLAN.md CR4), and an application that uses the new
 functions.
+
+### Errors of a sign request
+
+Run on 2026-12-24 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers: `make lint` (0 issues), `make test-tags` and
+`make covtest` (94.8% of 11443 statements) pass, and `authority` and `csr` pass
+under the race detector. The tests have each refusal of a request, and each
+failure of the issuer that reads like one, for `Sign`, `Preview`, `PreviewRoot`
+and `NewRoot`; the cases of a request fail on the code before the change. The
+tests of the signing packages of trustyca (`internal/ca`,
+`server/service/backend`) and those of kubeca (`internal/...`) pass with this
+version and no change of theirs.
+
+Not run: the race detector on the whole module (no shared state changed), and an
+application that uses `ErrInvalidRequest` or `DisplayName`.
 
 ### Variables in a CSR profile
 

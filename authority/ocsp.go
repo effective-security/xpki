@@ -398,7 +398,7 @@ func validateDelegatedOCSPKey(aia *AIAConfig) error {
 	algo, size := aia.DelegatedOCSPKey()
 	req := csr.NewKeyRequest(nil, "", algo, size, csr.SigningKey)
 	if err := req.Validate(); err != nil {
-		return errors.WithMessage(err, "delegated_ocsp_key_algo")
+		return errors.WithMessage(notRequested(err), "delegated_ocsp_key_algo")
 	}
 	return nil
 }
@@ -479,7 +479,7 @@ func (ca *Issuer) newDelegatedResponder(ctx context.Context) (*OCSPResponder, er
 
 	csrPEM, priv, _, err := csr.NewProvider(inmem).GenerateKeyAndRequest(ctx, req)
 	if err != nil {
-		return nil, errors.WithMessage(err, "failed to create CSR")
+		return nil, errors.WithMessage(notRequested(err), "failed to create CSR")
 	}
 
 	s, ok := priv.(crypto.Signer)
@@ -497,7 +497,7 @@ func (ca *Issuer) newDelegatedResponder(ctx context.Context) (*OCSPResponder, er
 		},
 	}, profile, snapshot)
 	if err != nil {
-		return nil, errors.WithMessage(err, "failed to sign OCSP responder")
+		return nil, errors.WithMessage(notRequested(err), "failed to sign OCSP responder")
 	}
 	logger.KV(xlog.NOTICE,
 		"reason", "cert_signed",

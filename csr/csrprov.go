@@ -97,7 +97,7 @@ func (c *Provider) CreateRequestAndExportKey(ctx context.Context, req *Certifica
 // the signature of the CSR (see SignRequest).
 func (c *Provider) GenerateKeyAndRequest(ctx context.Context, req *CertificateRequest) (csrPEM []byte, priv crypto.PrivateKey, keyID string, err error) {
 	if req.KeyRequest == nil {
-		err = errors.New("invalid key request")
+		err = invalidRequest(errors.New("invalid key request"))
 		return
 	}
 	if req.KeyRequest.prov == nil {
@@ -134,11 +134,12 @@ func (c *Provider) GenerateKeyAndRequest(ctx context.Context, req *CertificateRe
 // ParseSAN, so an invalid name fails the request instead of being skipped
 // and duplicates are dropped (XPKI-059); the signature algorithm is
 // DefaultSigAlgo(priv). ctx bounds the signature (cryptoprov.BindContext):
-// a KMS request or the wait for a PKCS#11 session ends with it.
+// a KMS request or the wait for a PKCS#11 session ends with it. An error of
+// the content of req is an ErrInvalidRequest, one of priv is not.
 func (c *Provider) SignRequest(ctx context.Context, priv crypto.PrivateKey, req *CertificateRequest) (csrPEM []byte, err error) {
 	ext, err := pkixExtentions(req.Extensions)
 	if err != nil {
-		err = errors.WithMessage(err, "invalid extensions")
+		err = invalidRequest(errors.WithMessage(err, "invalid extensions"))
 		return
 	}
 
@@ -168,6 +169,9 @@ func (c *Provider) SignRequest(ctx context.Context, priv crypto.PrivateKey, req 
 	csrPEM, err = x509.CreateCertificateRequest(rand.Reader, &template, cryptoprov.BindContext(ctx, s))
 	if err != nil {
 		err = errors.WithMessage(err, "create CSR")
+		if !encodes(&template) {
+			err = invalidRequest(err)
+		}
 		return
 	}
 	block := pem.Block{
@@ -178,6 +182,18 @@ func (c *Provider) SignRequest(ctx context.Context, priv crypto.PrivateKey, req 
 	csrPEM = pem.EncodeToMemory(&block)
 
 	return csrPEM, nil
+}
+
+// encodes reports whether the subject and the extensions of template have a
+// DER encoding. x509.CreateCertificateRequest has one error for a template
+// without and for a key that does not sign.
+func encodes(template *x509.CertificateRequest) bool {
+	for _, value := range []any{template.Subject.ToRDNSequence(), template.ExtraExtensions} {
+		if _, err := asn1.Marshal(value); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func pkixExtentionsIDs(in []pkix.Extension) []string {

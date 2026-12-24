@@ -7,4 +7,20 @@
 // OCSP responses (directly or through a delegated responder) and NewRoot
 // bootstraps a self-signed root. Issuer.Preview and PreviewRoot return the
 // certificate that Sign and NewRoot would make, without a signature.
+//
+// An error that the request causes, and its sender can fix, is
+// csr.ErrInvalidRequest; one of the CA key, of its provider or of the
+// configuration is not:
+//
+//	crt, certPEM, err := issuer.Sign(ctx, req)
+//	if errors.Is(err, csr.ErrInvalidRequest) {
+//		return badRequest(err.Error())
+//	}
+//	if err != nil {
+//		return internalError(err)
+//	}
+//
+// These errors name the profile. An application that registers its profiles
+// under internal names sets CertProfile.DisplayName to the one its clients
+// know.
 package authority

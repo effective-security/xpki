@@ -7,10 +7,10 @@ defects in [FINDINGS.md](FINDINGS.md). Completed milestones live in git history.
 Items here are larger than a bug fix: they change an API, a contract, or the
 shape of the module. A defect that can be fixed in place belongs in FINDINGS.
 
-Every work item has a number, never reused: the next free one is **17**. A
+Every work item has a number, never reused: the next free one is **18**. A
 finished item is removed from this file, table and section, and described in
 the release notes of its version, so a number that is not below is done
-(items 1, 4 to 6, 8, 11, 12 and 16, and parts of 3, 14 and 15).
+(items 1, 4 to 6, 8, 11, 12, 16 and 17, and parts of 3, 14 and 15).
 
 ## Status
 

@@ -112,6 +112,7 @@ consumers. Nothing in the library imports `cmd/`.
 | CA config and profiles                     | `authority/config.go`                                                                        | `Config`, `IssuerConfig`, `AIAConfig` (`DelegatedOCSPKey`), `CertProfile` (`AllowedKeyAlgorithms`), `LoadConfig`, `ParseConfig`, `Validate`, `Usages`                                                                                                                                                                                                                        |
 | CA issuer registry                         | `authority/authority.go`                                                                     | `NewAuthority(ctx, …)`, `GetIssuerBy{Label,Profile,KeyID,KeyHash,NameHash}`                                                                                                                                                                                                                                                                                   |
 | Preview of a certificate, not signed       | `authority/preview.go` | `Issuer.Preview`, `PreviewRoot` |
+| Error of a request or of the issuer        | `csr/errors.go`, `authority/request_error.go` | `csr.ErrInvalidRequest`, `invalidRequest`, `refused`, `notRequested`, `createError`, `extensionError`; `CertProfile.DisplayName` |
 | Issuer construction / signing              | `authority/issuer.go`                                                                        | `NewIssuer(ctx, …)`, `NewIssuerWithBundles(ctx, …)`, `CreateIssuer`, `Issuer.Sign(ctx, …)`, `SignProof(ctx, …)`, `VerifyProof`                                                                                                                                                                                                                                              |
 | OCSP signing, delegated responder          | `authority/ocsp.go`                                                                          | `SignOCSP(ctx, …)`, `OCSPSignRequest`, `CreateDelegatedOCSPSigner(ctx)`, `OCSPReasonStringToCode`, `validateDelegatedOCSPKey`                                                                                                                                                                                                                                          |
 | OCSP responder renewal / locking           | `authority/ocsp.go` (`delegatedResponder`, `renewDelegated`), `authority/issuer.go` (`Issuer`) | `caResponder`, `delegated`, `renewal` (`ocspRenewal`), `renewing` (`ocspRenewCall`), `ocspRenewTimeout`, `renewWaitHook`, `validateDelegatedOCSPProfile`, `signWithProfile`                                                                                                                                                                                           |
@@ -1307,6 +1308,7 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
 | `san.go`     | `SAN`, `ParseSAN`, `ApplySAN`; DNS and IDNA validation                                                                                                                              |
 | `csrprov.go` | `Provider` over one `cryptoprov.Provider`: `GenerateKeyAndRequest`, `CreateRequestAndExportKey`, `SignRequest`, `DefaultSigAlgo`, `SignatureAlgorithmer`                            |
 | `keyreq.go`  | `KeyRequest` (RSA 2048–4096, ECDSA 256/384/521, ML-DSA 44/65/87, `KeyPurpose`), `Generate`, `SigAlgo`, `NewKeyRequest`, `AlgoRSA/ECDSA/MLDSA`, `IsPostQuantumAlgo`                  |
+| `errors.go`  | `ErrInvalidRequest`: the identity of an error the content of a request causes (`invalidRequest`) |
 | `extension.go` | Typed `X509Extension.Content`: `UnmarshalJSON` (`unmarshalJSON`, strict for `DecodeProfile`), `UnmarshalYAML` (two passes, by the type registered for `id`; strict under `KnownFields`), `checkContent`, `NewExtension`, `resolveOID` |
 | `profile.go`   | `ExpandProfile` (variables, `configfile.Expand`); `DecodeProfile`: a CSR profile file into a `CertificateRequest` through `configfile.UnmarshalStrict` (`.json`, `.toml` or YAML; JSON extensions by `strictJSONExtensions`); empty input, a second YAML document that is not empty and data after the JSON object are errors; fields not in the file keep the values of the request, and `null` clears one (JSON `extensions` is a `json.RawMessage` to tell omitted from `null`) |
 | `types.go`   | `OID` (dotted decimals or a registered name; written as dotted decimals), `Duration` (JSON number = seconds, string = Go duration; YAML string only), `BasicConstraints`, policy qualifier constants                                                   |
@@ -1341,6 +1343,13 @@ template, subject merging, SAN classification, CRL-DP encoding, JSON/YAML
 - `Parse` keeps every CSR extension except BasicConstraints in
   `ExtraExtensions`; `authority.Issuer.Sign` decides what to keep (XPKI-049,
   fixed: deny-by-default for CSR extensions).
+- `ErrInvalidRequest` (`errors.go`) is the identity of the errors that the
+  content of a request causes: `Parse`, `ParsePEM`, `ParseSAN`, `ApplySAN`,
+  `SAN.Validate`, `CertificateRequest.Validate`, `KeyRequest.Validate` and the
+  same checks in `GenerateKeyAndRequest` and `SignRequest`. An error of the key
+  or of the provider never has it (`encodes` tells a template without a DER
+  encoding from a key that does not sign), and neither does
+  `X509Extension.GetValue`, since the extension may be the one of a profile.
 - `KeyRequest.prov` is unexported; `GenerateKeyAndRequest` injects the
   provider for requests decoded from JSON/YAML.
 - `Provider.SignRequest(ctx, priv, req)` (v2, roadmap item 1) signs the CSR
@@ -1405,6 +1414,7 @@ No `testdata/`.
 `csr/parsing_coverage_test.go` covers signed CSR BasicConstraints, tampered
 signatures, GeneralName ASN.1 variants, invalid provider requests, and YAML
 conversion errors with generated keys.
+`csr/errors_test.go` tables which errors are `ErrInvalidRequest`.
 `csr/extension_test.go` tables the profile syntax of an extension in YAML
 (strict and not) and JSON with the DER each gives, the rejected forms,
 `NewExtension`, names as `OID`, and builds a request from
@@ -1431,6 +1441,7 @@ In-process CA. Config → `Authority` → `Issuer` → `Sign`.
 | `ocsp.go`       | `SignOCSP`, `CreateDelegatedOCSPSigner`, `OCSPResponder`, delegated responder issuance/renewal (`delegatedResponder`), reason/status maps        |
 | `extensions.go` | Certificate Policies ASN.1, SKI, CT OIDs, effective OCSP-signing EKU (`ekuHasOCSPSigning`, `isOCSPSigningTemplate`), ML-DSA key usage rule (`parseKeyUsage`, `checkMLDSATemplate`) |
 | `preview.go`    | `Issuer.Preview`, `PreviewRoot`: what `Sign`/`NewRoot` would sign, unsigned (`tbsRecorder`, `unsignedCertificate`, `placeholderKey`)                   |
+| `request_error.go` | Marks the errors a request causes as `csr.ErrInvalidRequest` (`refused`), and takes the mark from those of the issuer's own requests (`notRequested`) |
 | `root.go`       | `NewRoot`: key + CSR + self-signed root                                                                                                          |
 | `util.go`       | `Issuer.GenCert`: key, CSR, sign, write files (existing files renamed `.bak`)                                                                    |
 | `README.md`     | Configuration and signing flow diagrams, per-extension source table (profile / SignRequest / CSR), validity envelope                            |
@@ -1510,6 +1521,22 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
   fails. The serial number and validity differ from those of `Sign`, the
   signature is empty, and `PreviewRoot` has a placeholder public key (an RSA
   modulus that is not a product of two primes, so none is searched for).
+- Errors of a request: `errors.Is(err, csr.ErrInvalidRequest)` is true for every
+  refusal the request causes (`Sign`, `Preview`, `PreviewRoot`, `NewRoot`,
+  `GenCert`) and false for the signer, the provider, an expired CA and an invalid
+  profile. A new refusal in `certTemplate`, `fillTemplate` or `parentOf` needs
+  `refused(err)` when the request causes it, and a case in
+  `request_error_test.go`. A check of a raw extension uses `extensionError`,
+  since a profile extension wins over the one of the request (`ownsExtension`).
+  `createError` finds whose value `crypto/x509` could not encode or parse, with
+  two dry runs of `unsigned` (with and without the values of the request); an
+  issuer or a profile at fault as well wins over the request. The errors of
+  `parentOf` do not go through it. The
+  requests the issuer makes itself (`newDelegatedResponder`,
+  `validateDelegatedOCSPKey`) go through `notRequested`. The messages have
+  `CertProfile.DisplayName`, set in code only, else the registered name; logs and
+  the errors of a configuration (`Config.Validate`, `delegated_ocsp_profile`)
+  keep the registered name.
 - `Issuer.lock` guards `cfg.Profiles` only; `Issuer.Profiles` returns a
   copy. `Authority` keeps its issuer and profile maps in an immutable
   `registry` snapshot (`atomic.Pointer`); `AddIssuer` and `AddProfile`
@@ -1630,6 +1657,8 @@ allow-list/omit matrix, issuer-generated CRL DP), extension precedence, and
 the `.toml` fixtures against the `.yaml` ones, and covers `ParseConfig` with and
 without an expander. `preview_test.go` compares previews with what `Sign` and
 `NewRoot` issue, with a signer that fails the test when it signs.
+`request_error_test.go` has each refusal of a request and each failure of the
+issuer that reads like one, for `Sign`, `Preview`, `PreviewRoot` and `NewRoot`.
 `sign_context_test.go` covers the context of the signing path: `Sign`,
 `SignProof` and `SignOCSP` with a cancelled context never reach the CA key
 and start no renewal, a renewal outlives a caller cancelled inside the CA

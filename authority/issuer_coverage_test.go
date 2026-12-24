@@ -183,12 +183,12 @@ func TestIssuerTemplateErrors(t *testing.T) {
 	}
 	require.Error(t, issuer.fillTemplate(&x509.Certificate{PublicKey: struct{}{}}, profile, time.Time{}, time.Time{}))
 	self := &Issuer{}
-	_, err = self.sign(t.Context(), &x509.Certificate{})
+	_, _, err = self.sign(t.Context(), &x509.Certificate{}, profile)
 	require.EqualError(t, err, "CA template is not specified")
-	_, err = issuer.sign(t.Context(), &x509.Certificate{
+	_, _, err = issuer.sign(t.Context(), &x509.Certificate{
 		PublicKey: struct{}{},
 		NotAfter:  entity.Certificate.NotAfter.Add(time.Hour),
-	})
+	}, profile)
 	require.ErrorContains(t, err, "create certificate")
 	assert.Equal(t, []string{"1.2.3"}, extensionsList(&x509.Certificate{Extensions: []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 2, 3}}}}))
 }
