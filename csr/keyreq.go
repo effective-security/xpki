@@ -111,10 +111,11 @@ func (kr *KeyRequest) SigAlgo() x509.SignatureAlgorithm {
 // and purpose it supports, without generating a key, so a configuration can
 // be rejected before the first use. Generate calls it. The purpose must be
 // Undefined, SigningKey or EncryptionKey; ECDSA and ML-DSA keys are signing
-// keys, so an EncryptionKey purpose is rejected for them.
+// keys, so an EncryptionKey purpose is rejected for them. The error is an
+// ErrInvalidRequest.
 func (kr *KeyRequest) Validate() error {
 	_, _, err := kr.validate()
-	return err
+	return invalidRequest(err)
 }
 
 // validate implements Validate and returns the normalized algorithm, which is
@@ -167,11 +168,12 @@ func (kr *KeyRequest) keyUsage(algo string) (cryptoprov.KeyUsage, error) {
 // purpose selects the usage of an RSA key (Undefined is a signing key); an
 // ECDSA or ML-DSA key is a signing key. A provider whose backend lacks the
 // algorithm, the size or the usage returns an error that wraps
-// cryptoprov.ErrNotSupported.
+// cryptoprov.ErrNotSupported; only an error of Validate is an
+// ErrInvalidRequest.
 func (kr *KeyRequest) Generate(ctx context.Context) (crypto.PrivateKey, error) {
 	algo, usage, err := kr.validate()
 	if err != nil {
-		return nil, err
+		return nil, invalidRequest(err)
 	}
 	pk, err := kr.prov.GenerateKey(ctx, &cryptoprov.GenerateKeyRequest{
 		Label: kr.Label(),

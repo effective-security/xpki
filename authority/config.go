@@ -1,6 +1,7 @@
 package authority
 
 import (
+	"cmp"
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/json"
@@ -252,6 +253,13 @@ type CertProfile struct {
 	IssuerLabel string `json:"issuer_label" yaml:"issuer_label"`
 	Description string `json:"description" yaml:"description"`
 
+	// DisplayName is the name of the profile in the errors of a request, for
+	// an application that registers its profiles under names of its own that
+	// a client must not see. Only code sets it, before the profile is
+	// registered; when empty, the errors have the registered name. The errors of
+	// a configuration (Config.Validate) and the logs always have that one.
+	DisplayName string `json:"-" yaml:"-"`
+
 	// Usage provides a list key usages. A certificate for an ML-DSA key cannot
 	// have "key encipherment", "data encipherment", "key agreement",
 	// "encipher only" or "decipher only" (RFC 9881): the request fails.
@@ -342,6 +350,12 @@ func (p *CertProfile) Copy() *CertProfile {
 	d := new(CertProfile)
 	_ = copier.Copy(d, p)
 	return d
+}
+
+// displayName returns the name of the profile for the errors of a request,
+// given the name it is registered under.
+func (p *CertProfile) displayName(name string) string {
+	return cmp.Or(p.DisplayName, name)
 }
 
 // AllowedExtensionsStrings returns slice of strings

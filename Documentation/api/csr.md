@@ -56,9 +56,12 @@ A profile with variables, such as "common\_name: $\{CA\_CN\}" or "size: $\{CA\_K
 data, err = csr.ExpandProfile(filename, data, os.LookupEnv)
 ```
 
+An error that the content of a request causes is ErrInvalidRequest for errors.Is, here and in the authority package, and one of the key or of its provider is not.
+
 ## Index
 
 - [Constants](<#constants>)
+- [Variables](<#variables>)
 - [func ApplySAN\(template \*x509.Certificate, names \[\]string\) error](<#ApplySAN>)
 - [func DecodeCDP\(val \[\]byte\) \(\[\]string, error\)](<#DecodeCDP>)
 - [func DecodeProfile\(name string, data \[\]byte, req \*CertificateRequest\) error](<#DecodeProfile>)
@@ -191,6 +194,16 @@ const (
 )
 ```
 
+## Variables
+
+<a name="ErrInvalidRequest"></a>ErrInvalidRequest is what errors.Is reports for an error that the request causes and its sender can fix: a CSR that does not parse, a name, a key, an extension or a validity that is invalid or that the profile refuses, or a profile the issuer does not have. The functions of this package that check a request return it, and so do Issuer.Sign, Issuer.Preview, PreviewRoot and NewRoot of the authority package. The error has the message of its cause, not the one of ErrInvalidRequest.
+
+A failure of the key, of its provider or of the configuration of the issuer never matches it, whatever its message says.
+
+```go
+var ErrInvalidRequest = errors.New("the certificate request is invalid or refused")
+```
+
 <a name="ApplySAN"></a>
 ## func [ApplySAN](<https://github.com/effective-security/xpki/blob/main/csr/san.go#L81>)
 
@@ -201,7 +214,7 @@ func ApplySAN(template *x509.Certificate, names []string) error
 ApplySAN replaces the subject alternative names of template with names parsed by ParseSAN: DNSNames, EmailAddresses, IPAddresses and URIs are replaced \(a type with no names becomes nil\), and every raw SAN extension is removed from ExtraExtensions, keeping the order of the others. A nil names leaves template unchanged, so the names of a parsed CSR survive; a non\-nil empty slice clears them. A nil template is an error. On error template is unchanged.
 
 <a name="DecodeCDP"></a>
-## func [DecodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L504>)
+## func [DecodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L514>)
 
 ```go
 func DecodeCDP(val []byte) ([]string, error)
@@ -223,7 +236,7 @@ Decoding is strict, so that a mistake in the file is not silently a certificate 
 A field data does not set keeps the value it has in req, and a null, which TOML does not have, clears it, so a caller sets its defaults first: hsm\-tool sets the key label of its flag and an ECDSA P\-256 signing key. The profile is not validated beyond its syntax: the key request and the subject alternative names are checked when the request is created.
 
 <a name="DefaultSigAlgo"></a>
-## func [DefaultSigAlgo](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L224>)
+## func [DefaultSigAlgo](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L240>)
 
 ```go
 func DefaultSigAlgo(priv crypto.Signer) x509.SignatureAlgorithm
@@ -232,7 +245,7 @@ func DefaultSigAlgo(priv crypto.Signer) x509.SignatureAlgorithm
 DefaultSigAlgo returns the X.509 signature algorithm for priv: the one a SignatureAlgorithmer advertises, else one chosen by key type and size. RSA keys of 2048 and 3072 bits use SHA\-256 and keys of 4096 bits or more SHA\-512 \(NIST SP 800\-57 rates 3072\-bit RSA at 128 bits, matching SHA\-256, and GCP KMS signs 3072\-bit keys only with SHA\-256, XPKI\-114\); ECDSA P\-256, P\-384 and P\-521 use SHA\-256, SHA\-384 and SHA\-512; an ML\-DSA key uses the algorithm of its parameter set \(x509.MLDSA44, MLDSA65 or MLDSA87\), which signs the message itself. SHA\-1 is never returned; other key types give x509.UnknownSignatureAlgorithm.
 
 <a name="EncodeCDP"></a>
-## func [EncodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L453>)
+## func [EncodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L463>)
 
 ```go
 func EncodeCDP(cdp []string) (*pkix.Extension, error)
@@ -241,7 +254,7 @@ func EncodeCDP(cdp []string) (*pkix.Extension, error)
 EncodeCDP returns CRLDP
 
 <a name="EncodeCDPFull"></a>
-## func [EncodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L478>)
+## func [EncodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L488>)
 
 ```go
 func EncodeCDPFull(cdp []string, issuer asn1.RawValue) (*pkix.Extension, error)
@@ -270,7 +283,7 @@ DecodeProfile reads the result, under the same name. name is as in DecodeProfile
 Only a value is replaced, not a key or a comment, and a variable cannot add a key. A variable that is not set is an error, not an empty field, and so is any other $\{: there is no $\{file://\} or $\{env://\}, as a configuration of the authority package has. A value of several lines is an error too. An error names the variable and not its value. The lines of YAML and JSON stay where they are; TOML with a variable is written anew, without its comments.
 
 <a name="FindAttr"></a>
-## func [FindAttr](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L435>)
+## func [FindAttr](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L445>)
 
 ```go
 func FindAttr(attrs []pkix.AttributeTypeAndValue, id asn1.ObjectIdentifier) *pkix.AttributeTypeAndValue
@@ -279,7 +292,7 @@ func FindAttr(attrs []pkix.AttributeTypeAndValue, id asn1.ObjectIdentifier) *pki
 FindAttr returns attribute
 
 <a name="IsPostQuantumAlgo"></a>
-## func [IsPostQuantumAlgo](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L201>)
+## func [IsPostQuantumAlgo](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L203>)
 
 ```go
 func IsPostQuantumAlgo(algo string) bool
@@ -288,25 +301,25 @@ func IsPostQuantumAlgo(algo string) bool
 IsPostQuantumAlgo reports whether algo names a post\-quantum key algorithm a KeyRequest can ask for: ML\-DSA \(case\-insensitive, with or without the hyphen\).
 
 <a name="Parse"></a>
-## func [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L257>)
+## func [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L258>)
 
 ```go
 func Parse(csrBytes []byte) (*x509.Certificate, error)
 ```
 
-Parse takes an incoming certificate request and builds a certificate template from it.
+Parse takes an incoming certificate request and builds a certificate template from it. Its error is an ErrInvalidRequest.
 
 <a name="ParsePEM"></a>
-## func [ParsePEM](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L305>)
+## func [ParsePEM](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L315>)
 
 ```go
 func ParsePEM(csrPEM []byte) (*x509.Certificate, error)
 ```
 
-ParsePEM takes an incoming certificate request and builds a certificate template from it.
+ParsePEM takes an incoming certificate request and builds a certificate template from it. Its error is an ErrInvalidRequest.
 
 <a name="PopulateName"></a>
-## func [PopulateName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L405>)
+## func [PopulateName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L415>)
 
 ```go
 func PopulateName(raSubject *X509Subject, csrSubject pkix.Name) pkix.Name
@@ -315,7 +328,7 @@ func PopulateName(raSubject *X509Subject, csrSubject pkix.Name) pkix.Name
 PopulateName has functionality similar to Name, except it fills the fields of the resulting pkix.Name with req's if the subject's corresponding fields are empty
 
 <a name="SigAlgo"></a>
-## func [SigAlgo](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L254>)
+## func [SigAlgo](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L256>)
 
 ```go
 func SigAlgo(algo string, size int) x509.SignatureAlgorithm
@@ -397,7 +410,7 @@ type CertificateRequest struct {
 ```
 
 <a name="CertificateRequest.AddSAN"></a>
-### func \(\*CertificateRequest\) [AddSAN](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L232>)
+### func \(\*CertificateRequest\) [AddSAN](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L233>)
 
 ```go
 func (r *CertificateRequest) AddSAN(s string)
@@ -406,7 +419,7 @@ func (r *CertificateRequest) AddSAN(s string)
 AddSAN adds a SAN value to the request
 
 <a name="CertificateRequest.Name"></a>
-### func \(\*CertificateRequest\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L319>)
+### func \(\*CertificateRequest\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L329>)
 
 ```go
 func (r *CertificateRequest) Name() pkix.Name
@@ -415,16 +428,16 @@ func (r *CertificateRequest) Name() pkix.Name
 Name returns the PKIX name for the request.
 
 <a name="CertificateRequest.Validate"></a>
-### func \(\*CertificateRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L213>)
+### func \(\*CertificateRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L214>)
 
 ```go
 func (r *CertificateRequest) Validate() error
 ```
 
-Validate provides the default validation logic for certificate authority certificates. The only requirement here is that the certificate have a non\-empty subject field.
+Validate provides the default validation logic for certificate authority certificates. The only requirement here is that the certificate have a non\-empty subject field. The error is an ErrInvalidRequest.
 
 <a name="DistributionPoint"></a>
-## type [DistributionPoint](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L548-L552>)
+## type [DistributionPoint](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L558-L562>)
 
 DistributionPoint defines CDP as per RFC 5280, 4.2.1.14
 
@@ -437,7 +450,7 @@ type DistributionPoint struct {
 ```
 
 <a name="DistributionPointName"></a>
-## type [DistributionPointName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L555-L558>)
+## type [DistributionPointName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L565-L568>)
 
 DistributionPointName is a part of DistributionPoint
 
@@ -503,7 +516,7 @@ func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error
 UnmarshalYAML handles decoding our custom json serialization for Durations
 
 <a name="GeneralName"></a>
-## type [GeneralName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L583-L590>)
+## type [GeneralName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L593-L600>)
 
 GeneralName represents a General Names sequence as defined in RFC 5820 section 4.2.1.6.
 
@@ -542,7 +555,7 @@ type GeneralName struct {
 ```
 
 <a name="DecodeCDPFull"></a>
-### func [DecodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L521>)
+### func [DecodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L531>)
 
 ```go
 func DecodeCDPFull(val []byte) ([]string, []GeneralName, error)
@@ -551,7 +564,7 @@ func DecodeCDPFull(val []byte) ([]string, []GeneralName, error)
 DecodeCDPFull returns list of CDP
 
 <a name="GeneralName.Parse"></a>
-### func \(\*GeneralName\) [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L607>)
+### func \(\*GeneralName\) [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L617>)
 
 ```go
 func (e *GeneralName) Parse(raw asn1.RawValue) error
@@ -597,7 +610,7 @@ type KeyRequest struct {
 ```
 
 <a name="NewKeyRequest"></a>
-### func [NewKeyRequest](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L217>)
+### func [NewKeyRequest](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L219>)
 
 ```go
 func NewKeyRequest(prov cryptoprov.Provider, label, algo string, keySize int, purpose KeyPurpose) *KeyRequest
@@ -615,13 +628,13 @@ func (kr *KeyRequest) Algo() string
 Algo returns the requested key algorithm represented as a string.
 
 <a name="KeyRequest.Generate"></a>
-### func \(\*KeyRequest\) [Generate](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L171>)
+### func \(\*KeyRequest\) [Generate](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L173>)
 
 ```go
 func (kr *KeyRequest) Generate(ctx context.Context) (crypto.PrivateKey, error)
 ```
 
-Generate generates a key as specified in the request \(see Validate\) through cryptoprov.KeyGenerator.GenerateKey of its provider, with ctx. The purpose selects the usage of an RSA key \(Undefined is a signing key\); an ECDSA or ML\-DSA key is a signing key. A provider whose backend lacks the algorithm, the size or the usage returns an error that wraps cryptoprov.ErrNotSupported.
+Generate generates a key as specified in the request \(see Validate\) through cryptoprov.KeyGenerator.GenerateKey of its provider, with ctx. The purpose selects the usage of an RSA key \(Undefined is a signing key\); an ECDSA or ML\-DSA key is a signing key. A provider whose backend lacks the algorithm, the size or the usage returns an error that wraps cryptoprov.ErrNotSupported; only an error of Validate is an ErrInvalidRequest.
 
 <a name="KeyRequest.Label"></a>
 ### func \(\*KeyRequest\) [Label](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L85>)
@@ -660,13 +673,13 @@ func (kr *KeyRequest) Size() int
 Size returns the requested key size.
 
 <a name="KeyRequest.Validate"></a>
-### func \(\*KeyRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L115>)
+### func \(\*KeyRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L116>)
 
 ```go
 func (kr *KeyRequest) Validate() error
 ```
 
-Validate reports whether the request names a known algorithm with a size and purpose it supports, without generating a key, so a configuration can be rejected before the first use. Generate calls it. The purpose must be Undefined, SigningKey or EncryptionKey; ECDSA and ML\-DSA keys are signing keys, so an EncryptionKey purpose is rejected for them.
+Validate reports whether the request names a known algorithm with a size and purpose it supports, without generating a key, so a configuration can be rejected before the first use. Generate calls it. The purpose must be Undefined, SigningKey or EncryptionKey; ECDSA and ML\-DSA keys are signing keys, so an EncryptionKey purpose is rejected for them. The error is an ErrInvalidRequest.
 
 <a name="KeyRequestGen"></a>
 ## type [KeyRequestGen](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L63-L70>)
@@ -795,7 +808,7 @@ func (c *Provider) GenerateKeyAndRequest(ctx context.Context, req *CertificateRe
 GenerateKeyAndRequest takes a certificate request and generates a key and CSR from it. ctx is for the provider that generates the key and bounds the signature of the CSR \(see SignRequest\).
 
 <a name="Provider.NewKeyRequest"></a>
-### func \(\*Provider\) [NewKeyRequest](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L206>)
+### func \(\*Provider\) [NewKeyRequest](<https://github.com/effective-security/xpki/blob/main/csr/keyreq.go#L208>)
 
 ```go
 func (c *Provider) NewKeyRequest(label, algo string, keySize int, purpose KeyPurpose) *KeyRequest
@@ -813,13 +826,13 @@ func (c *Provider) NewSigningCertificateRequest(keyLabel, algo string, keySize i
 NewSigningCertificateRequest creates new request for signing certificate
 
 <a name="Provider.SignRequest"></a>
-### func \(\*Provider\) [SignRequest](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L138>)
+### func \(\*Provider\) [SignRequest](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L139>)
 
 ```go
 func (c *Provider) SignRequest(ctx context.Context, priv crypto.PrivateKey, req *CertificateRequest) (csrPEM []byte, err error)
 ```
 
-SignRequest signs a certificate request with priv. req.SAN is parsed by ParseSAN, so an invalid name fails the request instead of being skipped and duplicates are dropped \(XPKI\-059\); the signature algorithm is DefaultSigAlgo\(priv\). ctx bounds the signature \(cryptoprov.BindContext\): a KMS request or the wait for a PKCS\#11 session ends with it.
+SignRequest signs a certificate request with priv. req.SAN is parsed by ParseSAN, so an invalid name fails the request instead of being skipped and duplicates are dropped \(XPKI\-059\); the signature algorithm is DefaultSigAlgo\(priv\). ctx bounds the signature \(cryptoprov.BindContext\): a KMS request or the wait for a PKCS\#11 session ends with it. An error of the content of req is an ErrInvalidRequest, one of priv is not.
 
 <a name="SAN"></a>
 ## type [SAN](<https://github.com/effective-security/xpki/blob/main/csr/san.go#L20-L25>)
@@ -846,7 +859,7 @@ ParseSAN classifies, validates and deduplicates subject alternative names \(XPKI
 
 Duplicates are dropped and the first occurrence is kept: DNS names and email addresses compare case\-insensitively, IP addresses by value \(so "::ffff:10.0.0.1" duplicates "10.0.0.1"\), URIs by their serialized form.
 
-Every invalid name is reported; the returned error joins them as \`invalid SAN "name": reason\`.
+Every invalid name is reported; the returned error joins them as \`invalid SAN "name": reason\`, and is an ErrInvalidRequest.
 
 <a name="SAN.Validate"></a>
 ### func \(\*SAN\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/san.go#L125>)
@@ -855,7 +868,7 @@ Every invalid name is reported; the returned error joins them as \`invalid SAN "
 func (s *SAN) Validate() error
 ```
 
-Validate checks the names of s with the rules of ParseSAN and drops duplicates in place, so names that are already classified, such as the names of a parsed CSR, get the same validation as names given as strings \(XPKI\-059\). On error s is unchanged. The returned error joins every invalid name as \`invalid SAN "name": reason\`.
+Validate checks the names of s with the rules of ParseSAN and drops duplicates in place, so names that are already classified, such as the names of a parsed CSR, get the same validation as names given as strings \(XPKI\-059\). On error s is unchanged. The returned error joins every invalid name as \`invalid SAN "name": reason\`, and is an ErrInvalidRequest.
 
 <a name="SignRequest"></a>
 ## type [SignRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L152-L174>)
@@ -906,7 +919,7 @@ func (r *SignRequest) SubjectCommonName() string
 SubjectCommonName returns CN in the request
 
 <a name="SignatureAlgorithmer"></a>
-## type [SignatureAlgorithmer](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L211-L213>)
+## type [SignatureAlgorithmer](<https://github.com/effective-security/xpki/blob/main/csr/csrprov.go#L227-L229>)
 
 SignatureAlgorithmer is implemented by a crypto.Signer whose key accepts a single X.509 signature algorithm, such as a KMS key whose algorithm fixes the hash and padding. DefaultSigAlgo returns that algorithm when it is not x509.UnknownSignatureAlgorithm.
 
@@ -1025,7 +1038,7 @@ type X509Subject struct {
 ```
 
 <a name="X509Subject.Name"></a>
-### func \(\*X509Subject\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L330>)
+### func \(\*X509Subject\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L340>)
 
 ```go
 func (s *X509Subject) Name() pkix.Name

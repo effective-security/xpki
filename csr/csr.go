@@ -209,7 +209,8 @@ type CertificateRequest struct {
 
 // Validate provides the default validation logic for certificate
 // authority certificates. The only requirement here is that the
-// certificate have a non-empty subject field.
+// certificate have a non-empty subject field. The error is an
+// ErrInvalidRequest.
 func (r *CertificateRequest) Validate() error {
 	if r.CommonName != "" {
 		return nil
@@ -221,7 +222,7 @@ func (r *CertificateRequest) Validate() error {
 
 	for _, n := range r.Names {
 		if isNameEmpty(n) {
-			return errors.New("empty name")
+			return invalidRequest(errors.New("empty name"))
 		}
 	}
 
@@ -253,8 +254,17 @@ func appendIf(s string, a *[]string) {
 }
 
 // Parse takes an incoming certificate request and
-// builds a certificate template from it.
+// builds a certificate template from it. Its error is an ErrInvalidRequest.
 func Parse(csrBytes []byte) (*x509.Certificate, error) {
+	template, err := parse(csrBytes)
+	if err != nil {
+		return nil, invalidRequest(err)
+	}
+	return template, nil
+}
+
+// parse implements Parse.
+func parse(csrBytes []byte) (*x509.Certificate, error) {
 	csrv, err := x509.ParseCertificateRequest(csrBytes)
 	if err != nil {
 		return nil, errors.WithMessagef(err, "failed to parse")
@@ -301,15 +311,15 @@ func Parse(csrBytes []byte) (*x509.Certificate, error) {
 }
 
 // ParsePEM takes an incoming certificate request and
-// builds a certificate template from it.
+// builds a certificate template from it. Its error is an ErrInvalidRequest.
 func ParsePEM(csrPEM []byte) (*x509.Certificate, error) {
 	block, _ := pem.Decode([]byte(csrPEM))
 	if block == nil {
-		return nil, errors.New("unable to parse PEM")
+		return nil, invalidRequest(errors.New("unable to parse PEM"))
 	}
 
 	if block.Type != "NEW CERTIFICATE REQUEST" && block.Type != "CERTIFICATE REQUEST" {
-		return nil, errors.Errorf("unsupported type in PEM: %s", block.Type)
+		return nil, invalidRequest(errors.Errorf("unsupported type in PEM: %s", block.Type))
 	}
 
 	return Parse(block.Bytes)

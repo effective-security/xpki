@@ -34,7 +34,8 @@ var errNotSigned = errors.New("a preview is not signed")
 // included, but two things that Sign makes anew: the serial number, and the
 // validity, which depends on the time of the call. Its Signature is empty,
 // and so is the one in Raw: it shows what would be signed and is valid
-// nowhere.
+// nowhere. An error the request causes is csr.ErrInvalidRequest for errors.Is,
+// as with Sign.
 func (ca *Issuer) Preview(raReq csr.SignRequest) (*x509.Certificate, error) {
 	profileName, profile, err := ca.requestProfile(raReq)
 	if err != nil {
@@ -44,7 +45,7 @@ func (ca *Issuer) Preview(raReq csr.SignRequest) (*x509.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ca.preview(template)
+	return ca.preview(template, profile)
 }
 
 // PreviewRoot returns the certificate that NewRoot would create for req, or
@@ -56,12 +57,15 @@ func (ca *Issuer) Preview(raReq csr.SignRequest) (*x509.Certificate, error) {
 // and the size of req nobody has the private key of, the key identifiers,
 // and the signature algorithm for a key of a provider that has one of its
 // own (csr.SignatureAlgorithmer).
+//
+// An error that profile or req causes is csr.ErrInvalidRequest for errors.Is,
+// one of cfg is not.
 func PreviewRoot(profile string, cfg *Config, req *csr.CertificateRequest) (*x509.Certificate, error) {
 	if err := validateRoot(cfg, req); err != nil {
 		return nil, err
 	}
 	if req.KeyRequest == nil {
-		return nil, errors.New("invalid key request")
+		return nil, refused(errors.New("invalid key request"))
 	}
 	pub, err := placeholderKey(req.KeyRequest)
 	if err != nil {
@@ -100,24 +104,34 @@ func PreviewRoot(profile string, cfg *Config, req *csr.CertificateRequest) (*x50
 	if err != nil {
 		return nil, errors.WithMessage(err, "sign request")
 	}
-	crt, err := issuer.preview(template)
+	crt, err := issuer.preview(template, certProfile)
 	if err != nil {
 		return nil, errors.WithMessage(err, "sign request")
 	}
 	return crt, nil
 }
 
-// preview returns the certificate that sign would sign for template.
-func (ca *Issuer) preview(template *x509.Certificate) (*x509.Certificate, error) {
+// preview returns the certificate that sign would sign for template, made
+// with profile.
+func (ca *Issuer) preview(template *x509.Certificate, profile *CertProfile) (*x509.Certificate, error) {
 	parent, err := ca.parentOf(template)
 	if err != nil {
 		return nil, err
 	}
+	crt, err := ca.unsigned(template, parent)
+	if err != nil {
+		return nil, ca.createError(err, template, parent, profile)
+	}
+	return crt, nil
+}
 
+// unsigned returns the certificate of template issued by parent, without a
+// signature and without the CA key.
+func (ca *Issuer) unsigned(template, parent *x509.Certificate) (*x509.Certificate, error) {
 	recorder := &tbsRecorder{
 		pub: ca.signer.Public(),
 	}
-	_, err = x509.CreateCertificate(rand.Reader, template, parent, template.PublicKey, recorder)
+	_, err := x509.CreateCertificate(rand.Reader, template, parent, template.PublicKey, recorder)
 	if !errors.Is(err, errNotSigned) {
 		return nil, errors.Wrap(err, "create certificate")
 	}

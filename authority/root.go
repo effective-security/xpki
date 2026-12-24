@@ -11,7 +11,9 @@ import (
 )
 
 // NewRoot creates a new root certificate from the certificate request. ctx
-// is for the provider that generates and exports the key.
+// is for the provider that generates and exports the key. An error that
+// profile or req causes is csr.ErrInvalidRequest for errors.Is; one of cfg, of
+// the provider or of the key is not.
 func NewRoot(ctx context.Context, profile string, cfg *Config, provider cryptoprov.Provider, req *csr.CertificateRequest) (certPEM, csrPEM, key []byte, err error) {
 	err = validateRoot(cfg, req)
 	if err != nil {
@@ -58,7 +60,7 @@ func NewRoot(ctx context.Context, profile string, cfg *Config, provider cryptopr
 // validateRoot checks the configuration and the request of a root.
 func validateRoot(cfg *Config, req *csr.CertificateRequest) error {
 	if req == nil {
-		return errors.New("invalid request: not provided")
+		return refused(errors.New("invalid request: not provided"))
 	}
 	if err := req.Validate(); err != nil {
 		return errors.WithMessage(err, "invalid request")

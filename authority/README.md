@@ -199,3 +199,26 @@ Such a request fails with `profile P: key usage not allowed for an ML-DSA key:
 ...`, whether the usage comes from `usages` or a raw key usage extension; the bits
 are not dropped. A profile with `usages: [signing, key encipherment, server auth]`
 keeps working for RSA and ECDSA keys, and ML-DSA keys need their own profile.
+
+### Errors of a request
+
+`errors.Is(err, csr.ErrInvalidRequest)` tells an error that the request causes
+from a failure of the issuer, for `Sign`, `Preview`, `PreviewRoot` and
+`NewRoot`. The message is that of the cause.
+
+| The request causes it (`ErrInvalidRequest`)                                                   | The issuer does                                                                          |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| a CSR that does not parse or whose signature is wrong                                         | the CA key does not sign, or the context ends                                            |
+| a profile that the issuer does not have, or one of a leaf for a root                          | the key provider makes no key for a root                                                 |
+| a name, a key algorithm or an extension that is invalid or not allowed                        | a profile without expiry or usages, or with invalid policies or extensions               |
+| a `NotBefore` or `NotAfter` outside the profile, or a `NotBefore` after the end of a valid CA | the CA certificate has expired                                                           |
+| a subject or an extension that X.509 cannot encode or parse                                   | the same in an extension of the profile, which replaces the one of the request           |
+| an ML-DSA key with a profile whose key usages do not suit one                                 | a refused certificate of the delegated OCSP responder: `SignOCSP` has no such request    |
+
+The errors name the profile as it is registered. An application that registers
+profiles under internal names sets `CertProfile.DisplayName`, which the errors
+have instead; `unsupported profile: X` has the name of the request, since there
+is no profile. A configuration file cannot set it. The logs and the errors of a
+configuration (`Config.Validate`, `delegated_ocsp_profile`) keep the registered
+name. When the issuer or the profile is at fault as well as the request, the
+error is not `ErrInvalidRequest`.

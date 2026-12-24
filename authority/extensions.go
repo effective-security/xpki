@@ -84,17 +84,18 @@ func rejectMLDSAKeyUsage(ku x509.KeyUsage) error {
 
 // checkMLDSATemplate rejects an ML-DSA certificate template with a forbidden key
 // usage. A raw key usage extension in ExtraExtensions overrides
-// template.KeyUsage in x509.CreateCertificate.
-func checkMLDSATemplate(template *x509.Certificate) error {
+// template.KeyUsage in x509.CreateCertificate. A forbidden usage is an error
+// of the request, which has a key the profile does not suit.
+func checkMLDSATemplate(template *x509.Certificate, profile *CertProfile) error {
 	ku := template.KeyUsage
 	if ext := certutil.FindExtension(template.ExtraExtensions, oid.ExtensionKeyUsage); ext != nil {
 		var err error
 		ku, err = parseKeyUsage(ext.Value)
 		if err != nil {
-			return err
+			return profile.extensionError(oid.ExtensionKeyUsage, err)
 		}
 	}
-	return rejectMLDSAKeyUsage(ku)
+	return refused(rejectMLDSAKeyUsage(ku))
 }
 
 type policyInformation struct {

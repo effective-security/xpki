@@ -48,4 +48,8 @@
 // with the values:
 //
 //	data, err = csr.ExpandProfile(filename, data, os.LookupEnv)
+//
+// An error that the content of a request causes is ErrInvalidRequest for
+// errors.Is, here and in the authority package, and one of the key or of its
+// provider is not.
 package csr

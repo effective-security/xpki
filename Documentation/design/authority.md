@@ -91,6 +91,25 @@ sequenceDiagram
   another one.
 - **Validity is rejected, not adjusted** (XPKI-054), except for clipping
   to the issuer's `NotAfter`, which is the only safe adjustment.
+- **An error says whose it is, with one sentinel.** `csr.ErrInvalidRequest`
+  matches every error the request causes, in `csr` and in `authority`, and
+  never one of the key, its provider or the configuration
+  ([table](../../authority/README.md#errors-of-a-request)). The text is not
+  the contract: the same check, with the same words, applies to an extension of
+  the request and to one of the profile, so an error is marked where the
+  origin of the value is known (`refused`, `extensionError`), not where it is
+  detected. `x509.CreateCertificate` has one error for a value it cannot encode
+  and for a key that does not sign; `createError` then makes the certificate
+  again with a `tbsRecorder` in the place of the key, with and without the values
+  of the request. It is the request's error when only the first fails, so an
+  issuer or a profile that is at fault too is never hidden by a bad request.
+  An error of the certificate the issuer requests for its own OCSP responder
+  loses the mark (`notRequested`).
+- **The name of a profile in an error is a property of the profile.**
+  `CertProfile.DisplayName` replaces the registered name in the messages. The
+  alternative, a typed error with the profile and the reason, was not built: each
+  caller would take the error apart and write the message again, and lose the
+  context that the code in between added.
 - **Hash choices.** `supportedKeyHash` (SHA-1, SHA-256, SHA-384, SHA-512)
   precomputes `CertID` hashes for OCSP lookups, SHA-1 included because
   RFC 6960 clients send it. `SignProof` uses `keyInfo.Hash`, the hash

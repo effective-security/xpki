@@ -442,6 +442,10 @@ func (ca *Issuer) VerifyProof(data []byte, proof string) error {
 // certificate request with the specified profile. ctx bounds the signature
 // of the CA key (cryptoprov.BindContext): a KMS request or the wait for a
 // PKCS#11 session ends with it.
+//
+// An error that the request causes, such as a name the profile does not
+// allow, is csr.ErrInvalidRequest for errors.Is. One of the CA key, of the
+// issuer or of a profile that is not valid is not.
 func (ca *Issuer) Sign(ctx context.Context, raReq csr.SignRequest) (*x509.Certificate, []byte, error) {
 	profileName, profile, err := ca.requestProfile(raReq)
 	if err != nil {
@@ -458,7 +462,7 @@ func (ca *Issuer) requestProfile(raReq csr.SignRequest) (string, *CertProfile, e
 	}
 	profile := ca.Profile(name)
 	if profile == nil {
-		return "", nil, errors.New("unsupported profile: " + name)
+		return "", nil, refused(errors.New("unsupported profile: " + name))
 	}
 	return name, profile, nil
 }
@@ -473,15 +477,9 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 		return nil, nil, err
 	}
 
-	signedCertPEM, err := ca.sign(ctx, template)
+	crt, signedCertPEM, err := ca.sign(ctx, template, profile)
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
-	}
-	//logger.KV(xlog.DEBUG, "signed", string(signedCertPEM))
-
-	crt, err := certutil.ParseFromPEM(signedCertPEM)
-	if err != nil {
-		return nil, nil, err
 	}
 
 	// TODO: register issued cert
@@ -502,7 +500,8 @@ func (ca *Issuer) requestTemplate(raReq csr.SignRequest, profileName string, pro
 // certTemplate is requestTemplate for a CSR that is parsed.
 func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr.SignRequest, profileName string, profile *CertProfile) (*x509.Certificate, error) {
 	if !profile.allowsKeyAlgorithm(requesterCsrTemplate.PublicKeyAlgorithm) {
-		return nil, errors.Errorf("public key algorithm %s is not allowed by profile %s", requesterCsrTemplate.PublicKeyAlgorithm, profileName)
+		return nil, refused(errors.Errorf("public key algorithm %s is not allowed by profile %s",
+			requesterCsrTemplate.PublicKeyAlgorithm, profile.displayName(profileName)))
 	}
 
 	logger.KV(xlog.TRACE,
@@ -582,20 +581,20 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 	// If there is a whitelist, ensure that both the Common Name, SAN DNSNames and Emails match
 	if profile.AllowedNamesRegex != nil && safeTemplate.Subject.CommonName != "" {
 		if !profile.AllowedNamesRegex.Match([]byte(safeTemplate.Subject.CommonName)) {
-			return nil, errors.New("CommonName does not match allowed list: " + safeTemplate.Subject.CommonName)
+			return nil, refused(errors.New("CommonName does not match allowed list: " + safeTemplate.Subject.CommonName))
 		}
 	}
 	if profile.AllowedDNSRegex != nil {
 		for _, name := range safeTemplate.DNSNames {
 			if !profile.AllowedDNSRegex.Match([]byte(name)) {
-				return nil, errors.New("DNS Name does not match allowed list: " + name)
+				return nil, refused(errors.New("DNS Name does not match allowed list: " + name))
 			}
 		}
 	}
 	if profile.AllowedEmailRegex != nil {
 		for _, name := range safeTemplate.EmailAddresses {
 			if !profile.AllowedEmailRegex.Match([]byte(name)) {
-				return nil, errors.New("Email does not match allowed list: " + name)
+				return nil, refused(errors.New("Email does not match allowed list: " + name))
 			}
 		}
 	}
@@ -603,7 +602,7 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 		for _, u := range safeTemplate.URIs {
 			uri := u.String()
 			if !profile.AllowedURIRegex.Match([]byte(uri)) {
-				return nil, errors.New("URI does not match allowed list: " + uri)
+				return nil, refused(errors.New("URI does not match allowed list: " + uri))
 			}
 		}
 	}
@@ -663,7 +662,7 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 				)
 				continue
 			}
-			return nil, errors.Errorf("extension not allowed: %s", ext.ID.String())
+			return nil, refused(errors.Errorf("extension not allowed: %s", ext.ID.String()))
 		}
 		id := asn1.ObjectIdentifier(ext.ID)
 		if certutil.FindExtension(safeTemplate.ExtraExtensions, id) != nil {
@@ -677,7 +676,7 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 		}
 		raw, err := ext.GetValue()
 		if err != nil {
-			return nil, errors.WithStack(err)
+			return nil, refused(err)
 		}
 
 		safeTemplate.ExtraExtensions = append(safeTemplate.ExtraExtensions, pkix.Extension{
@@ -709,7 +708,7 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 				)
 				continue
 			}
-			return nil, errors.Errorf("extension not allowed: %s", ext.Id.String())
+			return nil, refused(errors.Errorf("extension not allowed: %s", ext.Id.String()))
 		}
 		csrExtensions = append(csrExtensions, ext)
 	}
@@ -741,8 +740,8 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 	// Rejected, not adjusted, as the validity rules are. This is the final
 	// template, so it covers a raw extension from the profile or the RA.
 	if safeTemplate.PublicKeyAlgorithm == x509.MLDSA {
-		if err := checkMLDSATemplate(&safeTemplate); err != nil {
-			return nil, errors.WithMessagef(err, "profile %s", profileName)
+		if err := checkMLDSATemplate(&safeTemplate, profile); err != nil {
+			return nil, errors.WithMessagef(err, "profile %s", profile.displayName(profileName))
 		}
 	}
 
@@ -758,7 +757,7 @@ func (ca *Issuer) parentOf(template *x509.Certificate) (*x509.Certificate, error
 	if ca.bundle == nil {
 		// self-signed
 		if !template.IsCA {
-			return nil, errors.New("CA template is not specified")
+			return nil, refused(errors.New("CA template is not specified"))
 		}
 		template.DNSNames = nil
 		template.EmailAddresses = nil
@@ -771,26 +770,32 @@ func (ca *Issuer) parentOf(template *x509.Certificate) (*x509.Certificate, error
 	if template.NotAfter.After(caCert.NotAfter) {
 		template.NotAfter = caCert.NotAfter
 		if !template.NotBefore.Before(template.NotAfter) {
-			return nil, errors.Errorf("certificate NotBefore %s is not before issuer NotAfter %s",
+			err := errors.Errorf("certificate NotBefore %s is not before issuer NotAfter %s",
 				template.NotBefore.UTC().Format(time.RFC3339),
 				caCert.NotAfter.UTC().Format(time.RFC3339))
+			if caCert.NotAfter.After(time.Now()) {
+				// another NotBefore works: the issuer has not expired
+				err = refused(err)
+			}
+			return nil, err
 		}
 	}
 
 	return caCert, nil
 }
 
-// sign signs template with the CA key under ctx; a nil bundle makes it a
-// self-signed CA certificate.
-func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate) ([]byte, error) {
+// sign signs template, made with profile, with the CA key under ctx, and
+// returns the certificate and its PEM; a nil bundle makes it a self-signed CA
+// certificate.
+func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate, profile *CertProfile) (*x509.Certificate, []byte, error) {
 	caCert, err := ca.parentOf(template)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	derBytes, err := x509.CreateCertificate(rand.Reader, template, caCert, template.PublicKey, cryptoprov.BindContext(ctx, ca.signer))
 	if err != nil {
-		return nil, errors.Wrap(err, "create certificate")
+		return nil, nil, ca.createError(errors.Wrap(err, "create certificate"), template, caCert, profile)
 	}
 
 	uris := make([]string, 0, len(template.URIs))
@@ -808,8 +813,12 @@ func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate) ([]byte,
 		"extensions", extensionsList(template),
 	)
 
-	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
-	return cert, nil
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
+	crt, err := certutil.ParseFromPEM(certPEM)
+	if err != nil {
+		return nil, nil, ca.createError(err, template, caCert, profile)
+	}
+	return crt, certPEM, nil
 }
 
 func extensionsList(crt *x509.Certificate) []string {
@@ -823,7 +832,8 @@ func extensionsList(crt *x509.Certificate) []string {
 func (ca *Issuer) fillTemplate(template *x509.Certificate, profile *CertProfile, notBefore, notAfter time.Time) error {
 	ski, err := computeSKI(template)
 	if err != nil {
-		return err
+		// the key is the one of the CSR
+		return refused(err)
 	}
 
 	/* for debugging
@@ -875,7 +885,7 @@ func (ca *Issuer) fillTemplate(template *x509.Certificate, profile *CertProfile,
 		// Do not include OCSP and CDP to delegated OCSP responder cert
 		isSigner, err := isOCSPSigningTemplate(template)
 		if err != nil {
-			return err
+			return profile.extensionError(oid.ExtensionExtendedKeyUsage, err)
 		}
 		isOCSPResponder = isSigner &&
 			(profile.OCSPNoCheck || certutil.HasOCSPNoCheck(template))
@@ -928,6 +938,8 @@ func effectiveBackdate(profile *CertProfile) time.Duration {
 // now minus backdate, NotAfter after NotBefore, and a lifetime no longer
 // than the profile expiry. A profile without expiry needs an explicit
 // NotAfter and has no lifetime bound; LoadConfig rejects such profiles.
+// Requested times that do not fit are an error of the request, and a profile
+// whose expiry gives no validity is not.
 func validityWindow(profile *CertProfile, now, notBefore, notAfter time.Time) (time.Time, time.Time, error) {
 	expiry := profile.Expiry.TimeDuration()
 	if expiry == 0 && notAfter.IsZero() {
@@ -938,21 +950,26 @@ func validityWindow(profile *CertProfile, now, notBefore, notAfter time.Time) (t
 	if notBefore.IsZero() {
 		notBefore = now.Round(time.Minute).Add(-backdate)
 	} else if earliest := now.Truncate(time.Minute).Add(-backdate); notBefore.Before(earliest) {
-		return time.Time{}, time.Time{}, errors.Errorf("NotBefore %s is earlier than allowed %s",
+		return time.Time{}, time.Time{}, refused(errors.Errorf("NotBefore %s is earlier than allowed %s",
 			notBefore.UTC().Format(time.RFC3339),
-			earliest.UTC().Format(time.RFC3339))
+			earliest.UTC().Format(time.RFC3339)))
 	}
-	if notAfter.IsZero() {
+	requested := !notAfter.IsZero()
+	if !requested {
 		notAfter = notBefore.Add(expiry)
 	}
 
 	if !notAfter.After(notBefore) {
-		return time.Time{}, time.Time{}, errors.Errorf("invalid validity: NotAfter %s is not after NotBefore %s",
+		err := errors.Errorf("invalid validity: NotAfter %s is not after NotBefore %s",
 			notAfter.UTC().Format(time.RFC3339),
 			notBefore.UTC().Format(time.RFC3339))
+		if requested {
+			err = refused(err)
+		}
+		return time.Time{}, time.Time{}, err
 	}
 	if lifetime := notAfter.Sub(notBefore); expiry > 0 && lifetime > expiry {
-		return time.Time{}, time.Time{}, errors.Errorf("validity %s exceeds profile expiry %s", lifetime, expiry)
+		return time.Time{}, time.Time{}, refused(errors.Errorf("validity %s exceeds profile expiry %s", lifetime, expiry))
 	}
 	return notBefore.UTC(), notAfter.UTC(), nil
 }

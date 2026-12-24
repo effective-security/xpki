@@ -56,7 +56,7 @@ var idnaProfile = idna.New(idna.MapForLookup(), idna.BidiRule(), idna.StrictDoma
 // "::ffff:10.0.0.1" duplicates "10.0.0.1"), URIs by their serialized form.
 //
 // Every invalid name is reported; the returned error joins them as
-// `invalid SAN "name": reason`.
+// `invalid SAN "name": reason`, and is an ErrInvalidRequest.
 func ParseSAN(names []string) (*SAN, error) {
 	san := &SAN{}
 	var errs []error
@@ -66,7 +66,7 @@ func ParseSAN(names []string) (*SAN, error) {
 		}
 	}
 	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, invalidRequest(errors.Join(errs...))
 	}
 	return san, nil
 }
@@ -121,7 +121,7 @@ func isSANExtension(ext pkix.Extension) bool {
 // duplicates in place, so names that are already classified, such as the
 // names of a parsed CSR, get the same validation as names given as strings
 // (XPKI-059). On error s is unchanged. The returned error joins every
-// invalid name as `invalid SAN "name": reason`.
+// invalid name as `invalid SAN "name": reason`, and is an ErrInvalidRequest.
 func (s *SAN) Validate() error {
 	if s == nil {
 		return nil
@@ -156,7 +156,7 @@ func (s *SAN) Validate() error {
 		}
 	}
 	if len(errs) > 0 {
-		return errors.Join(errs...)
+		return invalidRequest(errors.Join(errs...))
 	}
 	*s = *checked
 	return nil
