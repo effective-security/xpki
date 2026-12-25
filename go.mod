@@ -14,8 +14,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
 	github.com/aws/smithy-go v1.32.1
 	github.com/cockroachdb/errors v1.14.0
-	github.com/effective-security/metrics v0.10.165
-	github.com/effective-security/x v1.1.117
+	github.com/effective-security/metrics v0.10.166
+	github.com/effective-security/x v1.1.118
 	github.com/effective-security/xlog v1.0.72
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/golang-jwt/jwt/v5 v5.4.0
