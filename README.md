@@ -284,6 +284,65 @@ crypto, err := loader.Load("/etc/xpki/crypto.yaml")
 An application that keeps the three keys in its own configuration embeds
 `loader.CryptoConfig` and calls `loader.FromConfig`.
 
+### Register and use PKCS#11 HSM providers
+
+`cryptoprov` routes each token config to a backend loader using its
+`Manufacturer` field (looking it up in a process-global registry). Each
+built-in provider package self-registers its fixed name from `init()`:
+
+| Package | Registered `Manufacturer` |
+| --- | --- |
+| `crypto11` | `SoftHSM` |
+| `cryptoprov/awskmscrypto` | `AWSKMS` |
+| `cryptoprov/gcpkmscrypto` | `GCPKMS` |
+| `cryptoprov/inmemcrypto` | `inmem` |
+
+For a PKCS#11 HSM from any other vendor (for example `Utimaco` or `Thales`),
+the token config should use that vendor's name in `Manufacturer` (which is
+also used for provider identity and `pkcs11:` key URIs). Because `crypto11`
+only registers `SoftHSM` by default, you must map the vendor name to
+`crypto11.LoadProvider` in one of two ways:
+
+1. **Via configuration (`cryptoprov/loader`):** list the vendor name(s) in
+   `pkcs11_manufacturers`. `loader.FromConfig` (called by `loader.Load`)
+   registers them before loading `default` and `providers`.
+2. **In code:** call `loader.RegisterPKCS11("Utimaco", "Thales")` or
+   `cryptoprov.Register("Utimaco", crypto11.LoadProvider)` before calling
+   `cryptoprov.Load` / `cryptoprov.LoadProvider`.
+
+```json
+// /etc/xpki/utimaco.json
+{
+  "Manufacturer": "Utimaco",
+  "Path": "/opt/utimaco/lib/libcs_pkcs11_R3.so",
+  "TokenLabel": "my-hsm-token",
+  "Pin": "file:/etc/xpki/hsm_pin.txt"
+}
+```
+
+How `pkcs11_manufacturers` behaves:
+
+- **Omitted or empty:** only `SoftHSM` maps to `crypto11.LoadProvider`.
+  SoftHSM, AWS KMS, GCP KMS, and in-memory configs still load normally. Any
+  token config with another `Manufacturer` (for example `Utimaco`) fails
+  with `provider not registered: Utimaco` unless it was registered in code.
+- **Listed, but unused by `default` or `providers`:** no error occurs and
+  no PKCS#11 module (`.so`/`.dylib`) is opened or validated at load time.
+  The name is simply registered in the process-global registry and remains
+  available for later `cryptoprov.LoadProvider` / `cryptoprov.Load` calls.
+  (Listing `SoftHSM` is redundant but harmless.)
+- **Already registered name:** keeps its existing loader (`ErrDuplicateProvider`
+  is ignored and logged at debug level), so repeated or concurrent calls are
+  safe.
+- **Invalid name:** an empty string or any non-PKCS#11 built-in name
+  (`AWSKMS`, `GCPKMS`, `inmem`) fails before any name in the list is
+  registered and before any provider is loaded.
+- **Process-global scope:** registrations made during `FromConfig`/`Load`
+  stay in the registry even if loading a token config subsequently fails.
+- **Builds without PKCS#11 (`xpki_without_pkcs11` or `!cgo`):** registering
+  a vendor name still succeeds, and loading a token config with that name
+  fails with `cryptoprov.ErrProviderExcluded`.
+
 ### Load a KMS provider with credentials of its own
 
 A KMS provider authenticates as the process (the AWS SDK default chain, Google
