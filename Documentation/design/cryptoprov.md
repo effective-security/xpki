@@ -65,7 +65,7 @@ sequenceDiagram
     participant R as loader registry
     participant B as backend loader
     App->>L: Load(defaultCfg, [otherCfgs])
-    L->>L: LoadTokenConfig(file) (JSON by .json, TOML by .toml, else YAML; "" or "inmem" = in-memory)
+    L->>L: LoadTokenConfig(file) (JSON by .json, TOML by .toml, else YAML — "" or "inmem" = in-memory)
     L->>R: loaders[cfg.Manufacturer()]
     R-->>L: ProviderLoader
     L->>B: loader(cfg)
