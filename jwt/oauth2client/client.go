@@ -35,12 +35,16 @@ type Client struct {
 
 // New returns a Client for a copy of cfg. A PubKey that is not a PEM-encoded
 // RSA, ECDSA or ML-DSA public key, the types package jwt verifies with, is an
-// error.
+// error, and so is an AuthStyle that is not supported.
 func New(cfg *ClientConfig) (*Client, error) {
 	if cfg == nil {
 		return nil, errors.New("client config is nil")
 	}
 	cfg = cfg.clone()
+	if _, ok := cfg.AuthStyle.oauth2Style(); !ok {
+		return nil, errors.Errorf("OAuth client %q: unsupported auth_style %q: expected %q or %q",
+			cfg.ProviderID, cfg.AuthStyle, AuthStyleHeader, AuthStyleParams)
+	}
 	p := &Client{
 		cfg: cfg,
 	}
@@ -70,6 +74,19 @@ func (p *Client) Config() *ClientConfig {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.cfg.clone()
+}
+
+// Endpoint returns the authorization and token URLs of the provider with its
+// auth style, for the Endpoint of an oauth2.Config. With an AuthStyle in the
+// configuration, a token request that fails is sent once.
+func (p *Client) Endpoint() oauth2.Endpoint {
+	// New refused a style that is not supported
+	style, _ := p.cfg.AuthStyle.oauth2Style()
+	return oauth2.Endpoint{
+		AuthURL:   p.cfg.AuthURL,
+		TokenURL:  p.cfg.TokenURL,
+		AuthStyle: style,
+	}
 }
 
 // PublicKey returns the JWT issuer public key parsed from the PubKey setting
