@@ -4,6 +4,7 @@ package crypto11
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"slices"
 	"strconv"
@@ -162,8 +163,13 @@ func (m *tokenKeyManager) DestroyKey(ctx context.Context, keyID string) error {
 // created or destroyed between two pages can be repeated or missed. A key that
 // is destroyed while its page is read is left out, and one that is changed
 // meanwhile is read again. A token that is logged out meanwhile is an error,
-// so that it does not seem to have fewer keys, and so is a login while a page
-// after the first is read (XPKI-133).
+// so that it does not seem to have fewer keys (XPKI-133).
+//
+// A page token is valid for one login to the token, since the token may have
+// another search order after the next one. After a logout, and in another
+// process, it is a wrapped cryptoprov.ErrInvalidPageToken, and the listing has
+// to start again (XPKI-142).
+//
 // Attributes are read for the keys of the page only: ID, label, type and
 // class always, and usage and size with cryptoprov.KeyFieldMetadata. ctx is
 // checked between the batches of the search and between keys; a PKCS#11
@@ -306,8 +312,7 @@ func (lib *PKCS11Lib) listKeysOnSlot(ctx context.Context, slotID uint, req *cryp
 	defer func() {
 		_ = lib.Ctx.CloseSession(sh)
 	}()
-	loginSlot := lib.isLoginSlot(slotID)
-	if loginSlot {
+	if lib.isLoginSlot(slotID) {
 		state, err := lib.ops.state(sh)
 		if err != nil {
 			return nil, errors.WithMessagef(err, "GetSessionInfo on slot %d", slotID)
@@ -318,13 +323,18 @@ func (lib *PKCS11Lib) listKeysOnSlot(ctx context.Context, slotID uint, req *cryp
 			}
 		}
 	}
-	return lib.listKeysOnSession(ctx, sh, loginSlot, req, search, cursor.Offset)
+	return lib.listKeysOnSession(ctx, sh, slotID, req, search, cursor)
 }
 
 // maxListAttempts is how often a listing reads a key that changes while it is
 // read, searches again after another login, and finds a key that it cannot
 // read.
 const maxListAttempts = 3
+
+// maxListSearches is how often a listing searches for one page. Another
+// application that destroys the keys of the page each time, faster than they
+// are read, does not keep it going for ever.
+const maxListSearches = 32
 
 // errLoginChanged is the error of a search whose handles belong to an earlier
 // login. listKeysOnSession then searches again.
@@ -344,23 +354,34 @@ func (e *pageGoneError) Unwrap() error { return e.err }
 
 // tokenLogin is the login of a token as a session sees it.
 type tokenLogin struct {
-	// logins is the count of moduleLogins
-	logins uint64
+	slot *slotLogins
+	// count is the number of logins to the token
+	count uint64
 	// state is the CKS_* session state
 	state uint
 }
 
+// marker names the login in a page token.
+func (l tokenLogin) marker() string {
+	return fmt.Sprintf("%s.%d.%d", l.slot.epoch, l.count, l.state)
+}
+
 // currentLogin returns the login that the operations after the call run
 // under, for as long as sameLogin finds no other.
-func (lib *PKCS11Lib) currentLogin(session pkcs11.SessionHandle) (tokenLogin, error) {
+func (lib *PKCS11Lib) currentLogin(slotID uint, session pkcs11.SessionHandle) (tokenLogin, error) {
 	// the count before the state here, and after it in sameLogin: between a
 	// logged-in state and another one, a logout needs a login that is counted
-	logins := moduleLogins.count()
+	slot := lib.logins.slot(slotID)
+	count := slot.count()
 	state, err := lib.ops.state(session)
 	if err != nil {
 		return tokenLogin{}, errors.WithMessage(err, "GetSessionInfo")
 	}
-	return tokenLogin{logins: logins, state: state}, nil
+	return tokenLogin{
+		slot:  slot,
+		count: count,
+		state: state,
+	}, nil
 }
 
 // sameLogin returns errLoginChanged when the token was logged out, or in,
@@ -370,29 +391,30 @@ func (lib *PKCS11Lib) sameLogin(session pkcs11.SessionHandle, login tokenLogin) 
 	if err != nil {
 		return errors.WithMessage(err, "GetSessionInfo")
 	}
-	if state != login.state || moduleLogins.count() != login.logins {
+	if state != login.state || login.slot.count() != login.count {
 		return errors.WithStack(errLoginChanged)
 	}
 	return nil
 }
 
-// listKeysOnSession returns the page of the search that starts at offset in
-// the search order. loginSlot is set when the token has to be logged in.
+// listKeysOnSession returns the page of the search that starts at cursor, on
+// the session sh of slotID.
 //
-// The search of the first page is run again when the token was logged in to
-// meanwhile, since a logout makes the handles of all private keys invalid; on a
-// later page that is an error. A search is also run again when every key it
+// The search is run again when the token was logged in to meanwhile, since a
+// logout makes the handles of all private keys invalid, and when every key it
 // found was destroyed, so that the page has the keys that took their place.
-// A token that is logged out is an error: it would seem to have no keys.
-func (lib *PKCS11Lib) listKeysOnSession(ctx context.Context, sh pkcs11.SessionHandle, loginSlot bool, req *cryptoprov.ListKeysRequest, search *keySearch, offset int) (*cryptoprov.ListKeysResponse, error) {
-	loggedIn := loginSlot
+// A token that is logged out is an error: it would seem to have no keys. So is
+// a page token of another login: the token may have another search order since,
+// in which the offset is another place (XPKI-142).
+func (lib *PKCS11Lib) listKeysOnSession(ctx context.Context, sh pkcs11.SessionHandle, slotID uint, req *cryptoprov.ListKeysRequest, search *keySearch, cursor cryptoprov.PageCursor) (*cryptoprov.ListKeysResponse, error) {
+	loggedIn := lib.isLoginSlot(slotID)
 	var (
 		loginChanges int
 		unreadable   pkcs11.ObjectHandle
 		unreadCount  int
 	)
-	for {
-		login, err := lib.currentLogin(sh)
+	for searches := 1; ; searches++ {
+		login, err := lib.currentLogin(slotID, sh)
 		if err != nil {
 			return nil, err
 		}
@@ -403,19 +425,20 @@ func (lib *PKCS11Lib) listKeysOnSession(ctx context.Context, sh pkcs11.SessionHa
 		} else {
 			loggedIn = true
 		}
-		// the token may have another search order after a login, in which the
-		// offset is not the end of the pages before
-		if loginChanges == maxListAttempts || loginChanges > 0 && offset > 0 {
-			return nil, errors.WithStack(errLoginChanged)
+		if req.PageToken != "" && cursor.Marker != login.marker() {
+			return nil, errors.Wrap(cryptoprov.ErrInvalidPageToken, "the login to the token changed after the page before")
 		}
 
-		res, err := lib.listKeysWindow(ctx, sh, login, req, search, offset)
+		res, err := lib.listKeysWindow(ctx, sh, login, req, search, cursor.Offset)
 		var pageGone *pageGoneError
 		switch {
 		case err == nil:
 			return res, nil
 		case errors.Is(err, errLoginChanged):
 			loginChanges++
+			if loginChanges == maxListAttempts {
+				return nil, err
+			}
 		case errors.As(err, &pageGone):
 			// other keys each time are progress; the same one is a key
 			// that the token finds and does not let read
@@ -423,13 +446,13 @@ func (lib *PKCS11Lib) listKeysOnSession(ctx context.Context, sh pkcs11.SessionHa
 				unreadable, unreadCount = pageGone.first, 0
 			}
 			unreadCount++
-			if unreadCount == maxListAttempts {
+			if unreadCount == maxListAttempts || searches == maxListSearches {
 				return nil, pageGone.err
 			}
 		default:
 			return nil, err
 		}
-		logger.KV(xlog.DEBUG, "reason", "search_again", "offset", offset, "err", err)
+		logger.KV(xlog.DEBUG, "reason", "search_again", "offset", cursor.Offset, "err", err)
 	}
 }
 
@@ -488,7 +511,10 @@ func (lib *PKCS11Lib) listKeysWindow(ctx context.Context, sh pkcs11.SessionHandl
 	if examined < len(handles) || more {
 		// the next search does not find the keys that are gone, and has the
 		// others at positions that much lower
-		res.NextPageToken, err = cryptoprov.NewPageToken(req, cryptoprov.PageCursor{Offset: offset + examined - gone})
+		res.NextPageToken, err = cryptoprov.NewPageToken(req, cryptoprov.PageCursor{
+			Marker: login.marker(),
+			Offset: offset + examined - gone,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -705,7 +731,7 @@ func (lib *PKCS11Lib) objectGone(session pkcs11.SessionHandle, login tokenLogin,
 }
 
 func (lib *PKCS11Lib) keyInfoOnSession(session pkcs11.SessionHandle, slotID uint, keyID string, includePublic bool) (*cryptoprov.KeyInfo, error) {
-	login, err := lib.currentLogin(session)
+	login, err := lib.currentLogin(slotID, session)
 	if err != nil {
 		return nil, err
 	}

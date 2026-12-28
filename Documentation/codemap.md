@@ -646,7 +646,7 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
 | `excluded.go`, `excluded_*.go`            | The stub (`!cgo \|\| xpki_without_pkcs11`): `init()` registration, a `LoadProvider` that returns `cryptoprov.ErrProviderExcluded` with the manufacturer of the config, and a `ListModuleTokens` that returns it with the module path; `excludedReason` is `build tag xpki_without_pkcs11` in `excluded_tag.go` and `built without cgo` in `excluded_nocgo.go` |
 | `crypto11.go`                             | Sentinel errors (`errClosed` after Close), `PKCS11Lib`, `PKCS11Object`, `PKCS11PrivateKey`, `Close() error`                                                                                                                                                                                                                                                    |
 | `config.go`                               | `TokenConfig`, `Init` (module ref, `selectToken` by every configured serial/label, login session, unwind on error), `Option`/`WithMaxSessions`, `ConfigureFromFile`, `LoadTokenConfig`                                                                                                                                                                         |
-| `module.go`                               | Process-wide module registry matched by loader handle, else `moduleID`: `openModule`, `module.release` (last ref finalizes and unloads)                                                                                                                                                                                                                        |
+| `module.go`                               | Process-wide module registry matched by loader handle, else `moduleID`, with the logins to its tokens: `openModule`, `module.release` (last ref finalizes and unloads)                                                                                                                                                                                                                        |
 | `module_dl_unix.go`, `module_dl_other.go` | `loadedHandle` (cgo `dlopen`/`dlclose`, `-ldl` on Linux); 0 on non-unix                                                                                                                                                                                                                                                                                        |
 | `sessions.go`                             | `sessionPool` (bounded per slot), `withSession`, `withSessionCtx` (the borrow waits no longer than its context), `NewSession`, lifecycle guard (`acquirePool`/`enter`/`exit`), `sessionOps` test seam                                                                                                                                                          |
 | `provider.go`                             | `cryptoprov` glue: `init()` registration, `LoadProvider`, `Type` (`pkcs11`) and `Region` (`local`); the `KeyManager` (`ListKeys`, `KeyInfo`, `DestroyKey`) and `TokenManager` (`ListTokens`, `Token` returning a per-slot `tokenKeyManager`); `keySearch`/`newKeySearch` (filter to search template), `findObjectsWindow`, `keyInfoOfObject`, `readKeyDetails` (with `protectionAttributes` into `KeyInfo.Meta`), `setMeta`, the `keyAttributesRead` test hook        |
@@ -687,9 +687,10 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
   `CKR_OBJECT_HANDLE_INVALID`, `CKR_KEY_HANDLE_INVALID` or `errKeyNotFound`,
   while `C_GetSessionInfo`
   reports a public session, since private objects are invisible without a
-  login; or the login generation advanced during the callback because
-  another caller re-logged in) triggers `relogin` (a no-op when the
-  generation advanced) and one retry. Only the slot `Init` selected is
+  login) triggers `relogin` (a no-op when the generation advanced) and one
+  retry. When the token was logged in to during the callback, by another
+  caller or another `PKCS11Lib` (`slotLogins`), such a failure costs the retry
+  only, on every slot (XPKI-143). Only the slot `Init` selected is
   logged in again (`isLoginSlot`); a `CKR_USER_NOT_LOGGED_IN` from a still
   logged-in token (`CKA_ALWAYS_AUTHENTICATE` keys) or from another slot is
   returned as is. Device errors only discard the session, so the re-login
@@ -803,21 +804,26 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
   read (`CKR_BUFFER_TOO_SMALL`) is read again, at most `maxListAttempts` (3)
   times in all; every other error fails the call. A logout makes every handle
   invalid too, so a search belongs to one login (`currentLogin`, `sameLogin`):
-  the session state and `moduleLogins` (`sessions.go`), which counts the logins
-  of every `PKCS11Lib` of the process that changed the state of a token, and
-  whose `count` waits for a `C_Login` that has started. It is checked after the
-  search and after a read of a key that is gone. When it changed, the first
-  page is searched again, at most 3 times in all, and a later page fails with
-  `errLoginChanged`, since the search order may be another one. A token that is
+  the session state and the count of `slotLogins`. It is checked after the
+  search and after a read of a key that is gone. When it changed, the page is
+  searched again, at most 3 times in all (`errLoginChanged`). A token that is
   logged out fails the call with `CKR_USER_NOT_LOGGED_IN`. `KeyInfo` has the
-  same check before it takes a key for destroyed (`objectGone`). A login
-  that the application makes with `PKCS11Lib.Ctx` is not counted. The page
-  token does not count a key that is gone, since the next search does not find
-  it. A page whose keys are all gone is searched again in the same call
+  same check before it takes a key for destroyed (`objectGone`). The page token
+  does not count a key that is gone, since the next search does not find it. A
+  page whose keys are all gone is searched again in the same call
   (`pageGoneError`), and fails when the same key is found and not readable 3
-  times. A token that finds such a key among others can repeat a key on the
-  next page (XPKI-133). A logout between two pages can miss or repeat a key
-  (XPKI-142).
+  times, or after `maxListSearches` (32) searches. A token that finds such a key
+  among others can repeat a key on the next page (XPKI-133). The page token
+  names its login (`tokenLogin.marker` in `PageCursor.Marker`), since the search
+  order may be another one after the next login; under another login, and in
+  another process, it is `ErrInvalidPageToken` (XPKI-142).
+- Logins (`moduleLogins`, `slotLogins` in `sessions.go`): the logins to a token
+  that changed its state are counted by slot, on the `module`, so every
+  `PKCS11Lib` on it shares them. `PKCS11Lib.login` is the only way to `C_Login`;
+  a login that the application makes with `PKCS11Lib.Ctx` is not counted.
+  `count` waits for a `C_Login` that has started, and is read after the session
+  state: then a logout shows in one of the two. The random `epoch` tells the
+  counts of another process, or of the module loaded again, apart.
 - `GenerateKey` sets both usage permissions of an RSA key explicitly
   (`CKA_SIGN`/`CKA_VERIFY` and `CKA_DECRYPT`/`CKA_ENCRYPT`, the one not asked
   for to false): SoftHSM defaults both to true, which made every v1 key

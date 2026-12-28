@@ -302,7 +302,11 @@ func TestListKeysOnToken(t *testing.T) {
 		beyond := cryptoprov.ListKeysRequest{
 			Filter: cryptoprov.KeyFilter{Label: prefix + "same"},
 		}
-		beyond.PageToken, err = cryptoprov.NewPageToken(&beyond, cryptoprov.PageCursor{Offset: 100})
+		beyond.PageToken = first.NextPageToken
+		cursor, err := cryptoprov.ParsePageToken(&beyond)
+		require.NoError(t, err)
+		cursor.Offset = 100
+		beyond.PageToken, err = cryptoprov.NewPageToken(&beyond, cursor)
 		require.NoError(t, err)
 		resp, err = lib.ListKeys(ctx, &beyond)
 		require.NoError(t, err)

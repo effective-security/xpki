@@ -4,8 +4,10 @@ package crypto11
 
 import (
 	"context"
+	"crypto/rand"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xlog"
@@ -62,35 +64,70 @@ type sessionOps struct {
 	attributes func(session pkcs11.SessionHandle, object pkcs11.ObjectHandle, template []*pkcs11.Attribute) ([]*pkcs11.Attribute, error)
 }
 
-// moduleLogins counts the logins of every PKCS11Lib of the process, since the
-// sessions of all of them share the login state of a token. A login that the
-// application makes with PKCS11Lib.Ctx is not counted.
-var moduleLogins loginCounter
+// moduleLogins has the logins of a module by slot. Every PKCS11Lib on the
+// module shares it, as their sessions share the login state of a token. A login
+// that the application makes with PKCS11Lib.Ctx is not counted.
+type moduleLogins struct {
+	mu    sync.Mutex
+	slots map[uint]*slotLogins
+}
 
-// loginCounter counts the logins that changed the state of a token.
-type loginCounter struct {
+// slot returns the logins to the token in the slot.
+func (m *moduleLogins) slot(slotID uint) *slotLogins {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.slots[slotID]
+	if !ok {
+		l = &slotLogins{epoch: rand.Text()}
+		if m.slots == nil {
+			m.slots = map[uint]*slotLogins{}
+		}
+		m.slots[slotID] = l
+	}
+	return l
+}
+
+// slotLogins counts the logins that changed the state of a token.
+type slotLogins struct {
+	// epoch is random: it tells the counts of another process, or of the module
+	// loaded again, from these
+	epoch string
+
 	mu sync.Mutex
-	n  uint64
+	n  atomic.Uint64
 }
 
 // login runs f, a C_Login, and counts it when it succeeds. A login that fails,
 // also because the token is logged in to, changes nothing.
-func (c *loginCounter) login(f func() error) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (l *slotLogins) login(f func() error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	err := f()
 	if err == nil {
-		c.n++
+		l.n.Add(1)
 	}
 	return err
 }
 
 // count returns the number of logins. It waits for a login that has started,
 // so there is none that the token has made and count does not have.
-func (c *loginCounter) count() uint64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.n
+func (l *slotLogins) count() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.n.Load()
+}
+
+// atLeast returns the number of logins without waiting for one that has
+// started, which the token may have made already.
+func (l *slotLogins) atLeast() uint64 {
+	return l.n.Load()
+}
+
+// login logs the session on slotID in with the PIN of the configuration.
+func (lib *PKCS11Lib) login(slotID uint, session pkcs11.SessionHandle) error {
+	return lib.logins.slot(slotID).login(func() error {
+		return lib.ops.login(session, lib.Config.Pin())
+	})
 }
 
 func ctxSessionOps(ctx *pkcs11.Ctx) sessionOps {
@@ -100,9 +137,7 @@ func ctxSessionOps(ctx *pkcs11.Ctx) sessionOps {
 		},
 		close: ctx.CloseSession,
 		login: func(session pkcs11.SessionHandle, pin string) error {
-			return moduleLogins.login(func() error {
-				return ctx.Login(session, pkcs11.CKU_USER, pin)
-			})
+			return ctx.Login(session, pkcs11.CKU_USER, pin)
 		},
 		state: func(session pkcs11.SessionHandle) (uint, error) {
 			info, err := ctx.GetSessionInfo(session)
@@ -361,10 +396,11 @@ func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error) {
 // CKR_USER_NOT_LOGGED_IN, CKR_OBJECT_HANDLE_INVALID, CKR_KEY_HANDLE_INVALID
 // or errKeyNotFound,
 // since a private object is invisible and its handles invalid without a
-// login) and the session state is a public one, or when another caller
-// logged in again while f ran (the login generation advanced), in which
-// case f is simply run again. Only the slot selected by Init is logged in;
-// on another slot the error is returned. Any other error, and the error of
+// login) and the session state is a public one, or when another caller,
+// or another PKCS11Lib of the process, logged in to the token while f ran, in
+// which case f is simply run again (XPKI-143). Only the slot selected by Init
+// is logged in here; on another slot that no one logged in to meanwhile the
+// error is returned. Any other error, and the error of
 // the last attempt, is returned as is. f must therefore be safe to run
 // again after such a failure, which leaves no PKCS#11 operation active; a
 // callback that has already changed the token returns its error wrapped by
@@ -390,13 +426,15 @@ func (lib *PKCS11Lib) withSessionCtx(ctx context.Context, slot uint, f func(sess
 	defer lib.exit()
 
 	loginSlot := lib.isLoginSlot(slot)
+	logins := lib.logins.slot(slot)
 	var retriedStale, retriedLogin bool
 	for {
-		gen := lib.loginGen.Load()
+		gen, before := lib.loginGen.Load(), logins.atLeast()
 		reused, loggedOut, err := lib.runOnPooledSession(ctx, pool, loginSlot, f)
-		// a re-login by another caller during f explains a login-sensitive
-		// failure as well as a public session state does
-		reloggedIn := loginSlot && lib.loginGen.Load() != gen && loginSensitiveError(err)
+		// a login by another caller, or another PKCS11Lib, during f explains a
+		// login-sensitive failure as well as a public session state does. It is
+		// read after the state, so that one of the two shows a logout (XPKI-143)
+		reloggedIn := loginSensitiveError(err) && logins.count() != before
 		var nr *noRetryError
 		switch {
 		case err == nil:
@@ -412,9 +450,11 @@ func (lib *PKCS11Lib) withSessionCtx(ctx context.Context, slot uint, f func(sess
 		case !retriedLogin && (loggedOut || reloggedIn):
 			retriedLogin = true
 			logger.KV(xlog.DEBUG, "reason", "not_logged_in", "slot", slot, "err", err)
-			// a no-op when the generation advanced meanwhile
-			if rerr := lib.relogin(gen); rerr != nil {
-				return errors.WithMessagef(rerr, "re-login after %v", err)
+			if loggedOut {
+				// a no-op when the generation advanced meanwhile
+				if rerr := lib.relogin(gen); rerr != nil {
+					return errors.WithMessagef(rerr, "re-login after %v", err)
+				}
 			}
 		default:
 			return err
@@ -549,7 +589,7 @@ func (lib *PKCS11Lib) relogin(observed uint64) error {
 	if err != nil {
 		return errors.WithMessagef(err, "open login session on slot %d", slot)
 	}
-	err = lib.ops.login(session, lib.Config.Pin())
+	err = lib.login(slot, session)
 	if err != nil && !errors.Is(err, pkcs11.Error(pkcs11.CKR_USER_ALREADY_LOGGED_IN)) {
 		if cerr := lib.ops.close(session); cerr != nil {
 			logger.KV(xlog.DEBUG, "reason", "close_login_session", "slot", slot, "err", cerr)

@@ -291,7 +291,7 @@ var ErrDuplicateProvider = errors.New("duplicate provider")
 var ErrInvalidCredentials = errors.New("invalid provider credentials")
 ```
 
-<a name="ErrInvalidPageToken"></a>ErrInvalidPageToken is the cause of the error ListKeys returns for a ListKeysRequest.PageToken that is malformed or was issued for another Filter or Fields.
+<a name="ErrInvalidPageToken"></a>ErrInvalidPageToken is the cause of the error ListKeys returns for a ListKeysRequest.PageToken that is malformed, was issued for another Filter or Fields, or names a place in the listing that the provider no longer knows, such as one of a PKCS\#11 token that was logged out since. The listing then has to start again without a PageToken.
 
 ```go
 var ErrInvalidPageToken = errors.New("invalid page token")
@@ -352,7 +352,7 @@ var ErrTokenNotFound = errors.New("token not found")
 ```
 
 <a name="AllKeys"></a>
-## func [AllKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L550>)
+## func [AllKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L552>)
 
 ```go
 func AllKeys(ctx context.Context, km KeyManager, req *ListKeysRequest) iter.Seq2[*KeyInfo, error]
@@ -394,7 +394,7 @@ func DecryptContext(ctx context.Context, decrypter crypto.Decrypter, rand io.Rea
 DecryptContext decrypts ciphertext with decrypter under ctx. A ContextDecrypter gets ctx through DecryptContext; any other decrypter is called through Decrypt after ctx is checked.
 
 <a name="ECDSACurve"></a>
-## func [ECDSACurve](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L661>)
+## func [ECDSACurve](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L663>)
 
 ```go
 func ECDSACurve(size int) (elliptic.Curve, error)
@@ -495,7 +495,7 @@ func MarkError(err, sentinel error) error
 MarkError returns err with sentinel as an additional identity: errors.Is\(result, sentinel\) is true, with the standard library as with cockroachdb/errors, the message is that of err, and errors.As still finds the causes of err. A provider uses it to report a backend error, such as the "not found" of a KMS, as ErrKeyNotFound without losing the service error. A nil err stays nil.
 
 <a name="NewPageToken"></a>
-## func [NewPageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L472>)
+## func [NewPageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L474>)
 
 ```go
 func NewPageToken(req *ListKeysRequest, cursor PageCursor) (string, error)
@@ -981,7 +981,7 @@ func (c *GCPCredentials) Validate() error
 Validate checks that c is a service account key, a service account to impersonate, or both. The provider checks the content of the key.
 
 <a name="GenerateKeyRequest"></a>
-## type [GenerateKeyRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L591-L608>)
+## type [GenerateKeyRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L593-L610>)
 
 GenerateKeyRequest asks KeyGenerator.GenerateKey for a new key.
 
@@ -1007,7 +1007,7 @@ type GenerateKeyRequest struct {
 ```
 
 <a name="GenerateKeyRequest.KeyUsage"></a>
-### func \(\*GenerateKeyRequest\) [KeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L612>)
+### func \(\*GenerateKeyRequest\) [KeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L614>)
 
 ```go
 func (r *GenerateKeyRequest) KeyUsage() KeyUsage
@@ -1016,7 +1016,7 @@ func (r *GenerateKeyRequest) KeyUsage() KeyUsage
 KeyUsage returns the usage of the key to create: Usage, or KeyUsageSign when it is zero.
 
 <a name="GenerateKeyRequest.Validate"></a>
-### func \(\*GenerateKeyRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L624>)
+### func \(\*GenerateKeyRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L626>)
 
 ```go
 func (r *GenerateKeyRequest) Validate() error
@@ -1025,7 +1025,7 @@ func (r *GenerateKeyRequest) Validate() error
 Validate reports a request no provider can serve: an unknown type, a size the type does not have, or a usage the type cannot have \(only an RSA key encrypts\). It does not know what a backend offers: a provider answers a valid request it cannot serve with ErrNotSupported. Providers call it before any request to their backend.
 
 <a name="KeyFields"></a>
-## type [KeyFields](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L142>)
+## type [KeyFields](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L144>)
 
 KeyFields selects the groups of KeyInfo fields a call fills. ID and Name are always filled.
 
@@ -1054,7 +1054,7 @@ const (
 ```
 
 <a name="KeyFields.Has"></a>
-### func \(KeyFields\) [Has](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L164>)
+### func \(KeyFields\) [Has](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L166>)
 
 ```go
 func (f KeyFields) Has(v KeyFields) bool
@@ -1063,7 +1063,7 @@ func (f KeyFields) Has(v KeyFields) bool
 Has reports whether f selects every group of v.
 
 <a name="KeyFields.Validate"></a>
-### func \(KeyFields\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L170>)
+### func \(KeyFields\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L172>)
 
 ```go
 func (f KeyFields) Validate() error
@@ -1072,7 +1072,7 @@ func (f KeyFields) Validate() error
 Validate reports a mask with a group this version does not know, which a provider must not silently ignore.
 
 <a name="KeyFilter"></a>
-## type [KeyFilter](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L287-L301>)
+## type [KeyFilter](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L289-L303>)
 
 KeyFilter keeps the keys that pass every condition that is set; the zero filter keeps every key the backend lists.
 
@@ -1095,7 +1095,7 @@ type KeyFilter struct {
 ```
 
 <a name="KeyFilter.Fields"></a>
-### func \(\*KeyFilter\) [Fields](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L311>)
+### func \(\*KeyFilter\) [Fields](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L313>)
 
 ```go
 func (f *KeyFilter) Fields() KeyFields
@@ -1104,7 +1104,7 @@ func (f *KeyFilter) Fields() KeyFields
 Fields returns the KeyInfo groups Match reads for the conditions that are set, which a provider has to fill before it can evaluate the filter itself.
 
 <a name="KeyFilter.IsZero"></a>
-### func \(\*KeyFilter\) [IsZero](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L304>)
+### func \(\*KeyFilter\) [IsZero](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L306>)
 
 ```go
 func (f *KeyFilter) IsZero() bool
@@ -1113,7 +1113,7 @@ func (f *KeyFilter) IsZero() bool
 IsZero reports whether the filter has no condition.
 
 <a name="KeyFilter.Match"></a>
-### func \(\*KeyFilter\) [Match](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L327>)
+### func \(\*KeyFilter\) [Match](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L329>)
 
 ```go
 func (f *KeyFilter) Match(key *KeyInfo) bool
@@ -1149,7 +1149,7 @@ type KeyGenerator interface {
 ```
 
 <a name="KeyInfo"></a>
-## type [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L202-L259>)
+## type [KeyInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L204-L261>)
 
 KeyInfo describes a key. A call fills ID and Name, the groups its KeyFields select and whatever else the provider has without another request; a field that was neither selected nor free is zero. The design document Documentation/design/keymanager.md has the source of each field per provider.
 
@@ -1241,7 +1241,7 @@ type KeyManager interface {
 ```
 
 <a name="KeyState"></a>
-## type [KeyState](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L103>)
+## type [KeyState](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L105>)
 
 KeyState is the state of a key, or of the key version a KeyInfo describes.
 
@@ -1271,7 +1271,7 @@ const (
 ```
 
 <a name="ParseKeyState"></a>
-### func [ParseKeyState](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L132>)
+### func [ParseKeyState](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L134>)
 
 ```go
 func ParseKeyState(s string) (KeyState, error)
@@ -1280,7 +1280,7 @@ func ParseKeyState(s string) (KeyState, error)
 ParseKeyState parses a KeyState, case\-insensitively.
 
 <a name="KeyUsage"></a>
-## type [KeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L55>)
+## type [KeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L57>)
 
 KeyUsage is a set of the operations a key is for. The values are those of csr.KeyPurpose, so KeyUsage\(csr.SigningKey\) is KeyUsageSign.
 
@@ -1300,7 +1300,7 @@ const (
 ```
 
 <a name="ParseKeyUsage"></a>
-### func [ParseKeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L86>)
+### func [ParseKeyUsage](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L88>)
 
 ```go
 func ParseKeyUsage(s string) (KeyUsage, error)
@@ -1309,7 +1309,7 @@ func ParseKeyUsage(s string) (KeyUsage, error)
 ParseKeyUsage parses the String form of a KeyUsage: "sign", "encrypt" or both separated by a comma, case\-insensitively. An empty string is no usage.
 
 <a name="KeyUsage.Has"></a>
-### func \(KeyUsage\) [Has](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L68>)
+### func \(KeyUsage\) [Has](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L70>)
 
 ```go
 func (u KeyUsage) Has(v KeyUsage) bool
@@ -1318,7 +1318,7 @@ func (u KeyUsage) Has(v KeyUsage) bool
 Has reports whether u includes every usage of v.
 
 <a name="KeyUsage.String"></a>
-### func \(KeyUsage\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L73>)
+### func \(KeyUsage\) [String](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L75>)
 
 ```go
 func (u KeyUsage) String() string
@@ -1327,7 +1327,7 @@ func (u KeyUsage) String() string
 String returns "sign", "encrypt", "sign,encrypt", or "" for no usage.
 
 <a name="ListKeysRequest"></a>
-## type [ListKeysRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L371-L383>)
+## type [ListKeysRequest](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L373-L385>)
 
 ListKeysRequest asks KeyManager.ListKeys for one page of keys.
 
@@ -1348,7 +1348,7 @@ type ListKeysRequest struct {
 ```
 
 <a name="ListKeysRequest.Limit"></a>
-### func \(\*ListKeysRequest\) [Limit](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L407>)
+### func \(\*ListKeysRequest\) [Limit](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L409>)
 
 ```go
 func (r *ListKeysRequest) Limit(defaultSize int) int
@@ -1357,7 +1357,7 @@ func (r *ListKeysRequest) Limit(defaultSize int) int
 Limit returns the number of keys a page of the request holds at most: PageSize, defaultSize \(or DefaultPageSize\) when it is zero, and never more than MaxPageSize.
 
 <a name="ListKeysRequest.Validate"></a>
-### func \(\*ListKeysRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L388>)
+### func \(\*ListKeysRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L390>)
 
 ```go
 func (r *ListKeysRequest) Validate() error
@@ -1366,7 +1366,7 @@ func (r *ListKeysRequest) Validate() error
 Validate reports a request no provider accepts: a negative page size, a field mask that asks a listing for the public key or has unknown groups, or an invalid filter. The page token is checked by the provider it is for.
 
 <a name="ListKeysResponse"></a>
-## type [ListKeysResponse](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L419-L426>)
+## type [ListKeysResponse](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L421-L428>)
 
 ListKeysResponse is one page of a listing.
 
@@ -1382,7 +1382,7 @@ type ListKeysResponse struct {
 ```
 
 <a name="PageKeys"></a>
-### func [PageKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L509>)
+### func [PageKeys](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L511>)
 
 ```go
 func PageKeys(req *ListKeysRequest, keys []KeyInfo) (*ListKeysResponse, error)
@@ -1391,7 +1391,7 @@ func PageKeys(req *ListKeysRequest, keys []KeyInfo) (*ListKeysResponse, error)
 PageKeys answers req from keys, the complete list of a provider that holds its keys in memory, in a stable order: it validates the request, skips the candidates the page token has passed, applies the filter and returns at most a page with the token of the next one. Every key must have the groups the filter reads; the keys are returned as they are, whatever req.Fields selects. The token is an offset in keys, so a key added or removed between two pages can be repeated or missed.
 
 <a name="PageCursor"></a>
-## type [PageCursor](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L431-L441>)
+## type [PageCursor](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L433-L443>)
 
 PageCursor is where a listing resumes. A provider keeps it in ListKeysResponse.NextPageToken with NewPageToken and reads it back from the next request with ParsePageToken; callers treat the token as opaque.
 
@@ -1410,7 +1410,7 @@ type PageCursor struct {
 ```
 
 <a name="ParsePageToken"></a>
-### func [ParsePageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L484>)
+### func [ParsePageToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L486>)
 
 ```go
 func ParsePageToken(req *ListKeysRequest) (PageCursor, error)
@@ -1651,7 +1651,7 @@ func ParseTokenURI(uri string) (TokenConfig, error)
 ParseTokenURI parses a PKCS \#11 URI \(RFC 7512\) into a token configuration. The path attributes manufacturer, model, token and serial select the token; the query attributes module\-name, module\-path, pin\-value and pin\-source \(a file: URI whose content, trimmed, is the PIN\) set the library and the PIN. module\-path overrides module\-name when both are present. The query attributes are also accepted in the path, as this package did before XPKI\-027, but not in both places, and a URI with both pin\-source and pin\-value is refused \(RFC 7512 §2.4\). Manufacturer and model are trimmed. Errors never contain a pin\-value.
 
 <a name="TokenInfo"></a>
-## type [TokenInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L179-L195>)
+## type [TokenInfo](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L181-L197>)
 
 TokenInfo describes a token of a provider with several stores, which is a PKCS\#11 module with its slots.
 

@@ -457,17 +457,26 @@ another application destroyed one key of the page after the search had found it
   the third read is returned.
 - **A logout does not look like destroyed keys.** Every private key looks destroyed
   after one. When a `PKCS11Lib` of the process logged in to the token meanwhile,
-  the first page is read again, up to three times in all, and a later page is an
-  error: start the listing again. A token that is logged out is
-  `CKR_USER_NOT_LOGGED_IN`. A logout just before the search gave an empty page
+  the first page is read again, up to three times in all. A token that is logged
+  out is `CKR_USER_NOT_LOGGED_IN`. A logout just before the search gave an empty page
   without an error, and no longer does. A login that an application makes with
   `PKCS11Lib.Ctx` itself is not seen.
 - **Every other error of the token** still fails the listing.
 - **`KeyInfo`** of a key that is destroyed after it was found is
   `cryptoprov.ErrKeyNotFound`, not the error of the token.
 
-A logout between two pages of a listing can still miss one key and repeat
-another. That is not new, and is open (XPKI-142).
+- **A page token is valid for one login to the token (XPKI-142).** A token may
+  search its keys in another order after a logout and the next login, as SoftHSM
+  does, and a listing then missed one key and repeated another. `ListKeys` now
+  returns `cryptoprov.ErrInvalidPageToken` for a page token from before the
+  login, and for one of another process.
+
+### Operations during a login to a PKCS#11 token
+
+An operation of `crypto11` that failed because the token was logged out was not run
+again, and returned the error of the token, when another `PKCS11Lib` of the process,
+or another operation, logged in to the token at that moment (XPKI-143). It is now
+run again once, as after a login of its own.
 
 ### Fixes of configuration files
 
@@ -669,7 +678,11 @@ a release candidate: move the pin to 4.0.0 when it is released.
 ## Client changes
 
 - An application that uses the providers of this module changes nothing, unless one
-  of the next four points is about it.
+  of the next five points is about it.
+- **An application that keeps the page token of a PKCS#11 listing** has to start the
+  listing again, without a `PageToken`, when `ListKeys` returns
+  `cryptoprov.ErrInvalidPageToken`: after a logout of the token, and in another
+  process. `AllKeys` returns the error too.
 - **An application that uses an AWS KMS provider, or a signer from it, after
   `Close`** gets `awskmscrypto.ErrClosed`. Close it when the last signer is no
   longer used. `Close` now also waits for the operations in flight, so do not call

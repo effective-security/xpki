@@ -381,10 +381,11 @@ func TestListKeys_DuringRelogin(t *testing.T) {
 		}
 		return nil
 	}
+	// the listing waits for the login
+	time.AfterFunc(testBlocked, func() { close(release) })
 	res, err := lib.ListKeys(t.Context(), &req)
-	close(release)
-	require.NoError(t, <-relogin)
 	require.True(t, started)
+	require.NoError(t, <-relogin)
 	require.NoError(t, err)
 	assert.Len(t, res.Keys, len(ids))
 	assert.Empty(t, res.NextPageToken)
@@ -397,7 +398,7 @@ func TestListKeys_LoginNeverSettles(t *testing.T) {
 	lib, req, _, _ := newListLib(t, 1)
 	state := lib.ops.state
 	lib.ops.state = func(session pkcs11.SessionHandle) (uint, error) {
-		require.NoError(t, moduleLogins.login(func() error { return nil }))
+		require.NoError(t, lib.logins.slot(lib.Slot.id).login(func() error { return nil }))
 		return state(session)
 	}
 	res, err := lib.ListKeys(t.Context(), &req)
@@ -415,7 +416,7 @@ func TestListKeys_LoginOnLaterPage(t *testing.T) {
 		loginAgain bool
 		want       error
 	}{
-		{name: "logged in again", loginAgain: true, want: errLoginChanged},
+		{name: "logged in again", loginAgain: true, want: cryptoprov.ErrInvalidPageToken},
 		{name: "logged out", want: errNotLoggedIn},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -451,9 +452,9 @@ func TestListKeys_LoginOnLaterPage(t *testing.T) {
 
 // A login counts when it changed the state of the token, and count waits for
 // one that has started.
-func TestLoginCounter(t *testing.T) {
+func TestSlotLogins(t *testing.T) {
 	t.Parallel()
-	var c loginCounter
+	var c slotLogins
 	require.NoError(t, c.login(func() error { return nil }))
 	assert.Equal(t, uint64(1), c.count())
 	loggedIn := pkcs11.Error(pkcs11.CKR_USER_ALREADY_LOGGED_IN)
@@ -476,6 +477,7 @@ func TestLoginCounter(t *testing.T) {
 		assert.Fail(t, "count returned during a login", "%d", n)
 	case <-time.After(testBlocked):
 	}
+	assert.Equal(t, uint64(1), c.atLeast(), "does not wait")
 	close(release)
 	require.NoError(t, <-done)
 	assert.Equal(t, uint64(2), <-counted)
@@ -501,7 +503,8 @@ func TestKeyInfo_DestroyedMeanwhile(t *testing.T) {
 }
 
 // KeyInfo does not take a key for destroyed when the token was logged out, and
-// in again by another PKCS11Lib, after the key was found.
+// in again by another PKCS11Lib, after the key was found: it reads the key
+// again.
 func TestKeyInfo_LoginMeanwhile(t *testing.T) {
 	requireP11(t)
 	lib, _, ids, before := newListLib(t, 1)
@@ -511,11 +514,36 @@ func TestKeyInfo_LoginMeanwhile(t *testing.T) {
 		require.NoError(t, lib.Ctx.Logout(lib.Session))
 		return other.relogin(other.loginGen.Load())
 	}
-	_, err := lib.KeyInfo(t.Context(), ids[0], 0)
-	require.ErrorIs(t, err, errObjectGone)
-	assert.NotErrorIs(t, err, cryptoprov.ErrKeyNotFound)
-
 	key, err := lib.KeyInfo(t.Context(), ids[0], 0)
 	require.NoError(t, err)
 	assert.Equal(t, ids[0], key.ID)
+}
+
+// A login to another token does not concern a listing, and a page token does
+// not pass for one of the module loaded again.
+func TestModuleLogins(t *testing.T) {
+	t.Parallel()
+	var logins, reloaded moduleLogins
+	lib, _ := newFakeLib(1)
+	lib.logins = &logins
+	session, err := lib.ops.open(testSlot)
+	require.NoError(t, err)
+	login, err := lib.currentLogin(testSlot, session)
+	require.NoError(t, err)
+
+	require.NoError(t, logins.slot(testSlot+1).login(func() error { return nil }))
+	require.NoError(t, lib.sameLogin(session, login))
+
+	other := tokenLogin{
+		slot:  reloaded.slot(testSlot),
+		count: login.count,
+		state: login.state,
+	}
+	assert.NotEqual(t, login.marker(), other.marker())
+	loggedOut := login
+	loggedOut.state = pkcs11.CKS_RO_PUBLIC_SESSION
+	assert.NotEqual(t, login.marker(), loggedOut.marker(), "a logout is not counted")
+
+	require.NoError(t, logins.slot(testSlot).login(func() error { return nil }))
+	require.ErrorIs(t, lib.sameLogin(session, login), errLoginChanged)
 }
