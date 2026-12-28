@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/pem"
 	"io"
 	"sync"
@@ -183,6 +184,55 @@ func TestPreparedCertificateOwnsRequest(t *testing.T) {
 	crt, _, err := prepared.Sign(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, want, crt.RawTBSCertificate)
+}
+
+// bufferContent is the value of an extension that gives its own buffer away.
+type bufferContent []byte
+
+// MarshalDER returns the buffer and not a copy.
+func (c *bufferContent) MarshalDER() ([]byte, error) {
+	return *c, nil
+}
+
+// UnmarshalDER keeps a copy of the value.
+func (c *bufferContent) UnmarshalDER(der []byte) error {
+	*c = append((*c)[:0], der...)
+	return nil
+}
+
+func TestPreparedCertificateOwnsExtensionContent(t *testing.T) {
+	t.Parallel()
+	issuer, _, request := prepareIssuer(t, csr.AlgoECDSA, csr.CurveP256, previewProfiles(t), nil)
+
+	content := bufferContent{0x04, 0x01, 0x01}
+	prepared, err := issuer.Prepare(csr.SignRequest{
+		Request: request,
+		Profile: "full",
+		Extensions: []csr.X509Extension{
+			csr.NewExtension(asn1.ObjectIdentifier{1, 2, 3, 5}, false, &content),
+		},
+	})
+	require.NoError(t, err)
+
+	content[2] = 0xff
+	crt, _, err := prepared.Sign(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, prepared.Certificate().RawTBSCertificate, crt.RawTBSCertificate)
+}
+
+// A copy of the value is the same certificate, with the same serial number.
+func TestPreparedCertificateCopySignsOnce(t *testing.T) {
+	t.Parallel()
+	issuer, signer, request := prepareIssuer(t, csr.AlgoECDSA, csr.CurveP256, previewProfiles(t), nil)
+	prepared, err := issuer.Prepare(csr.SignRequest{Request: request})
+	require.NoError(t, err)
+	other := *prepared
+
+	_, _, err = prepared.Sign(t.Context())
+	require.NoError(t, err)
+	_, _, err = other.Sign(t.Context())
+	require.ErrorIs(t, err, authority.ErrPreparedSigned)
+	assert.Equal(t, int32(1), signer.calls.Load())
 }
 
 func TestPreparedCertificateSignsOnce(t *testing.T) {

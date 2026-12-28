@@ -31,7 +31,8 @@ var (
 // PreparedCertificate is a certificate that Issuer.Prepare built for a
 // request and that is not signed yet. Certificate returns it, for a check
 // before the key of the CA is used, and Sign signs that certificate and no
-// other. It is safe for concurrent use.
+// other. It is safe for concurrent use, and a copy of the value is the same
+// certificate.
 type PreparedCertificate struct {
 	issuer   *Issuer
 	profile  *CertProfile
@@ -39,9 +40,10 @@ type PreparedCertificate struct {
 	unsigned *x509.Certificate
 	created  time.Time
 
-	// turn holds one token: the caller that takes it reads and sets signed
-	turn   chan struct{}
-	signed bool
+	// turn holds one token: the caller that takes it may sign. It is closed
+	// once the certificate is signed. A copy of the value shares it, so the
+	// state is here and not in a field.
+	turn chan struct{}
 }
 
 // Prepare builds the certificate that Sign would issue for raReq, or returns
@@ -63,10 +65,12 @@ func (ca *Issuer) Prepare(raReq csr.SignRequest) (*PreparedCertificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	// the identifiers are the slices of the request, the rest is a copy
+	// the request has the identifiers, and may have the buffer that the typed
+	// content of an extension returned as its value; the rest is a copy
 	for i := range template.ExtraExtensions {
 		ext := &template.ExtraExtensions[i]
 		ext.Id = slices.Clone(ext.Id)
+		ext.Value = slices.Clone(ext.Value)
 	}
 	unsigned, err := ca.preview(template, profile)
 	if err != nil {
@@ -108,17 +112,22 @@ func (p *PreparedCertificate) Sign(ctx context.Context) (*x509.Certificate, []by
 		return nil, nil, errors.WithStack(errNotPrepared)
 	}
 	select {
-	case <-p.turn:
+	case _, open := <-p.turn:
+		if !open {
+			return nil, nil, errors.WithStack(ErrPreparedSigned)
+		}
 	case <-ctx.Done():
 		return nil, nil, errors.WithStack(ctx.Err())
 	}
+	signed := false
 	defer func() {
-		p.turn <- struct{}{}
+		if signed {
+			close(p.turn)
+		} else {
+			p.turn <- struct{}{}
+		}
 	}()
 
-	if p.signed {
-		return nil, nil, errors.WithStack(ErrPreparedSigned)
-	}
 	if time.Since(p.created) > MaxPreparedAge {
 		return nil, nil, errors.WithStack(ErrPreparedExpired)
 	}
@@ -128,6 +137,6 @@ func (p *PreparedCertificate) Sign(ctx context.Context) (*x509.Certificate, []by
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
 	}
-	p.signed = true
+	signed = true
 	return crt, crtPEM, nil
 }

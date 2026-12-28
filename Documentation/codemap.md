@@ -1524,11 +1524,12 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
   signature is empty, and `PreviewRoot` has a placeholder public key (an RSA
   modulus that is not a product of two primes, so none is searched for).
 - Prepared certificate: `Issuer.Prepare(req)` keeps the template and nothing of
-  the request (extension identifiers are cloned, so a new field of a template
-  that shares memory with the request needs a copy there); `Preview` is
+  the request (extension identifiers and values are cloned, so a new field of a
+  template that shares memory with the request needs a copy there); `Preview` is
   `Prepare` without the signature. `PreparedCertificate.Sign` signs that
   template under a one-token channel, which a waiting caller leaves with its
-  context: one success, then `ErrPreparedSigned`; a failed signature may be
+  context: one success closes the channel, then `ErrPreparedSigned`, also for a
+  copy of the value; a failed signature gives the token back and may be
   repeated; `ErrPreparedExpired` after `MaxPreparedAge` (1 minute). `parentOf`
   runs on the template in both steps, so it must stay idempotent.
 - Errors of a request: `errors.Is(err, csr.ErrInvalidRequest)` is true for every

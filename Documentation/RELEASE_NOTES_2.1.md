@@ -826,7 +826,7 @@ Not run: a login with a real identity provider, and an application that uses
 
 Run on 2026-12-28 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
 `local-kms` containers: `make lint` (0 issues), `make test-tags`, `make covtest`
-(94.7% of 11766 statements) and `make test RACE=true` pass. The tests compare the
+(94.7% of 11770 statements) and `make test RACE=true` pass. The tests compare the
 bytes that are signed with those that were prepared, for RSA, ECDSA and ML-DSA
 issuers and a self-signed root. The tests of the signing packages of trustyca
 (`internal/ca`, `server/service/backend`) pass with this version and no change of

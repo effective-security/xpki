@@ -877,7 +877,7 @@ func (ca *Issuer) PEM() string
 PEM returns PEM encoded certs for the issuer
 
 <a name="Issuer.Prepare"></a>
-### func \(\*Issuer\) [Prepare](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L56>)
+### func \(\*Issuer\) [Prepare](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L58>)
 
 ```go
 func (ca *Issuer) Prepare(raReq csr.SignRequest) (*PreparedCertificate, error)
@@ -1107,9 +1107,9 @@ type OCSPSignRequest struct {
 ```
 
 <a name="PreparedCertificate"></a>
-## type [PreparedCertificate](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L35-L45>)
+## type [PreparedCertificate](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L36-L47>)
 
-PreparedCertificate is a certificate that Issuer.Prepare built for a request and that is not signed yet. Certificate returns it, for a check before the key of the CA is used, and Sign signs that certificate and no other. It is safe for concurrent use.
+PreparedCertificate is a certificate that Issuer.Prepare built for a request and that is not signed yet. Certificate returns it, for a check before the key of the CA is used, and Sign signs that certificate and no other. It is safe for concurrent use, and a copy of the value is the same certificate.
 
 ```go
 type PreparedCertificate struct {
@@ -1118,7 +1118,7 @@ type PreparedCertificate struct {
 ```
 
 <a name="PreparedCertificate.Certificate"></a>
-### func \(\*PreparedCertificate\) [Certificate](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L91>)
+### func \(\*PreparedCertificate\) [Certificate](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L95>)
 
 ```go
 func (p *PreparedCertificate) Certificate() *x509.Certificate
@@ -1127,7 +1127,7 @@ func (p *PreparedCertificate) Certificate() *x509.Certificate
 Certificate returns the certificate that Sign signs, as Issuer.Preview does: its Signature is empty, and so is the one in Raw. The signed one has the same RawTBSCertificate, with the serial number and the validity. It is the caller's: Sign does not read it.
 
 <a name="PreparedCertificate.Sign"></a>
-### func \(\*PreparedCertificate\) [Sign](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L106>)
+### func \(\*PreparedCertificate\) [Sign](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L110>)
 
 ```go
 func (p *PreparedCertificate) Sign(ctx context.Context) (*x509.Certificate, []byte, error)
