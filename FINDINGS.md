@@ -9,7 +9,7 @@ fixed, remove it from this file and `PLAN.md`, and summarize it in the
 release notes of the next version (`Documentation/RELEASE_NOTES_<version>.md`).
 A finding spanning several packages stays here until every portion is fixed.
 IDs are never reused; gaps are fixed or removed findings. The next free ID is
-**XPKI-144**. Findings fixed in v1.0 are listed in
+**XPKI-145**. Findings fixed in v1.0 are listed in
 [`Documentation/RELEASE_NOTES_1.0.md`](Documentation/RELEASE_NOTES_1.0.md);
 their full records are in git history. XPKI-126 became roadmap item 11, done in v2.0
 ([`Documentation/RELEASE_NOTES_2.0.md`](Documentation/RELEASE_NOTES_2.0.md)), and XPKI-127 and
@@ -20,7 +20,7 @@ XPKI-129 is fixed in v2 by
 is still present in v1, which has no release branch: one is cut from the last
 v1 commit (`b5001f2`) when a v1 fix is requested.
 XPKI-130 and XPKI-131 are fixed in v2 by the same release notes.
-XPKI-133, XPKI-142 and XPKI-143, and XPKI-135 and XPKI-136 of the review of the
+XPKI-133 and XPKI-142 to XPKI-144, and XPKI-135 and XPKI-136 of the review of the
 provider credentials, are fixed in v2.1 ([`Documentation/RELEASE_NOTES_2.1.md`](Documentation/RELEASE_NOTES_2.1.md)).
 
 ## Status

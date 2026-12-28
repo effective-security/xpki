@@ -478,6 +478,15 @@ again, and returned the error of the token, when another `PKCS11Lib` of the proc
 or another operation, logged in to the token at that moment (XPKI-143). It is now
 run again once, as after a login of its own.
 
+### `DestroyKey` on a PKCS#11 token that is logged out
+
+The private key of a token that is logged out is invisible, and the public key is not.
+`DestroyKey` of `crypto11` took the private key for missing, destroyed the public key
+and returned no error, so the private key stayed on the token (XPKI-144). It now logs
+in again and destroys both. On a token that the `PKCS11Lib` does not log in to, as
+that of `Token(slotID)`, it returns `CKR_USER_NOT_LOGGED_IN` and destroys nothing.
+A second `DestroyKey` destroys a private key that an earlier version left.
+
 ### Fixes of configuration files
 
 - **`${ISSUER_ID}` in the AIA URLs of a CA configuration works in a file.**
@@ -678,7 +687,10 @@ a release candidate: move the pin to 4.0.0 when it is released.
 ## Client changes
 
 - An application that uses the providers of this module changes nothing, unless one
-  of the next five points is about it.
+  of the next six points is about it.
+- **An application that destroys the keys of a PKCS#11 token** that can be logged out
+  while it runs should list the private keys, and destroy again the ones that
+  `DestroyKey` left (XPKI-144).
 - **An application that keeps the page token of a PKCS#11 listing** has to start the
   listing again, without a `PageToken`, when `ListKeys` returns
   `cryptoprov.ErrInvalidPageToken`: after a logout of the token, and in another

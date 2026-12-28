@@ -325,13 +325,13 @@ func (lib *PKCS11Lib) CurrentSlotID() uint
 CurrentSlotID returns current slot ID
 
 <a name="PKCS11Lib.DestroyKey"></a>
-### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L200>)
+### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L201>)
 
 ```go
 func (lib *PKCS11Lib) DestroyKey(ctx context.Context, keyID string) error
 ```
 
-DestroyKey destroys the private and the public key objects with CKA\_ID keyID on the token lib is logged in to. One missing half is tolerated; a key with neither is a wrapped cryptoprov.ErrKeyNotFound. ctx bounds the wait for a session.
+DestroyKey destroys the private and the public key objects with CKA\_ID keyID on the token lib is logged in to. One missing half is tolerated; a key with neither is a wrapped cryptoprov.ErrKeyNotFound. The private key of a token that is logged out is invisible, not missing: nothing is destroyed then before another login \(XPKI\-144\). ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.ExportKey"></a>
 ### func \(\*PKCS11Lib\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L222>)
@@ -598,7 +598,7 @@ func (lib *PKCS11Lib) Model() string
 Model returns model for the calling library
 
 <a name="PKCS11Lib.NewSession"></a>
-### func \(\*PKCS11Lib\) [NewSession](<https://github.com/effective-security/xpki/blob/main/crypto11/sessions.go#L372>)
+### func \(\*PKCS11Lib\) [NewSession](<https://github.com/effective-security/xpki/blob/main/crypto11/sessions.go#L374>)
 
 ```go
 func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error)

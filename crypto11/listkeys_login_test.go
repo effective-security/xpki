@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/elliptic"
 	"testing"
+	"time"
 
 	"uuid"
 
@@ -155,4 +156,202 @@ func TestWithSession_LoginOfAnotherLib(t *testing.T) {
 		require.ErrorIs(t, err, failure)
 		assert.Equal(t, 1, runs)
 	}
+}
+
+// The state of a session is asked, and the token has made a login that is not
+// counted yet: withSession waits for it.
+func TestWithSession_LoginInProgress(t *testing.T) {
+	requireP11(t)
+	lib, other := newReloginLib(t), newReloginLib(t)
+	loggedIn, release, relogin := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	login := other.ops.login
+	other.ops.login = func(session pkcs11.SessionHandle, pin string) error {
+		err := login(session, pin)
+		close(loggedIn)
+		<-release
+		return err
+	}
+	runs := 0
+	err := lib.withSession(lib.Slot.id, func(pkcs11.SessionHandle) error {
+		runs++
+		if runs > 1 {
+			return nil
+		}
+		require.NoError(t, lib.Ctx.Logout(lib.Session))
+		go func() { relogin <- other.relogin(other.loginGen.Load()) }()
+		<-loggedIn
+		time.AfterFunc(testBlocked, func() { close(release) })
+		return errors.WithStack(errNotLoggedIn)
+	})
+	require.NoError(t, <-relogin)
+	require.NoError(t, err)
+	assert.Equal(t, 2, runs)
+}
+
+// notLoginSlot makes the slot of lib one that lib does not log in to, as a slot
+// that Token returns the KeyManager of, until the test ends.
+func notLoginSlot(t *testing.T, lib *PKCS11Lib) {
+	t.Helper()
+	slot := lib.Slot
+	other := *slot
+	other.flags &^= pkcs11.CKF_LOGIN_REQUIRED
+	lib.Slot = &other
+	t.Cleanup(func() { lib.Slot = slot })
+}
+
+// On a slot that another PKCS11Lib logs in to, an operation is run again too.
+func TestWithSession_LoginOnOtherSlot(t *testing.T) {
+	requireP11(t)
+	lib, other := newReloginLib(t), newReloginLib(t)
+	notLoginSlot(t, lib)
+	runs := 0
+	err := lib.withSession(lib.Slot.id, func(pkcs11.SessionHandle) error {
+		runs++
+		if runs > 1 {
+			return nil
+		}
+		require.NoError(t, other.Ctx.Logout(other.Session))
+		require.NoError(t, other.relogin(other.loginGen.Load()))
+		return errors.WithStack(errNotLoggedIn)
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, runs)
+}
+
+// A key that the search does not find, since the token was logged out just
+// before it, is not one that the token does not have.
+func TestKeyInfo_LoggedOutBeforeSearch(t *testing.T) {
+	requireP11(t)
+	for _, tc := range []struct {
+		name      string
+		loginSlot bool
+	}{
+		{name: "login slot, each time", loginSlot: true},
+		{name: "another slot"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lib, _, ids, _ := newListLib(t, 1)
+			if !tc.loginSlot {
+				notLoginSlot(t, lib)
+			}
+			state := lib.ops.state
+			lib.ops.state = func(session pkcs11.SessionHandle) (uint, error) {
+				s, err := state(session)
+				if err == nil && !publicSession(s) {
+					require.NoError(t, lib.Ctx.Logout(lib.Session))
+				}
+				return s, err
+			}
+			_, err := lib.KeyInfo(t.Context(), ids[0], 0)
+			lib.ops.state = state
+			require.ErrorIs(t, err, errNotLoggedIn)
+			assert.NotErrorIs(t, err, cryptoprov.ErrKeyNotFound)
+			// for the cleanup, also of a slot that lib does not log in to
+			require.NoError(t, lib.relogin(lib.loginGen.Load()))
+		})
+	}
+}
+
+// XPKI-144: the private key of a token that is logged out is invisible and the
+// public one is not. DestroyKey logs in again and destroys both; it does not
+// destroy the public key alone and report success.
+func TestDestroyKey_LoggedOut(t *testing.T) {
+	requireP11(t)
+	privateKeys := func(lib *PKCS11Lib, req cryptoprov.ListKeysRequest) int {
+		return len(listIDs(t, lib, req))
+	}
+	t.Run("before", func(t *testing.T) {
+		lib, req, ids, _ := newListLib(t, 1)
+		require.NoError(t, lib.Ctx.Logout(lib.Session))
+		require.NoError(t, lib.DestroyKey(t.Context(), ids[0]))
+		assert.Zero(t, privateKeys(lib, req))
+	})
+	t.Run("between the login and the search", func(t *testing.T) {
+		lib, req, ids, _ := newListLib(t, 1)
+		state := lib.ops.state
+		done := false
+		lib.ops.state = func(session pkcs11.SessionHandle) (uint, error) {
+			s, err := state(session)
+			if !done {
+				done = true
+				require.NoError(t, lib.Ctx.Logout(lib.Session))
+			}
+			return s, err
+		}
+		require.NoError(t, lib.DestroyKey(t.Context(), ids[0]))
+		require.True(t, done)
+		assert.Zero(t, privateKeys(lib, req))
+	})
+	t.Run("a slot that lib does not log in to", func(t *testing.T) {
+		lib, req, ids, _ := newListLib(t, 1)
+		notLoginSlot(t, lib)
+		require.NoError(t, lib.Ctx.Logout(lib.Session))
+		err := lib.DestroyKey(t.Context(), ids[0])
+		require.ErrorIs(t, err, errNotLoggedIn)
+
+		require.NoError(t, lib.relogin(lib.loginGen.Load()))
+		assert.Equal(t, 1, privateKeys(lib, req))
+		_, err = lib.KeyInfo(t.Context(), ids[0], cryptoprov.KeyFieldPublicKey)
+		require.NoError(t, err, "the public key is left too")
+	})
+	t.Run("a key without the private half", func(t *testing.T) {
+		lib, _, ids, _ := newListLib(t, 1)
+		require.NoError(t, lib.withSession(lib.Slot.id, func(session pkcs11.SessionHandle) error {
+			handle, err := lib.findKey(session, ids[0], "", pkcs11.CKO_PRIVATE_KEY, ^uint(0))
+			if err != nil {
+				return err
+			}
+			return lib.Ctx.DestroyObject(session, handle)
+		}))
+		require.NoError(t, lib.DestroyKey(t.Context(), ids[0]))
+		require.ErrorIs(t, lib.DestroyKey(t.Context(), ids[0]), cryptoprov.ErrKeyNotFound)
+	})
+}
+
+// slowPIN is a token configuration that asks for the PIN.
+type slowPIN struct {
+	TokenConfig
+	asked, answer chan struct{}
+}
+
+func (c slowPIN) Pin() string {
+	close(c.asked)
+	<-c.answer
+	return c.TokenConfig.Pin()
+}
+
+// A PKCS11Lib that waits for its PIN does not hold up the others on the token.
+func TestInit_WaitsForPIN(t *testing.T) {
+	requireP11(t)
+	lib, req, ids, _ := newListLib(t, 1)
+	config := slowPIN{
+		TokenConfig: loadTestConfig(t),
+		asked:       make(chan struct{}),
+		answer:      make(chan struct{}),
+	}
+	opened := make(chan error, 1)
+	go func() {
+		l, err := Init(config)
+		if err == nil {
+			err = l.Close()
+		}
+		opened <- err
+	}()
+	<-config.asked
+	listed := make(chan error, 1)
+	go func() {
+		res, err := lib.ListKeys(context.Background(), &req)
+		if err == nil && len(res.Keys) != len(ids) {
+			err = errors.Errorf("%d keys", len(res.Keys))
+		}
+		listed <- err
+	}()
+	select {
+	case err := <-listed:
+		assert.NoError(t, err)
+	case <-time.After(testDeadline):
+		assert.Fail(t, "the listing waits for the PIN of another PKCS11Lib")
+	}
+	close(config.answer)
+	require.NoError(t, <-opened)
 }

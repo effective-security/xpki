@@ -125,8 +125,10 @@ func (l *slotLogins) atLeast() uint64 {
 
 // login logs the session on slotID in with the PIN of the configuration.
 func (lib *PKCS11Lib) login(slotID uint, session pkcs11.SessionHandle) error {
+	// a configuration may ask for the PIN, which must not hold up the others
+	pin := lib.Config.Pin()
 	return lib.logins.slot(slotID).login(func() error {
-		return lib.ops.login(session, lib.Config.Pin())
+		return lib.ops.login(session, pin)
 	})
 }
 

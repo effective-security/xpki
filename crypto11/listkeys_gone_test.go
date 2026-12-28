@@ -53,6 +53,8 @@ func newListLib(t *testing.T, n int) (lib *PKCS11Lib, req cryptoprov.ListKeysReq
 				// destroyed by the test
 				assert.ErrorIs(t, err, cryptoprov.ErrKeyNotFound)
 			}
+			_, err = lib.KeyInfo(context.Background(), id, 0)
+			assert.ErrorIs(t, err, cryptoprov.ErrKeyNotFound, "the test leaves no key")
 		})
 	}
 
@@ -402,6 +404,7 @@ func TestListKeys_LoginNeverSettles(t *testing.T) {
 		return state(session)
 	}
 	res, err := lib.ListKeys(t.Context(), &req)
+	lib.ops.state = state
 	require.ErrorIs(t, err, errLoginChanged)
 	assert.Nil(t, res)
 }

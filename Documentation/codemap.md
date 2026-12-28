@@ -808,7 +808,11 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
   search and after a read of a key that is gone. When it changed, the page is
   searched again, at most 3 times in all (`errLoginChanged`). A token that is
   logged out fails the call with `CKR_USER_NOT_LOGGED_IN`. `KeyInfo` has the
-  same check before it takes a key for destroyed (`objectGone`). The page token
+  same check before it takes a key for destroyed (`objectGone`) or for one that
+  the token does not have (`sameSearchLogin`), and `DestroyKey` before it
+  destroys a public key alone (`privateKeysVisible`, which also refuses a token
+  that needs a login and has none, XPKI-144): both return
+  `CKR_USER_NOT_LOGGED_IN`, for which `withSession` runs them again. The page token
   does not count a key that is gone, since the next search does not find it. A
   page whose keys are all gone is searched again in the same call
   (`pageGoneError`), and fails when the same key is found and not readable 3
@@ -880,7 +884,7 @@ Fixture-free: `sessions_test.go` (pool bounds, disposal, panic, open errors,
 Close waiting/wakeups, concurrent pool creation vs Close) and
 `relogin_test.go` (retry bounds, one re-login under concurrency, sticky PIN
 errors, stale idle sessions, handle refresh, Close during a re-login)
-through the `sessionOps` seam (`open`/`close`/`login`/`state`/`find`, with
+through the `sessionOps` seam (`open`/`close`/`login`/`state`/`find`/`attributes`, with
 `fakeSessions` counters, gates and `logout()`), config/DSA tests,
 `TestKeySignContext_BoundsTheWait` (`provider_test.go`: `SignContext` of
 every key type and RSA `DecryptContext` give up at the session limit when
@@ -2587,7 +2591,8 @@ and log output paths.
   may miss a key between two pages: a test that needs its own key lists by
   exact label or asks for the key by ID, and `make hsmconfig` during a run
   disturbs it. `listkeys_gone_test.go` destroys and changes keys from a hook on
-  `sessionOps.attributes`, the reads of a listing.
+  `sessionOps.attributes`, the reads of a listing, and `listkeys_login_test.go`
+  logs the token out and in between the steps of an operation.
 - `--dir` must be empty or hold the `.xpki-softhsm` marker of an earlier run
   (`isInstallation`: a regular file of this user with one link, never written
   to again), with `--force` too, since the command removes `bin`, `lib`, `share` and

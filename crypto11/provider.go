@@ -195,8 +195,9 @@ func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptopr
 
 // DestroyKey destroys the private and the public key objects with CKA_ID
 // keyID on the token lib is logged in to. One missing half is tolerated; a
-// key with neither is a wrapped cryptoprov.ErrKeyNotFound. ctx bounds the
-// wait for a session.
+// key with neither is a wrapped cryptoprov.ErrKeyNotFound. The private key of a
+// token that is logged out is invisible, not missing: nothing is destroyed then
+// before another login (XPKI-144). ctx bounds the wait for a session.
 func (lib *PKCS11Lib) DestroyKey(ctx context.Context, keyID string) error {
 	return lib.destroyKeyOnSlot(ctx, lib.Slot.id, keyID)
 }
@@ -395,6 +396,33 @@ func (lib *PKCS11Lib) sameLogin(session pkcs11.SessionHandle, login tokenLogin) 
 		return errors.WithStack(errLoginChanged)
 	}
 	return nil
+}
+
+// sameSearchLogin returns an error when a search under login may have missed a
+// private key because the token was logged out meanwhile. withSession runs the
+// operation again for that error.
+func (lib *PKCS11Lib) sameSearchLogin(session pkcs11.SessionHandle, login tokenLogin) error {
+	err := lib.sameLogin(session, login)
+	if errors.Is(err, errLoginChanged) {
+		return errors.WithMessage(pkcs11.Error(pkcs11.CKR_USER_NOT_LOGGED_IN), "the login to the token changed during the search")
+	}
+	return err
+}
+
+// privateKeysVisible returns an error when a search under login may have missed
+// a private key: as sameSearchLogin, and when the token needs a login that the
+// session does not have.
+func (lib *PKCS11Lib) privateKeysVisible(slotID uint, session pkcs11.SessionHandle, login tokenLogin) error {
+	if publicSession(login.state) {
+		info, err := lib.Ctx.GetTokenInfo(slotID)
+		if err != nil {
+			return errors.WithMessagef(err, "GetTokenInfo on slot %d", slotID)
+		}
+		if info.Flags&pkcs11.CKF_LOGIN_REQUIRED != 0 {
+			return errors.WithMessage(pkcs11.Error(pkcs11.CKR_USER_NOT_LOGGED_IN), "the token is logged out")
+		}
+	}
+	return lib.sameSearchLogin(session, login)
 }
 
 // listKeysOnSession returns the page of the search that starts at cursor, on
@@ -736,6 +764,11 @@ func (lib *PKCS11Lib) keyInfoOnSession(session pkcs11.SessionHandle, slotID uint
 		return nil, err
 	}
 	privHandle, err := lib.findKey(session, keyID, "", pkcs11.CKO_PRIVATE_KEY, ^uint(0))
+	if errors.Is(err, errKeyNotFound) {
+		if lerr := lib.sameSearchLogin(session, login); lerr != nil {
+			return nil, errors.WithMessagef(lerr, "private key %q", keyID)
+		}
+	}
 	if err != nil {
 		return nil, keyError(err, "private key %q", keyID)
 	}
@@ -751,6 +784,11 @@ func (lib *PKCS11Lib) keyInfoOnSession(session pkcs11.SessionHandle, slotID uint
 		if err != nil {
 			if lib.objectGone(session, login, err) {
 				err = errors.WithStack(errKeyNotFound)
+			}
+			if errors.Is(err, errKeyNotFound) {
+				if lerr := lib.sameSearchLogin(session, login); lerr != nil {
+					return nil, errors.WithMessagef(lerr, "public key %q", keyID)
+				}
 			}
 			return nil, keyError(err, "reason='failed on GetPublicKey', slotID=%d, keyID=%q", slotID, key.ID)
 		}

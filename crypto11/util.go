@@ -119,6 +119,10 @@ func ListModuleTokens(ctx context.Context, path string) (_ []cryptoprov.TokenInf
 }
 
 func (lib *PKCS11Lib) destroyKeyPairOnSession(session pkcs11.SessionHandle, slotID uint, keyID string) error {
+	login, err := lib.currentLogin(slotID, session)
+	if err != nil {
+		return err
+	}
 	// A missing half of the pair is tolerated; any other lookup failure
 	// (session or token error) is returned before anything is destroyed,
 	// so a transient error can not delete only one object of the pair.
@@ -129,6 +133,13 @@ func (lib *PKCS11Lib) destroyKeyPairOnSession(session pkcs11.SessionHandle, slot
 	pubHandle, err := lib.findKey(session, keyID, "", pkcs11.CKO_PUBLIC_KEY, ^uint(0))
 	if err != nil && !errors.Is(err, errKeyNotFound) {
 		return errors.WithMessagef(err, "find public key: slot=%d, key=%s", slotID, keyID)
+	}
+	if privHandle == 0 {
+		// nor may the public key be destroyed alone, and the call succeed,
+		// because the private one is invisible (XPKI-144)
+		if err := lib.privateKeysVisible(slotID, session, login); err != nil {
+			return errors.WithMessagef(err, "find private key: slot=%d, key=%s", slotID, keyID)
+		}
 	}
 	if privHandle == 0 && pubHandle == 0 {
 		return errors.WithMessagef(errKeyNotFound, "slot=%d, key=%s", slotID, keyID)
