@@ -113,6 +113,27 @@ without a sentinel. Its text is now
 and leaves the name free. Before, the loader was registered, and `LoadProvider` of
 that manufacturer was a panic (XPKI-134).
 
+### A registry of provider loaders
+
+The names that `cryptoprov.Register` and `loader.RegisterPKCS11` add are global to the
+process, so two parts of an application, or two tests, could not use one name for
+different loaders, and a test had to unregister its names.
+
+- **`cryptoprov.NewRegistry()`** returns a `Registry`, a copy of the registry of the
+  process. Call it from `main` or later, when the imported providers are registered, and
+  not for a package-level variable. Its methods are `Register`,
+  `RegisterWithCredentials`, `Unregister`, `Registered`, `LoadProvider`,
+  `LoadProviderFromConfig`, `LoadProviderWithCredentials` and `Load`. A later change of
+  one registry is not seen by another. The zero value is an empty registry.
+- **`loader.FromConfigWith(registry, cfg)`** and
+  **`loader.RegisterPKCS11With(registry, names...)`** do what `FromConfig` and
+  `RegisterPKCS11` do, in that registry and not in the process.
+- The functions of both packages work on the registry of the process as before.
+  **`cryptoprov.Registered`** now returns the names sorted; they had no order.
+
+A registry is not needed for the providers of several customers, which differ in their
+credentials and not in their loaders ([below](#providers-of-several-customers)).
+
 ### KMS providers with credentials of their own
 
 A KMS provider authenticated as the process: the AWS SDK default chain or
@@ -898,6 +919,19 @@ runs):
 
 Not run: a KMS or PKCS#11 key with `PreparedCertificate`, which signs with the code
 of `Issuer.Sign`, and an application that uses it.
+
+### A registry of provider loaders
+
+Run on 2026-12-28 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers: `make lint` (0 issues), `make test-tags`, `make covtest` (94.7% of
+11923 statements) and `make test RACE=true` pass. `TestRegistry_Concurrent` overlaps
+registrations, loads and copies of two registries and of the process. The existing tests
+of the package functions pass without a change.
+
+`TestFromConfigWith_SoftHSM` loads the SoftHSM token under a vendor name that only its
+registry has.
+
+Not run: an application that uses a registry of its own.
 
 ### AES-GCM in FIPS 140-only mode, and a nil loader
 

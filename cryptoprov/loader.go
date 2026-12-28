@@ -1,8 +1,6 @@
 package cryptoprov
 
 import (
-	"sync"
-
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xlog"
 )
@@ -27,11 +25,9 @@ type ProviderLoader func(cfg TokenConfig) (Provider, error)
 // are of its cloud (ErrInvalidCredentials) and does not keep or change them.
 type CredentialsLoader func(cfg TokenConfig, creds *Credentials) (Provider, error)
 
-var (
-	lockLoaders        sync.RWMutex
-	loaders            = make(map[string]ProviderLoader)
-	credentialsLoaders = make(map[string]CredentialsLoader)
-)
+// processRegistry is the registry of the process, which the provider packages
+// fill from init(). The functions of the package work on it.
+var processRegistry Registry
 
 // Register registers loader for the token configs whose Manufacturer is
 // manufacturer. A name that already has a loader keeps it, and Register
@@ -39,21 +35,9 @@ var (
 // provider packages register from init(), and an application registers
 // crypto11.LoadProvider under the names of its PKCS#11 vendors
 // (cryptoprov/loader does it from a configuration). A nil loader is an error
-// and leaves the name free.
+// and leaves the name free. NewRegistry returns a registry that is not global.
 func Register(manufacturer string, loader ProviderLoader) error {
-	lockLoaders.Lock()
-	defer lockLoaders.Unlock()
-
-	if _, ok := loaders[manufacturer]; ok {
-		return errors.Wrapf(ErrDuplicateProvider, "already registered: %s", manufacturer)
-	}
-	if loader == nil {
-		return errors.Errorf("nil provider loader: %s", manufacturer)
-	}
-
-	loaders[manufacturer] = loader
-
-	return nil
+	return processRegistry.Register(manufacturer, loader)
 }
 
 // RegisterWithCredentials registers the loader that
@@ -65,60 +49,24 @@ func Register(manufacturer string, loader ProviderLoader) error {
 // not ignore them. A name that already has such a loader keeps it, and the
 // error is a wrapped ErrDuplicateProvider.
 func RegisterWithCredentials(manufacturer string, loader CredentialsLoader) error {
-	lockLoaders.Lock()
-	defer lockLoaders.Unlock()
-
-	if _, ok := credentialsLoaders[manufacturer]; ok {
-		return errors.Wrapf(ErrDuplicateProvider, "already registered with credentials: %s", manufacturer)
-	}
-	if _, ok := loaders[manufacturer]; !ok {
-		return errors.Errorf("provider not registered: %s", manufacturer)
-	}
-	if loader == nil {
-		return errors.Errorf("nil credentials loader: %s", manufacturer)
-	}
-
-	credentialsLoaders[manufacturer] = loader
-
-	return nil
+	return processRegistry.RegisterWithCredentials(manufacturer, loader)
 }
 
 // Unregister removes the loader of manufacturer and returns it. The loader of
 // RegisterWithCredentials is removed with it.
 func Unregister(manufacturer string) (ProviderLoader, error) {
-	lockLoaders.Lock()
-	defer lockLoaders.Unlock()
-
-	delete(credentialsLoaders, manufacturer)
-
-	if loader, ok := loaders[manufacturer]; ok {
-		delete(loaders, manufacturer)
-		return loader, nil
-	}
-
-	return nil, errors.Errorf("not registered: %s", manufacturer)
+	return processRegistry.Unregister(manufacturer)
 }
 
-// Registered returns registered providers
+// Registered returns the manufacturer names that have a loader, sorted.
 func Registered() []string {
-	lockLoaders.RLock()
-	defer lockLoaders.RUnlock()
-
-	list := []string{}
-	for m := range loaders {
-		list = append(list, m)
-	}
-	return list
+	return processRegistry.Registered()
 }
 
 // LoadProvider reads the token configuration at configLocation with
 // LoadTokenConfig and loads its provider with LoadProviderFromConfig.
 func LoadProvider(configLocation string) (Provider, error) {
-	tc, err := LoadTokenConfig(configLocation)
-	if err != nil {
-		return nil, err
-	}
-	return LoadProviderFromConfig(tc)
+	return processRegistry.LoadProvider(configLocation)
 }
 
 // LoadProviderFromConfig loads the provider of a token configuration that is
@@ -132,23 +80,7 @@ func LoadProvider(configLocation string) (Provider, error) {
 // nil included. The error of the loader is returned unchanged, so a
 // provider the build left out fails with ErrProviderExcluded.
 func LoadProviderFromConfig(cfg TokenConfig) (Provider, error) {
-	if isNil(cfg) {
-		return nil, errors.New("nil token configuration")
-	}
-	manufacturer := cfg.Manufacturer()
-	lockLoaders.RLock()
-	loader, ok := loaders[manufacturer]
-	lockLoaders.RUnlock()
-	if !ok {
-		return nil, errors.Errorf("provider not registered: %s", manufacturer)
-	}
-
-	prov, err := loader(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	return prov, nil
+	return processRegistry.LoadProviderFromConfig(cfg)
 }
 
 // LoadProviderWithCredentials loads the provider of cfg as
@@ -170,66 +102,15 @@ func LoadProviderFromConfig(cfg TokenConfig) (Provider, error) {
 // sent: an application must not take the endpoint attributes, or the Path of
 // a PKCS#11 module, from a customer.
 func LoadProviderWithCredentials(cfg TokenConfig, creds *Credentials) (Provider, error) {
-	if isNil(cfg) {
-		return nil, errors.New("nil token configuration")
-	}
-	if err := creds.Validate(); err != nil {
-		return nil, err
-	}
-	manufacturer := cfg.Manufacturer()
-	lockLoaders.RLock()
-	loader, ok := credentialsLoaders[manufacturer]
-	_, registered := loaders[manufacturer]
-	lockLoaders.RUnlock()
-	if !ok {
-		if registered {
-			return nil, errors.Wrapf(ErrNotSupported, "credentials for provider %s", manufacturer)
-		}
-		return nil, errors.Errorf("provider not registered: %s", manufacturer)
-	}
-
-	prov, err := loader(cfg, creds)
-	if err != nil {
-		return nil, err
-	}
-
-	return prov, nil
+	return processRegistry.LoadProviderWithCredentials(cfg, creds)
 }
 
 // Load returns Crypto with loaded providers from the given config locations.
 // Each config must name a different manufacturer and model than the others
 // (ErrDuplicateProvider). On error, Load closes the providers it already
 // loaded that implement Close() error.
-func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error) {
-	var loaded []Provider
-	defer func() {
-		if err != nil {
-			closeProviders(loaded)
-		}
-	}()
-
-	p, err := LoadProvider(defaultConfig)
-	if err != nil {
-		return nil, err
-	}
-	loaded = append(loaded, p)
-
-	// ByManufacturer finds the default provider without adding it (XPKI-113)
-	c, err = New(p, nil)
-	if err != nil {
-		return nil, err
-	}
-	for _, configLocation := range providersConfigs {
-		p, err = LoadProvider(configLocation)
-		if err != nil {
-			return nil, err
-		}
-		loaded = append(loaded, p)
-		if err = c.Add(p); err != nil {
-			return nil, errors.WithMessagef(err, "unable to add provider from %s", configLocation)
-		}
-	}
-	return c, nil
+func Load(defaultConfig string, providersConfigs []string) (*Crypto, error) {
+	return processRegistry.Load(defaultConfig, providersConfigs)
 }
 
 // closeProviders closes the providers that implement Close() error, such

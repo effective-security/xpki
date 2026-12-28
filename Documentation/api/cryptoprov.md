@@ -49,6 +49,8 @@ signer, err := cryptoprov.NewSignerFrom(ctx, provider, issuer.KeyURI)
 
 An application that loads its providers from one configuration file uses the cryptoprov/loader package instead, which imports every provider and registers the PKCS\#11 loader under the vendor names the file lists.
 
+The loaders are in a registry of the process. NewRegistry returns a copy of it, for an application or a test that adds names without changing the process; its methods are the functions Register, LoadProvider, Load and the others.
+
 The build of a binary may leave out a provider that its source imports: the tags xpki\_without\_pkcs11 \(crypto11, which a build without cgo leaves out too\), xpki\_without\_aws \(awskmscrypto\) and xpki\_without\_gcp \(gcpkmscrypto\) replace the package with a stub that links nothing of its SDK. The stub keeps the loader registered, so a token config that names the provider fails in Load with ErrProviderExcluded and the reason. A build with no tag has every imported provider.
 
 A Crypto holds the providers of a process: Load reads them from token configs, Default and ByManufacturer return one, and Providers lists them, the default first, without those that have an ID. Each provider names the kind of its backend \(Type\) and, for a cloud KMS, where its keys are \(Region; RegionLocal for a PKCS\#11 token and for the in\-memory providers\):
@@ -145,7 +147,7 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
   - [func \(c \*Credentials\) Validate\(\) error](<#Credentials.Validate>)
 - [type CredentialsLoader](<#CredentialsLoader>)
 - [type Crypto](<#Crypto>)
-  - [func Load\(defaultConfig string, providersConfigs \[\]string\) \(c \*Crypto, err error\)](<#Load>)
+  - [func Load\(defaultConfig string, providersConfigs \[\]string\) \(\*Crypto, error\)](<#Load>)
   - [func New\(defaultProvider Provider, providers \[\]Provider\) \(\*Crypto, error\)](<#New>)
   - [func \(c \*Crypto\) Add\(p Provider\) error](<#Crypto.Add>)
   - [func \(c \*Crypto\) AddWithID\(id string, p Provider\) error](<#Crypto.AddWithID>)
@@ -201,6 +203,16 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
 - [type ProviderLoader](<#ProviderLoader>)
   - [func Unregister\(manufacturer string\) \(ProviderLoader, error\)](<#Unregister>)
 - [type ProviderType](<#ProviderType>)
+- [type Registry](<#Registry>)
+  - [func NewRegistry\(\) \*Registry](<#NewRegistry>)
+  - [func \(r \*Registry\) Load\(defaultConfig string, providersConfigs \[\]string\) \(c \*Crypto, err error\)](<#Registry.Load>)
+  - [func \(r \*Registry\) LoadProvider\(configLocation string\) \(Provider, error\)](<#Registry.LoadProvider>)
+  - [func \(r \*Registry\) LoadProviderFromConfig\(cfg TokenConfig\) \(Provider, error\)](<#Registry.LoadProviderFromConfig>)
+  - [func \(r \*Registry\) LoadProviderWithCredentials\(cfg TokenConfig, creds \*Credentials\) \(Provider, error\)](<#Registry.LoadProviderWithCredentials>)
+  - [func \(r \*Registry\) Register\(manufacturer string, loader ProviderLoader\) error](<#Registry.Register>)
+  - [func \(r \*Registry\) RegisterWithCredentials\(manufacturer string, loader CredentialsLoader\) error](<#Registry.RegisterWithCredentials>)
+  - [func \(r \*Registry\) Registered\(\) \[\]string](<#Registry.Registered>)
+  - [func \(r \*Registry\) Unregister\(manufacturer string\) \(ProviderLoader, error\)](<#Registry.Unregister>)
 - [type SelectedToken](<#SelectedToken>)
   - [func SelectTokens\(ctx context.Context, prov Provider, sel TokenSelector\) \(\[\]SelectedToken, error\)](<#SelectTokens>)
 - [type TokenConfig](<#TokenConfig>)
@@ -546,16 +558,16 @@ func ParsePrivateKeyPEMWithPassword(keyPEM []byte, password []byte) (key crypto.
 ParsePrivateKeyPEMWithPassword parses and returns a PEM\-encoded private key. The private key may be an unencrypted PKCS\#8, PKCS\#1, or SEC1 key, or a legacy PEM block encrypted per RFC 1423 \(Proc\-Type: 4,ENCRYPTED\); encrypted PKCS\#8 \(ENCRYPTED PRIVATE KEY\) is not supported. The key may be RSA, ECDSA, Ed25519 or ML\-DSA \(the last two PKCS\#8 only\).
 
 <a name="Register"></a>
-## func [Register](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L43>)
+## func [Register](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L39>)
 
 ```go
 func Register(manufacturer string, loader ProviderLoader) error
 ```
 
-Register registers loader for the token configs whose Manufacturer is manufacturer. A name that already has a loader keeps it, and Register returns a wrapped ErrDuplicateProvider. The registry is process\-global: provider packages register from init\(\), and an application registers crypto11.LoadProvider under the names of its PKCS\#11 vendors \(cryptoprov/loader does it from a configuration\). A nil loader is an error and leaves the name free.
+Register registers loader for the token configs whose Manufacturer is manufacturer. A name that already has a loader keeps it, and Register returns a wrapped ErrDuplicateProvider. The registry is process\-global: provider packages register from init\(\), and an application registers crypto11.LoadProvider under the names of its PKCS\#11 vendors \(cryptoprov/loader does it from a configuration\). A nil loader is an error and leaves the name free. NewRegistry returns a registry that is not global.
 
 <a name="RegisterWithCredentials"></a>
-## func [RegisterWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L67>)
+## func [RegisterWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L51>)
 
 ```go
 func RegisterWithCredentials(manufacturer string, loader CredentialsLoader) error
@@ -564,13 +576,13 @@ func RegisterWithCredentials(manufacturer string, loader CredentialsLoader) erro
 RegisterWithCredentials registers the loader that LoadProviderWithCredentials calls for manufacturer, next to the one of Register. A provider package that takes credentials registers both from init\(\), that one first: a manufacturer without a ProviderLoader and a nil loader are an error. A provider that registers only a ProviderLoader is refused with ErrNotSupported when it is given credentials, so that it can not ignore them. A name that already has such a loader keeps it, and the error is a wrapped ErrDuplicateProvider.
 
 <a name="Registered"></a>
-## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L103>)
+## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L62>)
 
 ```go
 func Registered() []string
 ```
 
-Registered returns registered providers
+Registered returns the manufacturer names that have a loader, sorted.
 
 <a name="SignContext"></a>
 ## func [SignContext](<https://github.com/effective-security/xpki/blob/main/cryptoprov/sign.go#L37>)
@@ -755,7 +767,7 @@ func (c *Credentials) Validate() error
 Validate checks that c has the credentials of one cloud and that they are complete. It makes no request. The error is ErrInvalidCredentials and has no secret.
 
 <a name="CredentialsLoader"></a>
-## type [CredentialsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L28>)
+## type [CredentialsLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L26>)
 
 CredentialsLoader loads the provider of cfg, which authenticates with creds and never with the identity of the process alone. LoadProviderWithCredentials has validated creds when it calls the loader; the loader checks that they are of its cloud \(ErrInvalidCredentials\) and does not keep or change them.
 
@@ -775,10 +787,10 @@ type Crypto struct {
 ```
 
 <a name="Load"></a>
-### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L203>)
+### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L112>)
 
 ```go
-func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error)
+func Load(defaultConfig string, providersConfigs []string) (*Crypto, error)
 ```
 
 Load returns Crypto with loaded providers from the given config locations. Each config must name a different manufacturer and model than the others \(ErrDuplicateProvider\). On error, Load closes the providers it already loaded that implement Close\(\) error.
@@ -1487,7 +1499,7 @@ type Provider interface {
 ```
 
 <a name="LoadProvider"></a>
-### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L116>)
+### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L68>)
 
 ```go
 func LoadProvider(configLocation string) (Provider, error)
@@ -1496,7 +1508,7 @@ func LoadProvider(configLocation string) (Provider, error)
 LoadProvider reads the token configuration at configLocation with LoadTokenConfig and loads its provider with LoadProviderFromConfig.
 
 <a name="LoadProviderFromConfig"></a>
-### func [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L134>)
+### func [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L82>)
 
 ```go
 func LoadProviderFromConfig(cfg TokenConfig) (Provider, error)
@@ -1507,7 +1519,7 @@ LoadProviderFromConfig loads the provider of a token configuration that is not a
 A manufacturer without a loader is an error, and so is a nil cfg, typed nil included. The error of the loader is returned unchanged, so a provider the build left out fails with ErrProviderExcluded.
 
 <a name="LoadProviderWithCredentials"></a>
-### func [LoadProviderWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L172>)
+### func [LoadProviderWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L104>)
 
 ```go
 func LoadProviderWithCredentials(cfg TokenConfig, creds *Credentials) (Provider, error)
@@ -1520,7 +1532,7 @@ It fails closed. Missing or incomplete creds, or those of another cloud, are a w
 No request is made: credentials the service refuses fail the first key operation, so an application that checks them when they are entered lists one key. A provider does not see a later change of creds; load a new one and close the old one to replace them. cfg says where the credentials are sent: an application must not take the endpoint attributes, or the Path of a PKCS\#11 module, from a customer.
 
 <a name="ProviderLoader"></a>
-## type [ProviderLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L22>)
+## type [ProviderLoader](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L20>)
 
 ProviderLoader is interface for loading provider by manufacturer
 
@@ -1529,7 +1541,7 @@ type ProviderLoader func(cfg TokenConfig) (Provider, error)
 ```
 
 <a name="Unregister"></a>
-### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L88>)
+### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L57>)
 
 ```go
 func Unregister(manufacturer string) (ProviderLoader, error)
@@ -1562,6 +1574,112 @@ const (
     ProviderTypeInMemory ProviderType = "inmem"
 )
 ```
+
+<a name="Registry"></a>
+## type [Registry](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L29-L33>)
+
+Registry holds the loaders of providers by the manufacturer name of their token configurations. The functions Register, LoadProvider, Load and the others of the package work on the registry of the process. An application or a test that adds names, such as those of its PKCS\#11 vendors, without changing the process has a registry of its own from NewRegistry:
+
+```
+registry := cryptoprov.NewRegistry()
+if err := registry.Register("Utimaco", crypto11.LoadProvider); err != nil {
+	return err
+}
+crypto, err := registry.Load("/etc/myapp/utimaco.json", nil)
+```
+
+A loader is code of the binary: what differs between the customers of an application is the provider and its credentials \(LoadProviderWithCredentials, Crypto.AddWithID\), which need no registry of their own.
+
+The zero value is an empty registry. A Registry is safe for concurrent use and must not be copied.
+
+```go
+type Registry struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewRegistry"></a>
+### func [NewRegistry](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L41>)
+
+```go
+func NewRegistry() *Registry
+```
+
+NewRegistry returns a registry with the loaders that the registry of the process has now. A later change of one of the two is not seen by the other.
+
+Call it from main or later: the provider packages register from init\(\), so a package\-level variable or an init\(\) of a package that does not import them may get a registry without them.
+
+<a name="Registry.Load"></a>
+### func \(\*Registry\) [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L191>)
+
+```go
+func (r *Registry) Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error)
+```
+
+Load returns Crypto with loaded providers from the given config locations, with the loaders of r, as the function Load does.
+
+<a name="Registry.LoadProvider"></a>
+### func \(\*Registry\) [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L128>)
+
+```go
+func (r *Registry) LoadProvider(configLocation string) (Provider, error)
+```
+
+LoadProvider reads the token configuration at configLocation with LoadTokenConfig and loads its provider with LoadProviderFromConfig.
+
+<a name="Registry.LoadProviderFromConfig"></a>
+### func \(\*Registry\) [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L139>)
+
+```go
+func (r *Registry) LoadProviderFromConfig(cfg TokenConfig) (Provider, error)
+```
+
+LoadProviderFromConfig loads the provider of cfg with the loader that r has for its manufacturer. The function LoadProviderFromConfig describes cfg and the errors.
+
+<a name="Registry.LoadProviderWithCredentials"></a>
+### func \(\*Registry\) [LoadProviderWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L162>)
+
+```go
+func (r *Registry) LoadProviderWithCredentials(cfg TokenConfig, creds *Credentials) (Provider, error)
+```
+
+LoadProviderWithCredentials loads the provider of cfg, which authenticates with creds, with the loader that r has for it. The function LoadProviderWithCredentials describes the errors and what is refused.
+
+<a name="Registry.Register"></a>
+### func \(\*Registry\) [Register](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L53>)
+
+```go
+func (r *Registry) Register(manufacturer string, loader ProviderLoader) error
+```
+
+Register registers loader for the token configs whose Manufacturer is manufacturer, as the function Register does in the registry of the process.
+
+<a name="Registry.RegisterWithCredentials"></a>
+### func \(\*Registry\) [RegisterWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L75>)
+
+```go
+func (r *Registry) RegisterWithCredentials(manufacturer string, loader CredentialsLoader) error
+```
+
+RegisterWithCredentials registers the loader that LoadProviderWithCredentials calls for manufacturer, as the function RegisterWithCredentials does in the registry of the process.
+
+<a name="Registry.Registered"></a>
+### func \(\*Registry\) [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L114>)
+
+```go
+func (r *Registry) Registered() []string
+```
+
+Registered returns the manufacturer names that have a loader, sorted.
+
+<a name="Registry.Unregister"></a>
+### func \(\*Registry\) [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/registry.go#L99>)
+
+```go
+func (r *Registry) Unregister(manufacturer string) (ProviderLoader, error)
+```
+
+Unregister removes the loaders of manufacturer and returns the one of Register.
 
 <a name="SelectedToken"></a>
 ## type [SelectedToken](<https://github.com/effective-security/xpki/blob/main/cryptoprov/tokens.go#L44-L49>)

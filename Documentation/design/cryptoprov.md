@@ -47,7 +47,7 @@ flowchart LR
 | `TokenManager`       | `provider.go`           | Optional: the tokens of a provider with several stores (`ListTokens`, `Token`). Only `crypto11` implements it.                                                                                                                                                               |
 | Key management types | `keys.go`, `errors.go`  | `KeyInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, the requests, `AllKeys`, and the helpers for provider authors (`PageKeys`, page tokens, `MarkError`).                                                                                                           |
 | `Crypto`             | `provider.go`           | Registry of loaded providers: one default plus lookup by manufacturer and model, and `Providers()`, the list of them. Resolves `pkcs11:` key URIs to a provider and a key. |
-| Loader registry      | `loader.go`             | Process-global map manufacturer → `ProviderLoader`, filled by backend `init()`; `LoadProvider`/`Load` turn config files into providers.                                                                                                                                      |
+| Loader registry      | `registry.go`, `loader.go` | `Registry`: manufacturer → `ProviderLoader`. The one of the process is filled by backend `init()`, and the package functions work on it; `NewRegistry` copies it. `LoadProvider`/`Load` turn config files into providers.                                                                                                                                      |
 | Application loader   | `loader/loader.go`      | `cryptoprov/loader`: one configuration file (`default`, `providers`, `pkcs11_manufacturers`) to a `*Crypto`. Imports every provider and registers `crypto11.LoadProvider` under the PKCS#11 vendor names the file lists. |
 | `TokenConfig`        | `config.go`             | The small JSON/YAML/TOML token file: manufacturer, model, module path, token serial/label, PIN (literal or `file:`), free-form `Attributes` for KMS options.                                                                                                                      |
 | Key URI              | `uri.go`                | RFC 7512 `pkcs11:` URI parser. A private key is addressed by manufacturer, model, serial, token, `id` and `type=private`; the URI is what `ExportKey` returns for non-exportable keys and what issuer and JWT configs store in place of a PEM key.                           |
@@ -124,8 +124,22 @@ provider, and a URI with other names is `ErrProviderMismatch`. They take no PEM.
   Loaders are registered once per process from `init()` (`Register` fails
   on a duplicate name with a wrapped `ErrDuplicateProvider`, and on a nil
   loader); providers are
-  instances held by a `Crypto`. Tests register throwaway loaders under
-  unique names and unregister them.
+  instances held by a `Crypto`.
+- **A registry of loaders is a value too (v2.1).** `NewRegistry` returns a copy
+  of the registry of the process, with the same methods as the package functions.
+  An application or a test adds PKCS#11 vendor names to its own, and two of them
+  may give one name different loaders.
+  - It is a copy and not a layer over the process, so what it loads does not
+    change when a package registers later. A copy made in `main` or later has every
+    imported provider. One made while the packages initialize may not, unless its
+    package imports the providers.
+  - The package functions stay, and nothing has to move: `init()` has no registry
+    to be given, and most processes need one only.
+  - **There is no registry per customer.** A loader is code that the binary has or
+    has not. What differs between customers is the provider and its credentials:
+    `LoadProviderWithCredentials` loads one, `Crypto.AddWithID` keeps it where no
+    key URI finds it, and `LoadPrivateKeyFrom` loads its keys. A registry
+    authorizes nobody.
 - **One loader for applications, in its own package (v2.1).** Every
   application repeated the same start-up code: blank imports of the
   providers, `Register(vendor, crypto11.LoadProvider)` for each PKCS#11

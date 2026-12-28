@@ -339,6 +339,8 @@ How `pkcs11_manufacturers` behaves:
   registered and before any provider is loaded.
 - **Process-global scope:** registrations made during `FromConfig`/`Load`
   stay in the registry even if loading a token config subsequently fails.
+  To keep them out of the process, pass a registry of your own, a copy of the
+  global one: `loader.FromConfigWith(cryptoprov.NewRegistry(), cfg)`.
 - **Builds without PKCS#11 (`xpki_without_pkcs11` or `!cgo`):** registering
   a vendor name still succeeds, and loading a token config with that name
   fails with `cryptoprov.ErrProviderExcluded`.
