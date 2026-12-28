@@ -12,9 +12,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/kms v1.66.0
 	github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi v1.44.3
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
-	github.com/aws/smithy-go v1.32.1
+	github.com/aws/smithy-go v1.33.0
 	github.com/cockroachdb/errors v1.14.0
-	github.com/effective-security/metrics v0.10.166
+	github.com/effective-security/metrics v0.10.167
 	github.com/effective-security/x v1.1.118
 	github.com/effective-security/xlog v1.0.72
 	github.com/go-jose/go-jose/v4 v4.1.9
