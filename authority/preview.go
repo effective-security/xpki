@@ -34,18 +34,14 @@ var errNotSigned = errors.New("a preview is not signed")
 // included, but two things that Sign makes anew: the serial number, and the
 // validity, which depends on the time of the call. Its Signature is empty,
 // and so is the one in Raw: it shows what would be signed and is valid
-// nowhere. An error the request causes is csr.ErrInvalidRequest for errors.Is,
-// as with Sign.
+// nowhere. To sign the certificate that was checked, use Prepare. An error the
+// request causes is csr.ErrInvalidRequest for errors.Is, as with Sign.
 func (ca *Issuer) Preview(raReq csr.SignRequest) (*x509.Certificate, error) {
-	profileName, profile, err := ca.requestProfile(raReq)
+	prepared, err := ca.Prepare(raReq)
 	if err != nil {
 		return nil, err
 	}
-	template, err := ca.requestTemplate(raReq, profileName, profile)
-	if err != nil {
-		return nil, err
-	}
-	return ca.preview(template, profile)
+	return prepared.Certificate(), nil
 }
 
 // PreviewRoot returns the certificate that NewRoot would create for req, or

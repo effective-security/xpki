@@ -196,7 +196,7 @@ const (
 
 ## Variables
 
-<a name="ErrInvalidRequest"></a>ErrInvalidRequest is what errors.Is reports for an error that the request causes and its sender can fix: a CSR that does not parse, a name, a key, an extension or a validity that is invalid or that the profile refuses, or a profile the issuer does not have. The functions of this package that check a request return it, and so do Issuer.Sign, Issuer.Preview, PreviewRoot and NewRoot of the authority package. The error has the message of its cause, not the one of ErrInvalidRequest.
+<a name="ErrInvalidRequest"></a>ErrInvalidRequest is what errors.Is reports for an error that the request causes and its sender can fix: a CSR that does not parse, a name, a key, an extension or a validity that is invalid or that the profile refuses, or a profile the issuer does not have. The functions of this package that check a request return it, and so do Issuer.Sign, Issuer.Prepare, Issuer.Preview, PreviewRoot and NewRoot of the authority package. The error has the message of its cause, not the one of ErrInvalidRequest.
 
 A failure of the key, of its provider or of the configuration of the issuer never matches it, whatever its message says.
 
