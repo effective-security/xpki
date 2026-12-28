@@ -26,10 +26,13 @@ func TestToken(t *testing.T) {
 }
 ```
 
+RequireFIPS140 is the gate of a test that runs its binary again in the FIPS 140\-3 mode of the Go module, which some builds do not have.
+
 ## Index
 
 - [Constants](<#constants>)
 - [func IntegrationRequired\(\) bool](<#IntegrationRequired>)
+- [func RequireFIPS140\(t testing.TB\)](<#RequireFIPS140>)
 - [func RequireFile\(t testing.TB, name, path string\)](<#RequireFile>)
 - [func RequireSoftHSM\(t testing.TB\) string](<#RequireSoftHSM>)
 - [func RequireTCP\(t testing.TB, name, addr string\)](<#RequireTCP>)
@@ -57,7 +60,7 @@ const (
 ```
 
 <a name="IntegrationRequired"></a>
-## func [IntegrationRequired](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L102>)
+## func [IntegrationRequired](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L108>)
 
 ```go
 func IntegrationRequired() bool
@@ -65,8 +68,17 @@ func IntegrationRequired() bool
 
 IntegrationRequired reports whether a missing fixture must fail the test.
 
+<a name="RequireFIPS140"></a>
+## func [RequireFIPS140](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L156>)
+
+```go
+func RequireFIPS140(t testing.TB)
+```
+
+RequireFIPS140 gates t on a test binary that can run in the FIPS 140\-3 mode of the Go module, for a test that runs it again with GODEBUG=fips140=only. A build with GOEXPERIMENT=boringcrypto, the purego tag or ASAN can not, nor can one for some platforms: the program panics when it starts. It skips t then, whatever IntegrationEnv says, since no fixture is missing, and fails t on any other error.
+
 <a name="RequireFile"></a>
-## func [RequireFile](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L127>)
+## func [RequireFile](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L133>)
 
 ```go
 func RequireFile(t testing.TB, name, path string)
@@ -75,7 +87,7 @@ func RequireFile(t testing.TB, name, path string)
 RequireFile gates t on the fixture name whose file is at path, such as the SoftHSM token configuration. It returns when path exists. Otherwise it fails t when IntegrationRequired, and skips t when not. Any stat error other than a missing file fails t, since the fixture is present but broken.
 
 <a name="RequireSoftHSM"></a>
-## func [RequireSoftHSM](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L91>)
+## func [RequireSoftHSM](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L97>)
 
 ```go
 func RequireSoftHSM(t testing.TB) string
@@ -84,7 +96,7 @@ func RequireSoftHSM(t testing.TB) string
 RequireSoftHSM gates t on the SoftHSM fixture of \`make hsmconfig\` and returns SoftHSMConfig, the path of its token configuration. It skips or fails t as RequireFile does when that file is missing, and then calls UseSoftHSMConf, so the module the caller loads finds the token.
 
 <a name="RequireTCP"></a>
-## func [RequireTCP](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L109>)
+## func [RequireTCP](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L115>)
 
 ```go
 func RequireTCP(t testing.TB, name, addr string)
@@ -93,7 +105,7 @@ func RequireTCP(t testing.TB, name, addr string)
 RequireTCP gates t on the fixture name listening at addr \("host:port"\). It returns when addr accepts a TCP connection. Otherwise it fails t when IntegrationRequired, and skips t when not.
 
 <a name="SoftHSMConf"></a>
-## func [SoftHSMConf](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L52>)
+## func [SoftHSMConf](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L58>)
 
 ```go
 func SoftHSMConf() string
@@ -102,7 +114,7 @@ func SoftHSMConf() string
 SoftHSMConf returns the path of the softhsm2.conf that \`make hsmconfig\` writes next to the SoftHSM it installs. The file names the token directory of the fixture, which is apart from the tokens of a SoftHSM that the distribution installed.
 
 <a name="SoftHSMConfig"></a>
-## func [SoftHSMConfig](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L38>)
+## func [SoftHSMConfig](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L44>)
 
 ```go
 func SoftHSMConfig() string
@@ -111,7 +123,7 @@ func SoftHSMConfig() string
 SoftHSMConfig returns the path of the SoftHSM token configuration that \`make hsmconfig\` writes. It is under the home directory and not the shared /tmp, because it names the PKCS\#11 module the tests load \(XPKI\-128\).
 
 <a name="UseSoftHSMConf"></a>
-## func [UseSoftHSMConf](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L68>)
+## func [UseSoftHSMConf](<https://github.com/effective-security/xpki/blob/main/internal/testenv/testenv.go#L74>)
 
 ```go
 func UseSoftHSMConf() error

@@ -4,7 +4,9 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +26,10 @@ const (
 	SoftHSMConfEnv = "SOFTHSM2_CONF"
 
 	dialTimeout = time.Second
+
+	// fipsUnsupported starts the panic of a program that can not run in the
+	// FIPS 140-3 mode of the Go module.
+	fipsUnsupported = "panic: fips140: FIPS 140-3 mode is "
 
 	userDirName       = ".xpki"
 	softHSMConfigName = "softhsm_unittest.json"
@@ -139,4 +145,29 @@ func RequireFile(t testing.TB, name, path string) {
 		return
 	}
 	t.Skipf("%s is not found at %s (set %s=%s to fail instead)", name, path, IntegrationEnv, Required)
+}
+
+// RequireFIPS140 gates t on a test binary that can run in the FIPS 140-3 mode
+// of the Go module, for a test that runs it again with GODEBUG=fips140=only. A
+// build with GOEXPERIMENT=boringcrypto, the purego tag or ASAN can not, nor can
+// one for some platforms: the program panics when it starts. It skips t then,
+// whatever IntegrationEnv says, since no fixture is missing, and fails t on any
+// other error.
+func RequireFIPS140(t testing.TB) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), "GODEBUG=fips140=on")
+	out, err := cmd.CombinedOutput()
+	requireFIPS140(t, string(out), err)
+}
+
+func requireFIPS140(t testing.TB, out string, err error) {
+	t.Helper()
+	switch {
+	case err == nil:
+	case strings.Contains(out, fipsUnsupported):
+		t.Skipf("this build has no FIPS 140-3 mode: %s", out)
+	default:
+		t.Fatalf("the test binary does not start in FIPS 140-3 mode: %v: %s", err, out)
+	}
 }

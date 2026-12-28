@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/effective-security/xpki/v2/internal/testenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -20,6 +21,10 @@ const (
 	// (HKDF-SHA256, 22 bytes of 0x0b as input keying material, no salt, no
 	// info, 42 bytes).
 	rfc5869Case3OKM = "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+	// protectedBlob is the text protectedText that v2.1.356 protected with the
+	// input keying material of that test case as the secret, in hex.
+	protectedBlob = "bd54e00ffa4f197b0af6c97766bc25820350349dc1b1f9181807c45e30e9ca65b6ba4ad0e2b4c7e7"
+	protectedText = "RFC 5869 A.3"
 	// fipsChildEnv marks the re-executed test binary that runs
 	// TestNewSymmetricFIPS140Only under GODEBUG=fips140=only.
 	fipsChildEnv = "XPKI_DATAPROTECTION_FIPS_CHILD"
@@ -93,7 +98,7 @@ func TestNewSymmetricKnownAnswer(t *testing.T) {
 	p, err := NewSymmetric(bytes.Repeat([]byte{0x0b}, 22))
 	require.NoError(t, err)
 	ctx := context.Background()
-	plaintext := []byte("RFC 5869 A.3")
+	plaintext := []byte(protectedText)
 
 	nonce := make([]byte, SymmetricNonceSize)
 	got, err := p.Unprotect(ctx, gcm.Seal(slices.Clone(nonce), nonce, plaintext, nil))
@@ -105,22 +110,52 @@ func TestNewSymmetricKnownAnswer(t *testing.T) {
 	got, err = gcm.Open(nil, protected[:SymmetricNonceSize], protected[SymmetricNonceSize:], nil)
 	require.NoError(t, err)
 	assert.Equal(t, plaintext, got)
+
+	assertOpensProtectedBlob(t)
 }
 
-// TestNewSymmetricFIPS140Only checks that NewSymmetric returns an error, and
-// does not panic, in a process run with GODEBUG=fips140=only. The standard
-// library refuses GCM with caller-chosen nonces in that mode, so the provider
-// is not available there (XPKI-132); crypto/hkdf refuses a secret shorter than
-// 112 bits before that.
+// assertOpensProtectedBlob checks that a blob of an earlier release is readable.
+func assertOpensProtectedBlob(t *testing.T) {
+	t.Helper()
+	blob, err := hex.DecodeString(protectedBlob)
+	require.NoError(t, err)
+	p, err := NewSymmetric(bytes.Repeat([]byte{0x0b}, 22))
+	require.NoError(t, err)
+	got, err := p.Unprotect(context.Background(), blob)
+	require.NoError(t, err)
+	assert.Equal(t, protectedText, string(got))
+}
+
+// TestNewSymmetricFIPS140Only checks that the provider works in a process run
+// with GODEBUG=fips140=only, where the standard library refuses GCM with
+// caller-chosen nonces (XPKI-132), and reads a blob protected outside of that
+// mode. crypto/hkdf refuses a secret shorter than 112 bits there, which is an
+// error and not a panic.
 func TestNewSymmetricFIPS140Only(t *testing.T) {
 	if os.Getenv(fipsChildEnv) != "" {
 		_, err := NewSymmetric([]byte("secret"))
 		assert.EqualError(t, err, "unable to derive key: crypto/hkdf: use of keys shorter than 112 bits is not allowed in FIPS 140-only mode")
-		_, err = NewSymmetric(make([]byte, SymmetricMinSecretSize))
-		assert.EqualError(t, err, "crypto/cipher: use of GCM with arbitrary IVs is not allowed in FIPS 140-only mode, use NewGCMWithRandomNonce")
+
+		p, err := NewSymmetric(make([]byte, SymmetricMinSecretSize))
+		require.NoError(t, err)
+		ctx := context.Background()
+		plaintext := []byte("small data")
+		protected, err := p.Protect(ctx, plaintext)
+		require.NoError(t, err)
+		assert.Len(t, protected, len(plaintext)+SymmetricOverhead)
+		got, err := p.Unprotect(ctx, protected)
+		require.NoError(t, err)
+		assert.Equal(t, plaintext, got)
+
+		protected[len(protected)-1] ^= 0x01
+		_, err = p.Unprotect(ctx, protected)
+		assert.EqualError(t, err, "failed to unprotect: cipher: message authentication failed")
+
+		assertOpensProtectedBlob(t)
 		return
 	}
 	t.Parallel()
+	testenv.RequireFIPS140(t)
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestNewSymmetricFIPS140Only$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), fipsChildEnv+"=1", "GODEBUG=fips140=only")

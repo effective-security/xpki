@@ -31,10 +31,9 @@ func TestSymmetricConstants(t *testing.T) {
 	require.NoError(t, err)
 	p, err := NewSymmetric(secret)
 	require.NoError(t, err)
-	sp, ok := p.(*symProvider)
-	require.True(t, ok)
-	assert.Equal(t, SymmetricNonceSize, sp.nonceSize)
-	assert.Equal(t, SymmetricTagSize, sp.gcm.Overhead())
+	blob, err := p.Protect(context.Background(), nil)
+	require.NoError(t, err)
+	assert.Len(t, blob, SymmetricOverhead)
 }
 
 // TestSymmetricBlobLayout checks that a blob is nonce || ciphertext || tag,

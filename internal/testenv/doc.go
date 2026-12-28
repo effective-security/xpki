@@ -20,4 +20,7 @@
 //		lib, err := crypto11.ConfigureFromFile(testenv.RequireSoftHSM(t))
 //		// ...
 //	}
+//
+// RequireFIPS140 is the gate of a test that runs its binary again in the FIPS
+// 140-3 mode of the Go module, which some builds do not have.
 package testenv

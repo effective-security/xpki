@@ -412,22 +412,28 @@ func EscapeURIValue(value string) string
 EscapeURIValue percent\-encodes value for a path attribute of a PKCS \#11 URI \(RFC 7512\), so that ParsePrivateKeyURI returns it as it is, except for the padding of a manufacturer or a model. A provider uses it in ExportKey for the values it does not choose: the names of the token configuration, the serial and the label of a token, and the key ID \(XPKI\-137\).
 
 <a name="GcmDecrypt"></a>
-## func [GcmDecrypt](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcm.go#L29>)
+## func [GcmDecrypt](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcm.go#L27>)
 
 ```go
 func GcmDecrypt(ciphertext []byte, key []byte) ([]byte, error)
 ```
 
-GcmDecrypt returns decrypted blob with GCM cipher
+GcmDecrypt returns the plaintext of a blob made by GcmEncrypt with the same key. A blob that is shorter than its nonce, was modified, or was encrypted with another key is an error.
 
 <a name="GcmEncrypt"></a>
-## func [GcmEncrypt](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcm.go#L12>)
+## func [GcmEncrypt](<https://github.com/effective-security/xpki/blob/main/cryptoprov/gcm.go#L15>)
 
 ```go
 func GcmEncrypt(plaintext []byte, key []byte) ([]byte, error)
 ```
 
-GcmEncrypt returns encrypted blob with GCM cipher
+GcmEncrypt encrypts plaintext with AES\-GCM and returns the blob
+
+```
+nonce (12 bytes) || ciphertext || tag (16 bytes)
+```
+
+with a fresh random nonce. key is an AES key of 16, 24 or 32 bytes; one key encrypts at most 2^32 blobs \(NIST SP 800\-38D §8.3\). No associated data is bound.
 
 <a name="GetPrivateKeyDERFromPEM"></a>
 ## func [GetPrivateKeyDERFromPEM](<https://github.com/effective-security/xpki/blob/main/cryptoprov/utils.go#L118>)
@@ -546,10 +552,10 @@ ParsePrivateKeyPEMWithPassword parses and returns a PEM\-encoded private key. Th
 func Register(manufacturer string, loader ProviderLoader) error
 ```
 
-Register registers loader for the token configs whose Manufacturer is manufacturer. A name that already has a loader keeps it, and Register returns a wrapped ErrDuplicateProvider. The registry is process\-global: provider packages register from init\(\), and an application registers crypto11.LoadProvider under the names of its PKCS\#11 vendors \(cryptoprov/loader does it from a configuration\). A nil loader is not refused, and panics when the provider is loaded \(XPKI\-134\).
+Register registers loader for the token configs whose Manufacturer is manufacturer. A name that already has a loader keeps it, and Register returns a wrapped ErrDuplicateProvider. The registry is process\-global: provider packages register from init\(\), and an application registers crypto11.LoadProvider under the names of its PKCS\#11 vendors \(cryptoprov/loader does it from a configuration\). A nil loader is an error and leaves the name free.
 
 <a name="RegisterWithCredentials"></a>
-## func [RegisterWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L64>)
+## func [RegisterWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L67>)
 
 ```go
 func RegisterWithCredentials(manufacturer string, loader CredentialsLoader) error
@@ -558,7 +564,7 @@ func RegisterWithCredentials(manufacturer string, loader CredentialsLoader) erro
 RegisterWithCredentials registers the loader that LoadProviderWithCredentials calls for manufacturer, next to the one of Register. A provider package that takes credentials registers both from init\(\), that one first: a manufacturer without a ProviderLoader and a nil loader are an error. A provider that registers only a ProviderLoader is refused with ErrNotSupported when it is given credentials, so that it can not ignore them. A name that already has such a loader keeps it, and the error is a wrapped ErrDuplicateProvider.
 
 <a name="Registered"></a>
-## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L100>)
+## func [Registered](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L103>)
 
 ```go
 func Registered() []string
@@ -769,7 +775,7 @@ type Crypto struct {
 ```
 
 <a name="Load"></a>
-### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L200>)
+### func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L203>)
 
 ```go
 func Load(defaultConfig string, providersConfigs []string) (c *Crypto, err error)
@@ -1481,7 +1487,7 @@ type Provider interface {
 ```
 
 <a name="LoadProvider"></a>
-### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L113>)
+### func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L116>)
 
 ```go
 func LoadProvider(configLocation string) (Provider, error)
@@ -1490,7 +1496,7 @@ func LoadProvider(configLocation string) (Provider, error)
 LoadProvider reads the token configuration at configLocation with LoadTokenConfig and loads its provider with LoadProviderFromConfig.
 
 <a name="LoadProviderFromConfig"></a>
-### func [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L131>)
+### func [LoadProviderFromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L134>)
 
 ```go
 func LoadProviderFromConfig(cfg TokenConfig) (Provider, error)
@@ -1501,7 +1507,7 @@ LoadProviderFromConfig loads the provider of a token configuration that is not a
 A manufacturer without a loader is an error, and so is a nil cfg, typed nil included. The error of the loader is returned unchanged, so a provider the build left out fails with ErrProviderExcluded.
 
 <a name="LoadProviderWithCredentials"></a>
-### func [LoadProviderWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L169>)
+### func [LoadProviderWithCredentials](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L172>)
 
 ```go
 func LoadProviderWithCredentials(cfg TokenConfig, creds *Credentials) (Provider, error)
@@ -1523,7 +1529,7 @@ type ProviderLoader func(cfg TokenConfig) (Provider, error)
 ```
 
 <a name="Unregister"></a>
-### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L85>)
+### func [Unregister](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader.go#L88>)
 
 ```go
 func Unregister(manufacturer string) (ProviderLoader, error)

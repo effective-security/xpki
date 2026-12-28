@@ -109,6 +109,10 @@ crypto, err := loader.Load("/etc/xpki/crypto.yaml")
 without a sentinel. Its text is now
 `already registered: <name>: duplicate provider`.
 
+`cryptoprov.Register` of a nil loader is an error too, `nil provider loader: <name>`,
+and leaves the name free. Before, the loader was registered, and `LoadProvider` of
+that manufacturer was a panic (XPKI-134).
+
 ### KMS providers with credentials of their own
 
 A KMS provider authenticated as the process: the AWS SDK default chain or
@@ -486,6 +490,17 @@ and returned no error, so the private key stayed on the token (XPKI-144). It now
 in again and destroys both. On a token that the `PKCS11Lib` does not log in to, as
 that of `Token(slotID)`, it returns `CKR_USER_NOT_LOGGED_IN` and destroys nothing.
 A second `DestroyKey` destroys a private key that an earlier version left.
+
+### AES-GCM in FIPS 140-only mode
+
+`dataprotection.NewSymmetric` (XPKI-132), and `GcmEncrypt` and `GcmDecrypt` of
+`cryptoprov` (XPKI-145), returned an error in a process run with
+`GODEBUG=fips140=only`, where the standard library refuses AES-GCM with a nonce of the
+caller. The standard library now draws the nonce, and all three work in that mode. In a
+build with `GOEXPERIMENT=boringcrypto`, which has no such mode, they work as before. The
+blobs have the same layout: those of earlier versions are readable, and earlier versions
+read the new ones. The errors are the same. A secret of `NewSymmetric` shorter than 112
+bits is still an error in that mode.
 
 ### Fixes of configuration files
 
@@ -883,6 +898,22 @@ runs):
 
 Not run: a KMS or PKCS#11 key with `PreparedCertificate`, which signs with the code
 of `Issuer.Sign`, and an application that uses it.
+
+### AES-GCM in FIPS 140-only mode, and a nil loader
+
+Run on 2026-12-28 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers: `make lint` (0 issues), `make test-tags` and `make covtest`
+(94.7% of 11897 statements) pass, and `cryptoprov` and `dataprotection` pass under the
+race detector. The tests run again in a process with `GODEBUG=fips140=only`, and read
+blobs that the code before the change made. They, and the test of a nil loader
+(XPKI-134), fail on that code.
+
+The packages with AES-GCM also pass in a build with `GOEXPERIMENT=boringcrypto` and in one
+with the `purego` tag, where the tests of FIPS 140-only mode are skipped. A review found
+that a first version of the fix failed in the former.
+
+Not run: the race detector on the whole module (no shared state changed), and a build
+with `GOFIPS140`.
 
 ### Variables in a CSR profile
 

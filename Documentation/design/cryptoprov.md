@@ -122,7 +122,8 @@ provider, and a URI with other names is `ErrProviderMismatch`. They take no PEM.
   the URIs of AWS and Google Cloud keys, which have one.
 - **Process-global loader registry, instance-level provider registry.**
   Loaders are registered once per process from `init()` (`Register` fails
-  on a duplicate name with a wrapped `ErrDuplicateProvider`); providers are
+  on a duplicate name with a wrapped `ErrDuplicateProvider`, and on a nil
+  loader); providers are
   instances held by a `Crypto`. Tests register throwaway loaders under
   unique names and unregister them.
 - **One loader for applications, in its own package (v2.1).** Every

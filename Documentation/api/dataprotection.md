@@ -10,13 +10,13 @@ Package dataprotection provides authenticated encryption of small payloads behin
 
 ### Symmetric provider
 
-NewSymmetric derives one AES\-256\-GCM key from a caller supplied secret with HKDF\-SHA256 \(RFC 5869, no salt, no info\). Protect draws a fresh random 96\-bit nonce from crypto/rand for every call and returns
+NewSymmetric derives one AES\-256\-GCM key from a caller supplied secret with HKDF\-SHA256 \(RFC 5869, no salt, no info\). Protect draws a fresh random 96\-bit nonce for every call and returns
 
 ```
 nonce (SymmetricNonceSize = 12 bytes) || ciphertext || tag (SymmetricTagSize = 16 bytes)
 ```
 
-so a protected blob is SymmetricOverhead \(28\) bytes longer than the plaintext. No associated data is bound to the blob. Unprotect fails with an authentication error for a blob protected under another secret or modified in any byte \(nonce, ciphertext or tag\).
+so a protected blob is SymmetricOverhead \(28\) bytes longer than the plaintext. No associated data is bound to the blob. Unprotect fails with an authentication error for a blob protected under another secret or modified in any byte \(nonce, ciphertext or tag\). The provider works in a process run with GODEBUG=fips140=only.
 
 ### Secret material
 
@@ -114,7 +114,7 @@ type Provider interface {
 ```
 
 <a name="NewSymmetric"></a>
-### func [NewSymmetric](<https://github.com/effective-security/xpki/blob/main/dataprotection/symmetric.go#L62>)
+### func [NewSymmetric](<https://github.com/effective-security/xpki/blob/main/dataprotection/symmetric.go#L59>)
 
 ```go
 func NewSymmetric(secret []byte) (Provider, error)
@@ -124,7 +124,7 @@ NewSymmetric returns a Provider based on AES\-256\-GCM with a key derived from s
 
 secret must be high\-entropy key material, at least SymmetricMinSecretSize bytes from crypto/rand or the output of a memory\-hard password KDF; HKDF does not harden a passphrase. The same secret always derives the same key, so blobs protected under it are readable by every provider created from it. The size of secret is not checked. See the package documentation for the per\-secret usage limits and rotation guidance.
 
-NewSymmetric returns an error in a process run with GODEBUG=fips140=only, which refuses GCM with caller\-chosen nonces \(XPKI\-132\).
+The provider works in a process run with GODEBUG=fips140=only, where a secret shorter than 112 bits \(14 bytes\) is an error.
 
 <details><summary>Example</summary>
 <p>

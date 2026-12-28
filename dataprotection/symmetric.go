@@ -3,13 +3,11 @@ package dataprotection
 import (
 	"context"
 	"crypto"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/hkdf"
-	"crypto/rand"
 	"crypto/sha256"
 
 	"github.com/cockroachdb/errors"
+	"github.com/effective-security/xpki/v2/internal/aesgcm"
 )
 
 // Parameters of the provider returned by NewSymmetric. They document the
@@ -43,8 +41,7 @@ const (
 )
 
 type symProvider struct {
-	gcm       cipher.AEAD
-	nonceSize int
+	gcm *aesgcm.GCM
 }
 
 // NewSymmetric returns a Provider based on AES-256-GCM with a key derived
@@ -57,24 +54,19 @@ type symProvider struct {
 // it. The size of secret is not checked. See the package documentation for
 // the per-secret usage limits and rotation guidance.
 //
-// NewSymmetric returns an error in a process run with GODEBUG=fips140=only,
-// which refuses GCM with caller-chosen nonces (XPKI-132).
+// The provider works in a process run with GODEBUG=fips140=only, where a
+// secret shorter than 112 bits (14 bytes) is an error.
 func NewSymmetric(secret []byte) (Provider, error) {
 	key, err := hkdf.Key(sha256.New, secret, nil, "", symmetricKeySize)
 	if err != nil {
 		return nil, errors.WithMessage(err, "unable to derive key")
 	}
 
-	c, err := aes.NewCipher(key)
+	gcm, err := aesgcm.New(key)
 	if err != nil {
-		return nil, errors.WithStack(err)
+		return nil, err
 	}
-	// XPKI-132: cipher.NewGCM fails under GODEBUG=fips140=only.
-	gcm, err := cipher.NewGCM(c)
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-	return &symProvider{gcm: gcm, nonceSize: gcm.NonceSize()}, nil
+	return &symProvider{gcm: gcm}, nil
 }
 
 // Protect returns the protected blob
@@ -86,17 +78,7 @@ func NewSymmetric(secret []byte) (Provider, error) {
 // SymmetricMaxMessagesPerKey calls under one secret; data must be shorter
 // than 2^36 - 32 bytes (the AES-GCM limit crypto/cipher enforces).
 func (p symProvider) Protect(_ context.Context, data []byte) ([]byte, error) {
-	nonce := make([]byte, p.nonceSize)
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, errors.WithStack(err)
-	}
-	ciphertext := p.gcm.Seal(nil, nonce, data, nil)
-
-	protected := make([]byte, len(nonce)+len(ciphertext))
-	copy(protected, nonce)
-	copy(protected[p.nonceSize:], ciphertext)
-
-	return protected, nil
+	return p.gcm.Seal(data)
 }
 
 // Unprotect returns the data of a blob made by Protect. A blob shorter than
@@ -106,10 +88,10 @@ func (p symProvider) Protect(_ context.Context, data []byte) ([]byte, error) {
 // must know which secret protected it (see the package documentation on
 // rotation).
 func (p symProvider) Unprotect(_ context.Context, protected []byte) ([]byte, error) {
-	if len(protected) < p.nonceSize {
+	if len(protected) < SymmetricNonceSize {
 		return nil, errors.Errorf("invalid data: less than nonce size")
 	}
-	plaintext, err := p.gcm.Open(nil, protected[:p.nonceSize], protected[p.nonceSize:], nil)
+	plaintext, err := p.gcm.Open(protected)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to unprotect")
 	}

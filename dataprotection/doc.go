@@ -6,14 +6,15 @@
 //
 // NewSymmetric derives one AES-256-GCM key from a caller supplied secret with
 // HKDF-SHA256 (RFC 5869, no salt, no info). Protect draws a fresh random
-// 96-bit nonce from crypto/rand for every call and returns
+// 96-bit nonce for every call and returns
 //
 //	nonce (SymmetricNonceSize = 12 bytes) || ciphertext || tag (SymmetricTagSize = 16 bytes)
 //
 // so a protected blob is SymmetricOverhead (28) bytes longer than the
 // plaintext. No associated data is bound to the blob. Unprotect fails with an
 // authentication error for a blob protected under another secret or modified
-// in any byte (nonce, ciphertext or tag).
+// in any byte (nonce, ciphertext or tag). The provider works in a process run
+// with GODEBUG=fips140=only.
 //
 // # Secret material
 //
