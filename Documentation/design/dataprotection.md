@@ -7,7 +7,8 @@ service: session state, opaque access tokens (`jwt/accesstoken`), cached
 secrets. It offers one interface, `Provider`, with a symmetric
 implementation (`NewSymmetric`) and two helpers that protect and unprotect
 JSON objects as base64url strings. It depends only on the standard library
-(`crypto/hkdf` since v2.0); `jwt/accesstoken` is its in-repo consumer.
+(`crypto/hkdf` since v2.0), through `internal/aesgcm` for AES-GCM, which works in
+FIPS 140-only mode and in a build with BoringCrypto; `jwt/accesstoken` is its in-repo consumer.
 
 ## Core abstractions
 
@@ -65,7 +66,8 @@ AEAD; `example_test.go` compiles the documented usage.
 `TestNewSymmetricKnownAnswer` pins the derived key to RFC 5869 A.3, so a
 change of the HKDF implementation cannot make older blobs unreadable, and
 `TestNewSymmetricFIPS140Only` re-executes the test binary with
-`GODEBUG=fips140=only`, where `NewSymmetric` returns an error (XPKI-132).
+`GODEBUG=fips140=only`, where the provider has to work, and is skipped in a build
+without that mode. Both tests read a blob that v2.1.356 protected.
 
 ## Post-quantum readiness
 

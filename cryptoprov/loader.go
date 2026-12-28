@@ -38,14 +38,17 @@ var (
 // returns a wrapped ErrDuplicateProvider. The registry is process-global:
 // provider packages register from init(), and an application registers
 // crypto11.LoadProvider under the names of its PKCS#11 vendors
-// (cryptoprov/loader does it from a configuration). A nil loader is not
-// refused, and panics when the provider is loaded (XPKI-134).
+// (cryptoprov/loader does it from a configuration). A nil loader is an error
+// and leaves the name free.
 func Register(manufacturer string, loader ProviderLoader) error {
 	lockLoaders.Lock()
 	defer lockLoaders.Unlock()
 
 	if _, ok := loaders[manufacturer]; ok {
 		return errors.Wrapf(ErrDuplicateProvider, "already registered: %s", manufacturer)
+	}
+	if loader == nil {
+		return errors.Errorf("nil provider loader: %s", manufacturer)
 	}
 
 	loaders[manufacturer] = loader

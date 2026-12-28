@@ -45,6 +45,7 @@ v1 fix is requested.
 | `oid/`                                                           | OID names, extension registry and typed X.509 extensions                |
 | `armor/`, `x/print/`, `metricskey/`, `internal/version/`          | Helpers (see below)                                                     |
 | `internal/configfile/`                                           | Decodes a config in memory, or strictly: JSON, YAML or TOML             |
+| `internal/aesgcm/`                                               | AES-GCM with random nonces, for `cryptoprov` and `dataprotection`       |
 | `internal/testenv/`                                              | Test-only gate for external fixtures (`XPKI_INTEGRATION`)               |
 | `internal/pagetoken/`                                            | Opaque page tokens bound to a request, used by `cryptoprov`             |
 | `internal/signctx/`                                              | Context for a signer: the implementation of `cryptoprov.SignContext`    |
@@ -87,7 +88,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Token config file (JSON/YAML/TOML, `file:` PIN) | `cryptoprov/config.go`, `crypto11/config.go`                                                 | `LoadTokenConfig`, `ParseTokenConfig` (content, no file), `TokenConfig`                                                                                                                                                                                                                                                                                                                              |
 | PKCS#11 key URI                            | `cryptoprov/uri.go`                                                                          | `ParseTokenURI`, `ParsePrivateKeyURI`, `PrivateKeyURI`, `EscapeURIValue` (for `ExportKey`)                                                                                                                                                                                                                                                                                                        |
 | Load key from PEM or URI                   | `cryptoprov/utils.go`, `cryptoprov/signer.go`                                                | `Crypto.LoadPrivateKey`, `NewSignerFromPEM`, `NewSignerFromFromFile`, `LoadTLSKeyPair`, `TLSKeyPair`, and from a given provider `LoadPrivateKeyFrom`, `NewSignerFrom` (all take `ctx`)                                                                                                                                                                                                                                         |
-| AES-GCM helpers                            | `cryptoprov/gcm.go`                                                                          | `GcmEncrypt`, `GcmDecrypt`                                                                                                                                                                                                                                                                                                                                    |
+| AES-GCM helpers                            | `cryptoprov/gcm.go`, `internal/aesgcm/aesgcm.go`                                                                          | `GcmEncrypt`, `GcmDecrypt`                                                                                                                                                                                                                                                                                                                                    |
 | PKCS#11 init / token select / login        | `crypto11/config.go`                                                                         | `Init`, `selectToken`, `ConfigureFromFile`, `LoadTokenConfig`, `WithMaxSessions`, `DefaultMaxSessions`                                                                                                                                                                                                                                                        |
 | PKCS#11 module sharing / finalize          | `crypto11/module.go`, `crypto11/crypto11.go`                                                 | `openModule`, `module.release`, `PKCS11Lib.Close`                                                                                                                                                                                                                                                                                                             |
 | PKCS#11 session pool                       | `crypto11/sessions.go`                                                                       | `withSession`, `withSessionCtx` (context-aware borrow), `sessionPool`, `sessionUnusable`, `NewSession`                                                                                                                                                                                                                                                        |
@@ -156,7 +157,7 @@ consumers. Nothing in the library imports `cmd/`.
 | ASCII armor decoding                       | `armor/armor.go`                                                                             | `Decode`, `Block`                                                                                                                                                                                                                                                                                                                                             |
 | Metrics descriptors                        | `metricskey/metricskey.go`                                                                   | `PerfCryptoOperation`, `PerfCAOperation`, `PerfCASignRequest`, `Metrics`                                                                                                                                                                                                                                                                                      |
 | Build version                              | `internal/version/*.go`                                                                      | `Current`, `Info`, `PopulateFromBuild`                                                                                                                                                                                                                                                                                                                        |
-| Integration fixture gating (tests)         | `internal/testenv/testenv.go`                                                                | `RequireTCP`, `RequireFile`, `RequireSoftHSM`, `SoftHSMConfig`, `SoftHSMConf`, `UseSoftHSMConf`, `SoftHSMConfEnv`, `IntegrationRequired`, `IntegrationEnv`, `Required` |
+| Integration fixture gating (tests)         | `internal/testenv/testenv.go`                                                                | `RequireTCP`, `RequireFile`, `RequireSoftHSM`, `RequireFIPS140`, `SoftHSMConfig`, `SoftHSMConf`, `UseSoftHSMConf`, `SoftHSMConfEnv`, `IntegrationRequired`, `IntegrationEnv`, `Required` |
 | SoftHSM fixture setup (softhsm2pqc)       | `cmd/hsm-tool/cli/softhsm.go` (flags), `softhsm_linux_amd64.go` (the installation), `softhsm_other.go`, `docker-compose.yml` (service `softhsm`) | `hsm-tool softhsm install` (`SoftHSMCmd`, `SoftHSMInstallCmd`), `make hsmconfig` (`SOFTHSM_DIR`, `SOFTHSM_TARBALL`) |
 | Kryoptic fixture setup (a second PKCS#11 v3.2 token) | `scripts/config-kryoptic.sh`, `scripts/config-kryoptic_test.sh`, `scripts/fixture-lib.sh`, `scripts/p11-init-token.go` | `make kryoptic-config`, `make test-kryoptic`, `make test-scripts` |
 | Live KMS confirmation (opt-in)             | `cryptoprov/awskmscrypto/*_live_test.go`, `cryptoprov/gcpkmscrypto/*_live_test.go`           | `TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign` (GCP), `XPKI_LIVE_AWS_KMS_REGION`, `XPKI_LIVE_AWS_KMS_TAGSEARCH`, `XPKI_LIVE_GCP_KMS_KEYRING`                                                                                                                                                                                                    |
@@ -183,7 +184,7 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 | `tokens.go`   | `TokenSelector` (serial and label, both when both are set; empty is the current token), `SelectTokens` (a non-`TokenManager` is one current token), `SelectedToken`, `ErrTokenNotFound` (marked on the error that names the selector) |
 | `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the `KeyInfo.Meta` names `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
 | `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity                                                                                                                                                                                                                                      |
-| `loader.go`   | `loaders` map + `lockLoaders`; `Register` (a taken name is a wrapped `ErrDuplicateProvider`), `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig` (no file; a nil or typed nil config is an error), `credentialsLoaders` with `RegisterWithCredentials` and `LoadProviderWithCredentials` (`Unregister` removes both loaders), `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
+| `loader.go`   | `loaders` map + `lockLoaders`; `Register` (a taken name is a wrapped `ErrDuplicateProvider`, a nil loader an error), `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig` (no file; a nil or typed nil config is an error), `credentialsLoaders` with `RegisterWithCredentials` and `LoadProviderWithCredentials` (`Unregister` removes both loaders), `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
 | `credentials.go` | `Credentials`, `AWSCredentials`, `GCPCredentials` (`Validate`; `String`/`Format` redact, JSON and YAML do not), `ErrInvalidCredentials` |
 | `credentials_decode.go` | Strict `UnmarshalJSON`/`UnmarshalYAML` of the three types: an unknown, repeated, empty or null field is `ErrInvalidCredentials` (names from the `json` tags, which must equal the `yaml` ones) |
 | `config.go`   | `TokenConfig` interface, JSON/YAML/TOML struct, `LoadTokenConfig` (`configloader.Unmarshal`) with `file:` PIN resolution (absolute, cwd, config dir), `ParseTokenConfig` (content through `internal/configfile`; a `file:` PIN and a config without a known field are errors)                                                                                                                                                                                   |
@@ -192,7 +193,7 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 | `signer.go`   | `NewSignerFromFromFile`, `NewSignerFromPEM`                                                                                                                                                                                                                                                            |
 | `sign.go`     | `ContextSigner`, `ContextDecrypter`, `SignContext`, `DecryptContext`, `BindContext` (wrappers of `internal/signctx`)                                                                                                                                                                                   |
 | `mldsa.go`    | ML-DSA (FIPS 204): `MLDSAParameters` (44/65/87), the signer contract `MLDSASignerOptions`, `MLDSAMu` (Algorithm 7), `MetaParameterSet`                                                                                                                                                                 |
-| `gcm.go`      | `GcmEncrypt`/`GcmDecrypt` (nonce prefixed)                                                                                                                                                                                                                                                             |
+| `gcm.go`      | `GcmEncrypt`/`GcmDecrypt` (a blob is the 12-byte nonce, the ciphertext and the 16-byte tag; `internal/aesgcm`, so they work under `GODEBUG=fips140=only`; `TestGcmFIPS140Only` re-executes the test binary in that mode)                                                                                                                                                                                                                                                             |
 
 ### Invariants
 
@@ -203,7 +204,8 @@ parsing, TLS key-pair loading and AES-GCM helpers.
   instead when the build leaves them out; see
   [Providers of a build](#providers-of-a-build). `Register` of a name that
   has a loader keeps that loader and returns a wrapped `ErrDuplicateProvider`
-  (`already registered: <name>: duplicate provider`).
+  (`already registered: <name>: duplicate provider`); a nil loader for a free
+  name is an error (`nil provider loader: <name>`) and registers nothing.
 - `LoadProviderWithCredentials(cfg, creds)` (v2.1,
   [design/credentials.md](./design/credentials.md)) fails closed: nil, empty,
   incomplete or foreign credentials are `ErrInvalidCredentials`, a registered
@@ -587,6 +589,16 @@ another binding or another payload shape, or is longer than `MaxTokenSize`
 (8 KiB). Tokens are neither secret nor authenticated. `cryptoprov` wraps it
 (`NewPageToken`, `ParsePageToken`) and maps `ErrInvalid` to
 `ErrInvalidPageToken`; providers do not import it.
+
+## Package internal/aesgcm
+
+`aesgcm.go`: `New(key)` returns a `GCM` whose `Seal` and `Open` write and read
+`nonce(12) || ciphertext || tag(16)` (`NonceSize`, `TagSize`), the blob of
+`cryptoprov.GcmEncrypt` and `dataprotection.NewSymmetric`. It uses
+`cipher.NewGCMWithRandomNonce`, because `cipher.NewGCM` is refused under
+`GODEBUG=fips140=only`, and `cipher.NewGCM` with a nonce from `crypto/rand` in a
+build with `GOEXPERIMENT=boringcrypto`, whose AES the first one refuses. The
+tests run both in every build; CI does not build with BoringCrypto.
 
 ## Package internal/signctx
 
@@ -2183,8 +2195,9 @@ and parallel unique-unknown kids.
   fixed). The KDF and blob format are unchanged since v1.0: the key comes from
   the standard library `crypto/hkdf` (`hkdf.Key`, v2.0, roadmap 8.2), and
   `TestNewSymmetricKnownAnswer` pins it to RFC 5869 A.3 so that older blobs
-  stay readable. Under `GODEBUG=fips140=only` `NewSymmetric` returns an error
-  and does not panic (XPKI-132: `cipher.NewGCM` is refused there);
+  stay readable. The provider works under `GODEBUG=fips140=only`
+  ([`internal/aesgcm`](#package-internalaesgcm)), where a secret shorter than
+  112 bits is an error;
   `TestNewSymmetricFIPS140Only` re-executes the test binary in that mode.
 
 Tests are pure except `keys_test.go` writing under `os.TempDir()`.
@@ -2345,7 +2358,7 @@ IP addresses and the authority key identifier serial number;
   Calls are serialized (`softHSMConfMu`), so parallel tests set the variable
   once, before any of them loads the module.
   `RequireSoftHSM` is `RequireFile` on `SoftHSMConfig` followed by
-  `UseSoftHSMConf`, and returns the path. `RequireTCP` dials with a 1s timeout and skips or fails (`XPKI_INTEGRATION=required`) only when the fixture is unreachable; `RequireFile` does the same for a missing fixture file and always fails on other stat errors (XPKI-100).
+  `UseSoftHSMConf`, and returns the path. `RequireTCP` dials with a 1s timeout and skips or fails (`XPKI_INTEGRATION=required`) only when the fixture is unreachable; `RequireFile` does the same for a missing fixture file and always fails on other stat errors (XPKI-100). `RequireFIPS140` skips a test that runs its binary again with `GODEBUG=fips140=only` in a build without that mode (BoringCrypto, `purego`, ASAN), whatever `XPKI_INTEGRATION` says.
 - **testca**: everything panics on failure (test-only). Defaults RSA-2048
   (`MLDSAKey(params)` generates an ML-DSA key instead; a `PrivateKey` option
   wins), NotBefore = epoch, NotAfter = +10y, subject `[TEST]`. `Chain()` includes

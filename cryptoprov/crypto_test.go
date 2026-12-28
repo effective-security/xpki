@@ -424,6 +424,34 @@ func TestLoadProvider_Registry(t *testing.T) {
 	assert.EqualError(t, err, "already registered: "+closerManufacturer+": duplicate provider")
 }
 
+// TestRegister_NilLoader checks that a nil loader is refused and leaves the
+// name free: the provider is reported as not registered, by an error and not
+// by a panic, and a loader can still be registered under the name.
+func TestRegister_NilLoader(t *testing.T) {
+	const manufacturer = "NilLoader"
+	cfg := writeTokenConfig(t, manufacturer, "a")
+	t.Cleanup(func() {
+		_, _ = cryptoprov.Unregister(manufacturer)
+	})
+
+	err := cryptoprov.Register(manufacturer, nil)
+	assert.EqualError(t, err, "nil provider loader: "+manufacturer)
+	assert.NotContains(t, cryptoprov.Registered(), manufacturer)
+
+	assert.NotPanics(t, func() {
+		p, err := cryptoprov.LoadProvider(cfg)
+		assert.EqualError(t, err, "provider not registered: "+manufacturer)
+		assert.Nil(t, p)
+	})
+
+	require.NoError(t, cryptoprov.Register(manufacturer, func(tc cryptoprov.TokenConfig) (cryptoprov.Provider, error) {
+		return newNamedProvider(tc.Manufacturer(), tc.Model()), nil
+	}))
+	p, err := cryptoprov.LoadProvider(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, manufacturer, p.Manufacturer())
+}
+
 // pinConfig is a TokenConfig with a PIN of its own over a configuration read
 // from a file: what an application passes for a PIN the operator typed.
 type pinConfig struct {
