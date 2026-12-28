@@ -254,7 +254,8 @@ key, err := prov.GenerateKey(ctx, &cryptoprov.GenerateKeyRequest{
    ends when `NextPageToken` is empty. `AllKeys` hides the loop.
 2. **Tokens.** A page token is opaque and valid only with the `Filter` and
    `Fields` it was issued for; another filter or a malformed token is a
-   wrapped `ErrInvalidPageToken`. Tokens are not secret and not
+   wrapped `ErrInvalidPageToken`. A provider may also refuse a token whose
+   place in the listing it no longer knows; the listing then starts again. Tokens are not secret and not
    authenticated: a forged one only moves the caller's own cursor.
 3. **Fields.** A provider fills `ID` and `Name` always, the fields of the
    requested groups, and any other field it has at no extra request. A field
@@ -404,7 +405,13 @@ types and "either usage" are checked on the candidate's attributes, at most
 sets `CKA_SIGN` and `CKA_DECRYPT` to true when a template names neither, so
 `GenerateKey` sets both explicitly for an RSA key and `KeyInfo` reports
 encryption for RSA keys only. The page token is the offset in the search order, so a
-key created or destroyed between two pages can be repeated or skipped.
+key created or destroyed between two pages can be repeated or skipped. A key
+that is destroyed while its page is read is left out, and does not move the
+next page. A logout makes every key look destroyed. The page is read
+again when the token was logged in to meanwhile, and the call fails when it is
+logged out (XPKI-133). The search order may be another one after a login, so a
+page token names the login it was issued under, and is `ErrInvalidPageToken`
+under another one and in another process (XPKI-142).
 Attributes are read for the returned page only. PKCS#11 calls cannot be
 cancelled; `ctx` is checked between batches and bounds the wait for a
 session, which is the context-aware borrow of roadmap item 6. The listing

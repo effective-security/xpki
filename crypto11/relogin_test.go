@@ -348,8 +348,12 @@ func TestWithSession_ConcurrentReloginOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			errs <- lib.withSession(testSlot, func(pkcs11.SessionHandle) error {
-				if lib.loginGen.Load() == 0 {
+			errs <- lib.withSession(testSlot, func(session pkcs11.SessionHandle) error {
+				state, err := lib.ops.state(session)
+				if err != nil {
+					return err
+				}
+				if publicSession(state) {
 					return errNotLoggedIn
 				}
 				return nil

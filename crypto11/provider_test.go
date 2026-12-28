@@ -302,7 +302,11 @@ func TestListKeysOnToken(t *testing.T) {
 		beyond := cryptoprov.ListKeysRequest{
 			Filter: cryptoprov.KeyFilter{Label: prefix + "same"},
 		}
-		beyond.PageToken, err = cryptoprov.NewPageToken(&beyond, cryptoprov.PageCursor{Offset: 100})
+		beyond.PageToken = first.NextPageToken
+		cursor, err := cryptoprov.ParsePageToken(&beyond)
+		require.NoError(t, err)
+		cursor.Offset = 100
+		beyond.PageToken, err = cryptoprov.NewPageToken(&beyond, cursor)
 		require.NoError(t, err)
 		resp, err = lib.ListKeys(ctx, &beyond)
 		require.NoError(t, err)
@@ -603,8 +607,7 @@ func TestExportKey_EscapedURI(t *testing.T) {
 
 // TestExportKey_BinaryID checks that the URI of a key has every byte of its
 // CKA_ID, which is binary: an ID that ends with white space is the ID of another
-// key without it (XPKI-139). Not parallel: it destroys its keys, which fails a
-// listing of the whole token that runs meanwhile (XPKI-133).
+// key without it (XPKI-139).
 func TestExportKey_BinaryID(t *testing.T) {
 	requireP11(t)
 

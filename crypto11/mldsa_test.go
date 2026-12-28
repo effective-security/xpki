@@ -160,8 +160,7 @@ func TestMLDSAOnPKCS11v32Token(t *testing.T) {
 
 // keysLabeled lists the keys of the token of lib that have the label, with
 // their metadata. The token evaluates an exact label, so the attributes of no
-// other key are read: a listing by prefix reads those of every key, and
-// fails when another test process destroys one of them meanwhile (XPKI-133).
+// other key are read: a listing by prefix reads those of every key.
 func keysLabeled(t *testing.T, lib *PKCS11Lib, label string) []cryptoprov.KeyInfo {
 	t.Helper()
 	resp, err := lib.listKeysOnSlot(context.Background(), lib.Slot.id, &cryptoprov.ListKeysRequest{

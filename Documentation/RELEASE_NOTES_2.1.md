@@ -443,6 +443,50 @@ This is `effective-security/x` v1.1, which `authority.LoadConfig`, `jwt` and
 same code. `loader.LoadConfig` and `csr.DecodeProfile` stay strict. The
 extension is matched regardless of case everywhere.
 
+### Listing the keys of a token that others change
+
+`ListKeys` of `crypto11` returned the error of the token, and no key, when
+another application destroyed one key of the page after the search had found it
+(`CKR_OBJECT_HANDLE_INVALID`), or changed it while it was read
+(`CKR_BUFFER_TOO_SMALL`) (XPKI-133).
+
+- **A key that is destroyed meanwhile is left out** of the page, and the next page
+  continues with the key that follows it. A page may have fewer keys than
+  `PageSize`, or none, and still a `NextPageToken`, as before.
+- **A key that changes meanwhile is read again**, three times in all. The error of
+  the third read is returned.
+- **A logout does not look like destroyed keys.** Every private key looks destroyed
+  after one. When a `PKCS11Lib` of the process logged in to the token meanwhile,
+  the first page is read again, up to three times in all. A token that is logged
+  out is `CKR_USER_NOT_LOGGED_IN`. A logout just before the search gave an empty page
+  without an error, and no longer does. A login that an application makes with
+  `PKCS11Lib.Ctx` itself is not seen.
+- **Every other error of the token** still fails the listing.
+- **`KeyInfo`** of a key that is destroyed after it was found is
+  `cryptoprov.ErrKeyNotFound`, not the error of the token.
+
+- **A page token is valid for one login to the token (XPKI-142).** A token may
+  search its keys in another order after a logout and the next login, as SoftHSM
+  does, and a listing then missed one key and repeated another. `ListKeys` now
+  returns `cryptoprov.ErrInvalidPageToken` for a page token from before the
+  login, and for one of another process.
+
+### Operations during a login to a PKCS#11 token
+
+An operation of `crypto11` that failed because the token was logged out was not run
+again, and returned the error of the token, when another `PKCS11Lib` of the process,
+or another operation, logged in to the token at that moment (XPKI-143). It is now
+run again once, as after a login of its own.
+
+### `DestroyKey` on a PKCS#11 token that is logged out
+
+The private key of a token that is logged out is invisible, and the public key is not.
+`DestroyKey` of `crypto11` took the private key for missing, destroyed the public key
+and returned no error, so the private key stayed on the token (XPKI-144). It now logs
+in again and destroys both. On a token that the `PKCS11Lib` does not log in to, as
+that of `Token(slotID)`, it returns `CKR_USER_NOT_LOGGED_IN` and destroys nothing.
+A second `DestroyKey` destroys a private key that an earlier version left.
+
 ### Fixes of configuration files
 
 - **`${ISSUER_ID}` in the AIA URLs of a CA configuration works in a file.**
@@ -640,21 +684,17 @@ a release candidate: move the pin to 4.0.0 when it is released.
 - The tests that were there pass on the new image unchanged, the RSA-PSS one
   with its allowance for the salt length of the emulator included.
 
-## Known issue
-
-- **XPKI-133, open**: `crypto11` `ListKeys` fails with the error of the token
-  when another application destroys a key after the search of the listing
-  found it (`CKR_OBJECT_HANDLE_INVALID`), or changes it while it is read
-  (`CKR_BUFFER_TOO_SMALL`). It is not new in v2.1 and not particular to a
-  SoftHSM version; it was found while this fixture was measured, because the
-  test processes of `crypto11`, `cryptoprov` and `csr` share one token, and
-  so do two test runs of one user. `FINDINGS.md` has the record and
-  `PLAN.md` the batch (PK4).
-
 ## Client changes
 
 - An application that uses the providers of this module changes nothing, unless one
-  of the next four points is about it.
+  of the next six points is about it.
+- **An application that destroys the keys of a PKCS#11 token** that can be logged out
+  while it runs should list the private keys, and destroy again the ones that
+  `DestroyKey` left (XPKI-144).
+- **An application that keeps the page token of a PKCS#11 listing** has to start the
+  listing again, without a `PageToken`, when `ListKeys` returns
+  `cryptoprov.ErrInvalidPageToken`: after a logout of the token, and in another
+  process. `AllKeys` returns the error too.
 - **An application that uses an AWS KMS provider, or a signer from it, after
   `Close`** gets `awskmscrypto.ErrClosed`. Close it when the last signer is no
   longer used. `Close` now also waits for the operations in flight, so do not call

@@ -214,7 +214,7 @@ ListModuleTokens returns the tokens of the PKCS\#11 module at path that have a s
 The module is shared with every PKCS11Lib open on the same file, as Init shares it: when none is open, it is loaded and initialized for the call and finalized and unloaded before the call returns. Loading a module runs its code in this process, so an application confirms the path first. ctx is checked before the module is loaded; a PKCS\#11 call that has started is not interrupted.
 
 <a name="LoadProvider"></a>
-## func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L41>)
+## func [LoadProvider](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L42>)
 
 ```go
 func LoadProvider(cfg cryptoprov.TokenConfig) (cryptoprov.Provider, error)
@@ -262,7 +262,7 @@ func WithMaxSessions(n int) Option
 WithMaxSessions limits the pooled sessions that one PKCS11Lib keeps open on each slot \(default DefaultMaxSessions\). When all of them are in use, an operation waits until one is returned. The login session opened by Init is not counted. n must be positive.
 
 <a name="PKCS11Lib"></a>
-## type [PKCS11Lib](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L128-L163>)
+## type [PKCS11Lib](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L128-L165>)
 
 PKCS11Lib contains a reference to an open PKCS\#11 slot and configuration.
 
@@ -285,7 +285,7 @@ type PKCS11Lib struct {
 ```
 
 <a name="ConfigureFromFile"></a>
-### func [ConfigureFromFile](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L157>)
+### func [ConfigureFromFile](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L159>)
 
 ```go
 func ConfigureFromFile(configLocation string, opts ...Option) (*PKCS11Lib, error)
@@ -305,7 +305,7 @@ Init configures PKCS\#11 from a TokenConfig, opens the token slot and logs in wh
 The library at config.Path\(\) is loaded and initialized by the first PKCS11Lib that uses it and shared by later ones. On error Init releases everything it acquired. Call Close to release the returned PKCS11Lib.
 
 <a name="PKCS11Lib.Close"></a>
-### func \(\*PKCS11Lib\) [Close](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L234>)
+### func \(\*PKCS11Lib\) [Close](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L236>)
 
 ```go
 func (lib *PKCS11Lib) Close() error
@@ -325,13 +325,13 @@ func (lib *PKCS11Lib) CurrentSlotID() uint
 CurrentSlotID returns current slot ID
 
 <a name="PKCS11Lib.DestroyKey"></a>
-### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L178>)
+### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L201>)
 
 ```go
 func (lib *PKCS11Lib) DestroyKey(ctx context.Context, keyID string) error
 ```
 
-DestroyKey destroys the private and the public key objects with CKA\_ID keyID on the token lib is logged in to. One missing half is tolerated; a key with neither is a wrapped cryptoprov.ErrKeyNotFound. ctx bounds the wait for a session.
+DestroyKey destroys the private and the public key objects with CKA\_ID keyID on the token lib is logged in to. One missing half is tolerated; a key with neither is a wrapped cryptoprov.ErrKeyNotFound. The private key of a token that is logged out is invisible, not missing: nothing is destroyed then before another login \(XPKI\-144\). ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.ExportKey"></a>
 ### func \(\*PKCS11Lib\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L222>)
@@ -543,7 +543,7 @@ func (lib *PKCS11Lib) IdentifyKey(ctx context.Context, priv crypto.PrivateKey) (
 IdentifyKey returns the ID and label for a private key. A key GenerateKey returned carries them; for any other key of this package they are read from the token, and ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.KeyInfo"></a>
-### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L170>)
+### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L192>)
 
 ```go
 func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error)
@@ -552,7 +552,7 @@ func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptopr
 KeyInfo describes the private key with CKA\_ID keyID on the token lib is logged in to: every field of the Metadata and State groups and, with cryptoprov.KeyFieldPublicKey, the PEM public key of its pair. A key the token does not have is a wrapped cryptoprov.ErrKeyNotFound. ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.ListKeys"></a>
-### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L161>)
+### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L183>)
 
 ```go
 func (lib *PKCS11Lib) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error)
@@ -562,12 +562,16 @@ ListKeys returns one page of the private keys of the token lib is logged in to.
 
 The filter becomes the C\_FindObjectsInit template where it can: the private key class, CKA\_KEY\_TYPE for one type, CKA\_LABEL for the exact label, and CKA\_SIGN or, for RSA keys, CKA\_DECRYPT for one usage. A label prefix, several types and a usage of either kind are checked on the attributes of each candidate, at most a page of candidates per call. The usage is what the token says: CKA\_SIGN, and CKA\_DECRYPT of an RSA key. A key GenerateKey created has only the usage it was asked for; a key created without one of the attributes has the token's default, which is true for both on SoftHSM. A PKCS\#11 object has no tags, so a filter on tags is a wrapped cryptoprov.ErrNotSupported, and it has no state: every key is enabled.
 
-The page token is the offset in the search order of the token, so a key created or destroyed between two pages can be repeated or missed. Attributes are read for the keys of the page only: ID, label, type and class always, and usage and size with cryptoprov.KeyFieldMetadata. ctx is checked between the batches of the search and between keys; a PKCS\#11 call that has started is not interrupted.
+The page token is the offset in the search order of the token, so a key created or destroyed between two pages can be repeated or missed. A key that is destroyed while its page is read is left out, and one that is changed meanwhile is read again. A token that is logged out meanwhile is an error, so that it does not seem to have fewer keys \(XPKI\-133\).
+
+A page token is valid for one login to the token, since the token may have another search order after the next one. After a logout, and in another process, it is a wrapped cryptoprov.ErrInvalidPageToken, and the listing has to start again \(XPKI\-142\).
+
+Attributes are read for the keys of the page only: ID, label, type and class always, and usage and size with cryptoprov.KeyFieldMetadata. ctx is checked between the batches of the search and between keys; a PKCS\#11 call that has started is not interrupted.
 
 It uses its own read\-only session rather than a pooled RW one, so a write\-protected token can still be listed. Private keys are visible only to a logged\-in session, and a logged\-out token lists none without an error, so the session state is checked first and the token is logged in again when needed \(XPKI\-110\).
 
 <a name="PKCS11Lib.ListTokens"></a>
-### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L90>)
+### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L103>)
 
 ```go
 func (lib *PKCS11Lib) ListTokens(ctx context.Context) ([]cryptoprov.TokenInfo, error)
@@ -576,7 +580,7 @@ func (lib *PKCS11Lib) ListTokens(ctx context.Context) ([]cryptoprov.TokenInfo, e
 ListTokens returns the tokens of the PKCS\#11 module that have a serial number or a label; Current marks the one lib is logged in to.
 
 <a name="PKCS11Lib.Manufacturer"></a>
-### func \(\*PKCS11Lib\) [Manufacturer](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L213>)
+### func \(\*PKCS11Lib\) [Manufacturer](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L215>)
 
 ```go
 func (lib *PKCS11Lib) Manufacturer() string
@@ -585,7 +589,7 @@ func (lib *PKCS11Lib) Manufacturer() string
 Manufacturer returns manufacturer for the calling library
 
 <a name="PKCS11Lib.Model"></a>
-### func \(\*PKCS11Lib\) [Model](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L218>)
+### func \(\*PKCS11Lib\) [Model](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L220>)
 
 ```go
 func (lib *PKCS11Lib) Model() string
@@ -594,7 +598,7 @@ func (lib *PKCS11Lib) Model() string
 Model returns model for the calling library
 
 <a name="PKCS11Lib.NewSession"></a>
-### func \(\*PKCS11Lib\) [NewSession](<https://github.com/effective-security/xpki/blob/main/crypto11/sessions.go#L299>)
+### func \(\*PKCS11Lib\) [NewSession](<https://github.com/effective-security/xpki/blob/main/crypto11/sessions.go#L374>)
 
 ```go
 func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error)
@@ -603,7 +607,7 @@ func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error)
 NewSession opens a new RW session on slot. The caller owns the session and must close it with Ctx.CloseSession before Close is called.
 
 <a name="PKCS11Lib.Region"></a>
-### func \(\*PKCS11Lib\) [Region](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L56>)
+### func \(\*PKCS11Lib\) [Region](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L57>)
 
 ```go
 func (lib *PKCS11Lib) Region() string
@@ -612,7 +616,7 @@ func (lib *PKCS11Lib) Region() string
 Region returns cryptoprov.RegionLocal: the PKCS\#11 module runs in the process, wherever the HSM behind it is.
 
 <a name="PKCS11Lib.Token"></a>
-### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L105>)
+### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L118>)
 
 ```go
 func (lib *PKCS11Lib) Token(slotID uint) (cryptoprov.KeyManager, error)
@@ -630,7 +634,7 @@ func (lib *PKCS11Lib) TokensInfo() ([]*SlotTokenInfo, error)
 TokensInfo returns the tokens of the module that have a serial number or a label.
 
 <a name="PKCS11Lib.Type"></a>
-### func \(\*PKCS11Lib\) [Type](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L50>)
+### func \(\*PKCS11Lib\) [Type](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L51>)
 
 ```go
 func (lib *PKCS11Lib) Type() cryptoprov.ProviderType
@@ -639,7 +643,7 @@ func (lib *PKCS11Lib) Type() cryptoprov.ProviderType
 Type returns cryptoprov.ProviderTypePKCS11.
 
 <a name="PKCS11Object"></a>
-## type [PKCS11Object](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L166-L179>)
+## type [PKCS11Object](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L168-L181>)
 
 PKCS11Object contains a reference to a loaded PKCS\#11 object.
 
@@ -656,7 +660,7 @@ type PKCS11Object struct {
 ```
 
 <a name="PKCS11Object.Handle"></a>
-### func \(\*PKCS11Object\) [Handle](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L188>)
+### func \(\*PKCS11Object\) [Handle](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L190>)
 
 ```go
 func (o *PKCS11Object) Handle() pkcs11.ObjectHandle
@@ -665,7 +669,7 @@ func (o *PKCS11Object) Handle() pkcs11.ObjectHandle
 Handle returns the PKCS\#11 object handle of the object as it is now. A logout, or a token removal, invalidates the handles of private objects; the keys this package returns remember their CKA\_ID and look their object up again when an operation finds the handle stale, and Handle follows that refresh \(XPKI\-110\). It does not check the handle against the token: after a logout it is the stale one until the next operation on the key. An object without a CKA\_ID keeps the handle it was found with.
 
 <a name="PKCS11PrivateKey"></a>
-## type [PKCS11PrivateKey](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L196-L201>)
+## type [PKCS11PrivateKey](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L198-L203>)
 
 PKCS11PrivateKey contains a reference to a loaded PKCS\#11 private key object.
 
@@ -679,7 +683,7 @@ type PKCS11PrivateKey struct {
 ```
 
 <a name="PKCS11PrivateKey.Public"></a>
-### func \(PKCS11PrivateKey\) [Public](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L208>)
+### func \(PKCS11PrivateKey\) [Public](<https://github.com/effective-security/xpki/blob/main/crypto11/crypto11.go#L210>)
 
 ```go
 func (p PKCS11PrivateKey) Public() crypto.PublicKey
@@ -964,7 +968,7 @@ type TokenConfig interface {
 ```
 
 <a name="LoadTokenConfig"></a>
-### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L171>)
+### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L173>)
 
 ```go
 func LoadTokenConfig(filename string) (TokenConfig, error)

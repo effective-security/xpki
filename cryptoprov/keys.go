@@ -46,8 +46,10 @@ var ErrKeyNotFound = errors.New("key not found")
 var ErrNotSupported = errors.New("not supported by the provider")
 
 // ErrInvalidPageToken is the cause of the error ListKeys returns for a
-// ListKeysRequest.PageToken that is malformed or was issued for another
-// Filter or Fields.
+// ListKeysRequest.PageToken that is malformed, was issued for another Filter
+// or Fields, or names a place in the listing that the provider no longer knows,
+// such as one of a PKCS#11 token that was logged out since. The listing then has
+// to start again without a PageToken.
 var ErrInvalidPageToken = errors.New("invalid page token")
 
 // KeyUsage is a set of the operations a key is for. The values are those of

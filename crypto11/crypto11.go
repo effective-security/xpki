@@ -140,6 +140,8 @@ type PKCS11Lib struct {
 	module      *module
 	maxSessions int
 	ops         sessionOps
+	// logins has the logins to the tokens of module
+	logins *moduleLogins
 
 	// loginMu serializes relogin; loginGen counts re-logins and loginErr
 	// keeps a PIN failure that stops further re-login attempts

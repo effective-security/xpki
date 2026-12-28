@@ -25,6 +25,7 @@ type module struct {
 	// finalize is false when the library was already initialized by
 	// code outside this package, which then owns C_Finalize.
 	finalize bool
+	logins   moduleLogins
 }
 
 // moduleID identifies a library file where the loader handle is not
