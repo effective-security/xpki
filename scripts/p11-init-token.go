@@ -19,7 +19,8 @@ import (
 	"github.com/miekg/pkcs11"
 )
 
-// soPinPrefix derives the SO PIN from the user PIN, as config-softhsm.sh does.
+// soPinPrefix derives the SO PIN from the user PIN, as hsm-tool softhsm install
+// does.
 const soPinPrefix = "so"
 
 func main() {

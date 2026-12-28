@@ -7,7 +7,7 @@ defects in [FINDINGS.md](FINDINGS.md). Completed milestones live in git history.
 Items here are larger than a bug fix: they change an API, a contract, or the
 shape of the module. A defect that can be fixed in place belongs in FINDINGS.
 
-Every work item has a number, never reused: the next free one is **18**. A
+Every work item has a number, never reused: the next free one is **19**. A
 finished item is removed from this file, table and section, and described in
 the release notes of its version, so a number that is not below is done
 (items 1, 4 to 6, 8, 11, 12, 16 and 17, and parts of 3, 14 and 15).
@@ -35,6 +35,7 @@ is deliberately not started.
 | 14.5 | Provider modules for the KMS providers and `hsm-tool`                                                  | Blocked: 14.4                                                                       |
 | 15   | [Provider credentials](#15-provider-credentials)                                                       | See 15.4; the providers take credentials since v2.1                                 |
 | 15.4 | Live confirmation of provider credentials                                                              | Open: needs an AWS and a Google Cloud account                                       |
+| 18   | [A provider confined to a part of an account](#18-a-provider-confined-to-a-part-of-an-account)         | Later: no application needs it yet                                                  |
 
 ## 2. KMS encryption keys
 
@@ -199,3 +200,23 @@ It was asked for by trustyca (its item RM-013, the key provider of an org).
   STS, token and KMS servers only, and so did the check of a role
   (`awskmscrypto.CheckRoleExternalID`). Run each form once against the real
   services and record the permissions that were enough.
+
+## 18. A provider confined to a part of an account
+
+A KMS provider reaches every key that its credentials may use: on AWS every key
+of the region of the account, on Google Cloud every key of the key ring of its
+configuration. An application that keeps the keys of several customers in one
+account of its own, with an identity for each customer, wants the provider of a
+customer to refuse the keys of another even where a policy of the account is
+too wide. trustyca designed that mode and postponed it (its
+`Documentation/design/kms_isolation.md`, section 5.3, and its ROADMAP RM-019).
+
+- `awskmscrypto`: attributes that confine a provider to an alias prefix and to
+  tags a key must have. `GenerateKey` sets them, and `GetKey`, `KeyInfo`,
+  `ListKeys`, `DestroyKey` and a signer refuse a key without them, by what
+  `DescribeKey` and the tags say and not by the ID the caller wrote.
+- `gcpkmscrypto`: a test that no key ID reaches a key outside the key ring of
+  the provider.
+- The limits to say in the design: the check is made by the process that holds
+  the credentials, so it guards against a defect and not against whoever has
+  the process, and the rights in the account stay the boundary.

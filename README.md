@@ -597,6 +597,7 @@ configuration, change these.
   CSRs, CRLs and OCSP responses.
 
 ```sh
+hsm-tool softhsm install --dir ~/softhsm --token dev   # a SoftHSM token for development, with ML-DSA
 hsm-tool --cfg /etc/xpki/softhsm.json hsm key list
 hsm-tool --cfg /etc/xpki/awskms.json hsm key list --usage sign --prefix issuer- --limit 20
 xpki-tool cert info server.pem
@@ -610,10 +611,11 @@ the local AWS KMS emulator and for SoftHSM. The PKCS#11 tests run on
 with ML-DSA, whose binaries need x86-64 Linux with glibc 2.38 or newer; no
 SoftHSM has to be installed.
 
-`make hsmconfig` builds `bin/hsm-tool`, copies the PKCS#11 module and
-`softhsm2-util` out of the softhsm2pqc image that `docker-compose.yml` pins
-into `~/.xpki/softhsm2pqc`, creates the test token there, then verifies the
-generated configuration and PIN with `hsm-tool hsm key list`. The module is
+`make hsmconfig` builds `bin/hsm-tool` and runs its `softhsm install`, which
+copies the PKCS#11 module and `softhsm2-util` out of the softhsm2pqc image that
+`docker-compose.yml` pins into `~/.xpki/softhsm2pqc` and creates the test token
+there, erasing the one of an earlier run. It then verifies the generated
+configuration and PIN with `hsm-tool hsm key list`. The module is
 loaded into the test process, so no container keeps running. The fixture has
 its own `softhsm2.conf` and token directory, and leaves those of a SoftHSM the
 distribution installed alone. The tests find it themselves; any other program

@@ -15,8 +15,9 @@ import (
 type app struct {
 	cli.Cli
 
-	Hsm cli.HsmCmd `cmd:"" help:"HSM commands"`
-	Csr cli.CsrCmd `cmd:"" help:"Csr commands"`
+	Hsm     cli.HsmCmd     `cmd:"" help:"HSM commands"`
+	Csr     cli.CsrCmd     `cmd:"" help:"Csr commands"`
+	Softhsm cli.SoftHSMCmd `cmd:"" name:"softhsm" help:"SoftHSM commands"`
 }
 
 func main() {

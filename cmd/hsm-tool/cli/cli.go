@@ -23,7 +23,7 @@ import (
 // Cli provides CLI context to run commands
 type Cli struct {
 	Version  ctl.VersionFlag `name:"version" help:"Print version information and quit" hidden:""`
-	Cfg      string          `help:"Location of HSM config file, as default crypto provider" required:""`
+	Cfg      string          `help:"Location of HSM config file, as default crypto provider; the hsm and csr commands need it"`
 	Crypto   []string        `help:"Location of additional HSM config files" type:"path"`
 	PlainKey bool            `help:"Generate plain key"`
 	Debug    bool            `short:"D" help:"Enable debug mode"`

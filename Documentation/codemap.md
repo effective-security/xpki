@@ -156,12 +156,12 @@ consumers. Nothing in the library imports `cmd/`.
 | Metrics descriptors                        | `metricskey/metricskey.go`                                                                   | `PerfCryptoOperation`, `PerfCAOperation`, `PerfCASignRequest`, `Metrics`                                                                                                                                                                                                                                                                                      |
 | Build version                              | `internal/version/*.go`                                                                      | `Current`, `Info`, `PopulateFromBuild`                                                                                                                                                                                                                                                                                                                        |
 | Integration fixture gating (tests)         | `internal/testenv/testenv.go`                                                                | `RequireTCP`, `RequireFile`, `RequireSoftHSM`, `SoftHSMConfig`, `SoftHSMConf`, `UseSoftHSMConf`, `SoftHSMConfEnv`, `IntegrationRequired`, `IntegrationEnv`, `Required` |
-| SoftHSM fixture setup (softhsm2pqc)       | `scripts/config-softhsm.sh`, `scripts/config-softhsm_test.sh`, `scripts/fixture-lib.sh`, `docker-compose.yml` (service `softhsm`) | `make hsmconfig` (`SOFTHSM_DIR`, `SOFTHSM_TARBALL`), `make test-scripts`, setup `--help` |
+| SoftHSM fixture setup (softhsm2pqc)       | `cmd/hsm-tool/cli/softhsm.go` (flags), `softhsm_linux_amd64.go` (the installation), `softhsm_other.go`, `docker-compose.yml` (service `softhsm`) | `hsm-tool softhsm install` (`SoftHSMCmd`, `SoftHSMInstallCmd`), `make hsmconfig` (`SOFTHSM_DIR`, `SOFTHSM_TARBALL`) |
 | Kryoptic fixture setup (a second PKCS#11 v3.2 token) | `scripts/config-kryoptic.sh`, `scripts/config-kryoptic_test.sh`, `scripts/fixture-lib.sh`, `scripts/p11-init-token.go` | `make kryoptic-config`, `make test-kryoptic`, `make test-scripts` |
 | Live KMS confirmation (opt-in)             | `cryptoprov/awskmscrypto/*_live_test.go`, `cryptoprov/gcpkmscrypto/*_live_test.go`           | `TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign` (GCP), `XPKI_LIVE_AWS_KMS_REGION`, `XPKI_LIVE_AWS_KMS_TAGSEARCH`, `XPKI_LIVE_GCP_KMS_KEYRING`                                                                                                                                                                                                    |
 | Test CA fixtures                           | `testca/entity.go`, `configuration.go`, `mkcert.go`, `testca.go`, `utils.go`                 | `NewEntity`, options (`MLDSAKey`), `MakeSelfCert*`, `MakeValidCertsChainTSA`, `ToPEM`, `GenerateMLDSAKeyInPEM`                                                                                                                                                                                                                                                |
 | Concurrent test CA names / serials         | `testca/configuration.go`, `entity.go`, `concurrency_test.go`                                | `NewEntity`, `Entity.Issue`, `Entity.IncrementSN`, `NextSerialNumber`                                                                                                                                                                                                                                                                                         |
-| CLI: HSM/KMS key management                | `cmd/hsm-tool/cli/hsm.go`, `csr.go`, `cli.go`                                                | `Cli`, `HsmListCmd`… , `CsrCreateCmd`…                                                                                                                                                                                                                                                                                                                        |
+| CLI: HSM/KMS key management                | `cmd/hsm-tool/cli/hsm.go`, `csr.go`, `cli.go`                                                | `Cli`, `HsmCmd`, `KeysCmd`, `CsrCmd`                                                                                                                                                                                                                                                                                                                        |
 | CLI: PKI inspection                        | `cmd/xpki-tool/cli/certs.go`, `crl.go`, `ocsp.go`, `csr.go`                                  | `CertInfoCmd`, `CertValidateCmd`, `CRL*Cmd`, `OCSP*Cmd` (revocation through `certutil.CheckOCSP`, `CheckCRL`, `FetchCRL`)                                                                                                                                                                                                                                     |
 
 ## Package cryptoprov
@@ -2330,7 +2330,9 @@ IP addresses and the authority key identifier serial number;
   `hsm key info <id>`, `hsm key generate` (`--algo RSA|ECDSA|ML-DSA`; `--size` is
   the key size in bits or the ML-DSA parameter set 44/65/87, the exported
   ML-DSA key is PKCS#8), `hsm key remove <id>`; then `csr create`,
-  `csr gen-cert`, `csr sign <csr>`. `hsm key list/info/remove` select a token by
+  `csr gen-cert`, `csr sign <csr>`; and `softhsm install`
+  ([SoftHSM setup](#softhsm-setup)), which loads no provider. `--cfg` is not
+  required by the parser, but by `CryptoProv()`. `hsm key list/info/remove` select a token by
   `--serial` and `--token` label (`cryptoprov.SelectTokens`; with both, a
   token must have both, v2.1): a provider that is a
   `cryptoprov.TokenManager` lists its tokens and the default is the current
@@ -2381,6 +2383,8 @@ IP addresses and the authority key identifier serial number;
   `TestMLDSA` creates a request with an ML-DSA key in KMS from
   `csrprofiles/mldsa_server.yaml` and has the ECDSA root sign it, which a
   profile with key encipherment refuses;
+  `softhsm_test.go` and `softhsm_linux_amd64_test.go` test `softhsm install`
+  without Docker or SoftHSM;
   `hsm_cli_test.go` `TestParse` builds a fresh kong parser and destination
   per case, since a reused parser keeps flags from earlier `Parse` calls
   (XPKI-101). `cmd/xpki-tool/cli` uses `x/print/testdata`,
@@ -2391,7 +2395,7 @@ IP addresses and the authority key identifier serial number;
 
 | Fixture                                                                                          | Provided by                                    | Needed by                                                                                             |
 | ------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`) and `~/.xpki/softhsm2pqc/` (SoftHSM 2.7.0 from softhsm2pqc, `softhsm2.conf` at `testenv.SoftHSMConf`, token `xpki_unittest`, `pin.txt`) | `make hsmconfig` (`scripts/config-softhsm.sh`, the image of the `softhsm` service in `docker-compose.yml`) | `crypto11`, `cryptoprov` (four gated tests), `cryptoprov/loader` (`TestLoad_SoftHSM`, gated), `csr` (`csrprov_pkcs11_test.go`, gated) |
+| `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`) and `~/.xpki/softhsm2pqc/` (SoftHSM 2.7.0 from softhsm2pqc, `softhsm2.conf` at `testenv.SoftHSMConf`, token `xpki_unittest`, `pin.txt`) | `make hsmconfig` (`hsm-tool softhsm install`, the image of the `softhsm` service in `docker-compose.yml`) | `crypto11`, `cryptoprov` (four gated tests), `cryptoprov/loader` (`TestLoad_SoftHSM`, gated), `csr` (`csrprov_pkcs11_test.go`, gated) |
 | `local-kms` on `:14555` and `:14556`                                                             | `make start-local-kms` (`docker-compose.yml`)  | `awskmscrypto` (`Test_KmsProvider` and `TestKmsProviderMLDSA`, gated), `authority` (`TestNewRoot` only), `jwt` (`Test_SignPrivateKMS` only), `certutil` (`TestKeyInfoKMS` only, gated), `cmd/hsm-tool/cli` (`TestCsrSuite`, gated), `cryptoprov/loader` (`TestLoad_AWS`: kms1 and kms2, the listing only, gated). Each creates an ML-DSA key too, which needs local-kms 4.0 or newer (3.11.7 refused the key specs) |
 | `XPKI_PKCS11_V32_CONFIG=<token config>` and `KRYOPTIC_CONF` of another PKCS#11 v3.2 module with ML-DSA | `make kryoptic-config` (`scripts/config-kryoptic.sh`); opt-in | `crypto11` (`TestMLDSAOnPKCS11v32Token`, skipped unless set; `make test-kryoptic`). The same flow runs on SoftHSM in `TestMLDSAOnSoftHSM` |
 | `XPKI_LIVE_AWS_KMS_REGION` (and `XPKI_LIVE_AWS_KMS_TAGSEARCH=true`), `XPKI_LIVE_GCP_KMS_KEYRING`; real credentials | the operator; opt-in, billable keys            | `awskmscrypto`, `gcpkmscrypto` (`TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign`, skipped unless set) |
@@ -2464,8 +2468,7 @@ and log output paths.
   module directory with an ancestor another user can replace: each must be owned
   by this user or root and not writable by group or others unless sticky, and the
   physical paths are used from then on (`protected_dir` and the other shared
-  functions are in `scripts/fixture-lib.sh`, which both setup scripts
-  source). The files are removed
+  functions are in `scripts/fixture-lib.sh`, which the script sources). The files are removed
   and recreated rather than truncated, so an old mode or a symlink cannot expose
   the PIN. The token JSON may go to a sticky directory other users write to, so
   `publish_file` writes it: a file `mktemp` creates in that directory, renamed
@@ -2485,7 +2488,7 @@ and log output paths.
   has ML-DSA, Kryoptic is a second implementation to check against, no longer
   the only v3.2 token.
 
-## SoftHSM setup scripts
+## SoftHSM setup
 
 - The fixture is [softhsm2pqc](https://github.com/effective-security/softhsm2pqc):
   SoftHSM 2.7.0 from the upstream `main` branch with ML-DSA, ML-KEM and
@@ -2495,22 +2498,33 @@ and log output paths.
   it, so the container is not a service: the service has a profile, which
   keeps `docker compose up` (`make start-local-kms`) from starting it, and no
   network.
-- `scripts/config-softhsm.sh` installs SoftHSM in `--dir` (default
-  `~/.xpki/softhsm2pqc`, `SOFTHSM_DIR` in the Makefile): `docker compose run`
-  streams `bin`, `lib` and `share/doc/softhsm2pqc` of the image's
-  `/usr/local` as a tar archive, or `--tarball` unpacks a release tarball
-  (`SOFTHSM_TARBALL`, no Docker needed). It then writes `softhsm2.conf`
-  (token directory `DIR/tokens`), a generated `pin.txt`, creates the token
-  (`--slot`, default `xpki_unittest`) with the installed `softhsm2-util`, and
-  writes the token JSON (`--out-cfg`, default `DIR/token.json`), mode 0600,
-  PINs never printed (`softhsm2-util` takes the PIN as an argument). Each run
-  installs anew and replaces the token: the installed files go through a
-  temporary directory, and the JSON is removed first and written last, so a
-  failed run leaves no configuration. The JSON is written by `publish_file`
-  (`scripts/fixture-lib.sh`): its directory, unlike `--dir`, may be a sticky
-  one other users write to, so the text goes to a file `mktemp` creates there
-  (mode 0600) and is renamed over the name with `mv -T`, which follows no
-  symlink and does not move the file into a directory a symlink names.
+- `hsm-tool softhsm install` (`SoftHSMInstallCmd`, design in
+  [softhsm-install.md](design/softhsm-install.md)) installs SoftHSM in `--dir`
+  and creates the token `--token`, both required. `docker run` of `--image`
+  (default `defaultSoftHSMImage`) streams `bin`, `lib` and
+  `share/doc/softhsm2pqc` of the image's `/usr/local` as a tar archive, or
+  `--tarball` unpacks a release tarball (`SOFTHSM_TARBALL`, no Docker needed);
+  `extractSoftHSM` writes these three only, through `os.Root`, and refuses a
+  link or a path outside. `createToken` then writes `softhsm2.conf` (token
+  directory `DIR/tokens`) and a generated `pin.txt`, and creates the token with
+  the new module and `softhsm2-util`, all in the stage `DIR/install.tmp`;
+  `replace` moves them into `DIR`, and `writeConfig` writes the token JSON
+  (`--out-cfg`, a `.json` name, default `DIR/token.json`), mode 0600, PINs never
+  printed (`softhsm2-util` takes the PIN as an argument).
+- A token in `DIR/tokens` and a file at `--out-cfg` are refused without
+  `--force`, since an application may keep keys there; `make hsmconfig` passes
+  it. `checkExisting` looks at the start and again before `replace`. The token
+  is created in the stage before anything is removed, so a run that cannot
+  get SoftHSM, or load its module, leaves the earlier token. Then the JSON is
+  removed first and written last, so a run that fails leaves no configuration
+  of an unfinished installation. `publishFile` writes it: its directory, unlike
+  `--dir`, may be a sticky one other users write to, so the text goes to a new
+  file there that is renamed over the name with `--force` and hard linked to it
+  without, which fails if the name exists; neither follows a symlink.
+- The work is in `softhsm_linux_amd64.go`; elsewhere `install` returns an error
+  (`softhsm_other.go`). It needs no provider, so every build with a tag or
+  without cgo has the command. The error of a command it runs goes through
+  `errors.Handled`, since kong exits with the status of an `*exec.ExitError`.
 - The fixture is apart from a SoftHSM the distribution installed: its own
   module, `softhsm2.conf` and token directory, and nothing under
   `~/.config/softhsm2` or `~/softhsm2` is read or written. A process that
@@ -2527,26 +2541,30 @@ and log output paths.
   or destroying, where a listing that reads them fails (XPKI-133): a test
   that needs its own key lists by exact label or asks for the key by ID, and
   two runs at once, or `make hsmconfig` during a run, disturb each other.
-- `--dir` must be empty or hold the `.xpki-softhsm` marker of an earlier run,
-  since the script removes `bin`, `lib`, `share` and `tokens` there. It must
-  be a directory this user owns, not a symlink, and is set to 0700;
-  `protected_dir` (`scripts/fixture-lib.sh`, shared with the Kryoptic script)
-  refuses a fixture or configuration directory with an ancestor another user
-  can replace, and the physical paths are used from then on. The emptiness is
-  checked and the marker written before the directory of `--out-cfg` is
-  created, so the configuration may be in a directory under `--dir`
-  (`--out-cfg DIR/config/token.json`), and the run after one that stopped
-  early takes its directory again.
-- `scripts/config-softhsm_test.sh` checks the script through
-  `make test-scripts` with a stub `docker` that serves a stub softhsm2pqc: no
-  Docker, SoftHSM or network. It also checks that `docker-compose.yml` has
-  the `softhsm` service. `make hsmconfig` runs it before creating the
-  fixture, so the CI Prepare step executes it. Its cases include a
-  configuration under `--dir` and the redirection of the token JSON in a
-  sticky directory (a symlink to a file or to a directory, a file others can
-  write, a directory at the name).
+- `--dir` must be empty or hold the `.xpki-softhsm` marker of an earlier run
+  (`isInstallation`: a regular file of this user with one link, never written
+  to again), with `--force` too, since the command removes `bin`, `lib`, `share` and
+  `tokens` there. It must be a directory this user owns, not a symlink, and is
+  set to 0700; `protectedDir` refuses an installation or configuration directory
+  with an ancestor another user can replace, and the physical paths are used
+  from then on. The Kryoptic script has the same checks in
+  `scripts/fixture-lib.sh`. The emptiness is checked and the marker written
+  before the directory of `--out-cfg` is created, so the configuration may be in
+  a directory under `--dir` (`--out-cfg DIR/config/token.json`), and the run
+  after one that stopped early takes its directory again.
+- `checkConfigPath` refuses an `--out-cfg` that is `DIR`, a parent of it, or at or
+  under a name the installation uses there (`bin`, `tokens`, `pin.txt`,
+  `install.tmp` and so on). `absolutePath` cleans the paths before the checks, so
+  that `link/../d` is one directory for all of them, and `checkDirPath` refuses
+  `#` and `=`, where SoftHSM cuts a value of `softhsm2.conf`. `Run` refuses a
+  label that ends in a space, which `crypto11` would not find.
+- `softhsm_linux_amd64_test.go` runs the command with a stub `docker` on `PATH`
+  that serves a stub softhsm2pqc: no Docker, SoftHSM or network. Its cases
+  include what is kept without `--force` and after a failure, a file or token
+  that appears while the command runs, and the redirection of the token JSON in
+  a sticky directory.
 - `make hsmconfig` builds `bin/hsm-tool` before changing the fixture, runs
-  the script, then runs `hsm key list` with the generated JSON and the
+  its `softhsm install --force`, then `hsm key list` with the generated JSON and the
   `softhsm2.conf` of the fixture. This verifies provider loading, PIN login
   and token/key enumeration through our CLI; it requires Go/cgo and Docker
   (or `SOFTHSM_TARBALL`), and no installed SoftHSM or OpenSC.
@@ -2587,9 +2605,9 @@ and log output paths.
   (XPKI-098). The tag is a release candidate: 4.0 is the first local-kms with
   the ML-DSA key specs, which the tests of five packages use. Its third service, `softhsm`
   (`effectivesecurity/softhsm2pqc:0.1.6`), is never started: it has the
-  profile `hsmconfig` and is run once by `scripts/config-softhsm.sh`
-  ([SoftHSM setup scripts](#softhsm-setup-scripts)); bump its tag
-  deliberately too, and rerun `make hsmconfig` and the `crypto11`,
+  profile `hsmconfig` and its image is run once by `hsm-tool softhsm install`
+  ([SoftHSM setup](#softhsm-setup)); bump its tag deliberately too, together
+  with `defaultSoftHSMImage` (`TestDefaultSoftHSMImage` compares them), and rerun `make hsmconfig` and the `crypto11`,
   `cryptoprov` and `csr` suites. The emulator keeps its keys in memory, so `--force-recreate`
   starts from an empty key store. Bump the image tag deliberately and rerun
   the KMS-dependent suites (`awskmscrypto`, `authority`, `jwt`, `certutil`,

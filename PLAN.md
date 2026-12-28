@@ -184,3 +184,25 @@ fake servers are in place; the design is in
 | Batch | Owner packages | Scope | Depends on | Regression risk |
 | ----- | -------------- | ----- | ---------- | --------------- |
 | CR4 | `awskmscrypto`, `gcpkmscrypto` | Load a provider with `LoadProviderWithCredentials` against the real services and list its keys: on AWS an access key, a role with an external ID assumed from the identity of the process, and a role assumed with an access key; on Google Cloud a service account key, impersonation from Application Default Credentials, and impersonation through a delegate. Check that a wrong external ID and a revoked key fail. Run `awskmscrypto.CheckRoleExternalID` on a role with the condition on `sts:ExternalId`, on one without it (`ErrExternalIDNotRequired`) and on one that does not exist (`ErrRoleDenied`). Record the date, the region and the IAM policies in the release notes. Listing creates no key. | An AWS account with a second role; a Google Cloud project with two service accounts and a key ring | Low: the SDKs build the requests; a live difference would be in permissions or an error text |
+
+## Loader registry: pending work
+
+Asked by trustyca on 2026-12-27 (its
+`Documentation/design/kms_isolation.md`, section 8, and its PLAN.md phases 22
+to 24), which reviewed how this module loads the providers of several
+customers. The review found nothing missing for that: a provider is loaded with
+given credentials (`LoadProviderWithCredentials`), a key from a given provider
+(`NewSignerFrom`, `LoadPrivateKeyFrom`), and `Crypto.AddWithID` keeps the
+providers that a key URI must not select. What is per customer is the provider
+and its credentials. A loader is code that the binary has or has not, so no
+registry of loaders per customer is planned, and
+`Documentation/design/cryptoprov.md` gets that decision with LR1.
+
+| Batch | Owner packages | Scope | Depends on | Regression risk |
+| ----- | -------------- | ----- | ---------- | --------------- |
+| LR1 | `cryptoprov`, `cryptoprov/loader` | The registry of the loaders as a value: `Registry` with `Register`, `RegisterWithCredentials`, `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig`, `LoadProviderWithCredentials` and `Load`. The package functions keep their names and work on the registry of the process, which the provider packages fill from `init()`. A new registry starts as a copy of that one, so an application or a test adds PKCS#11 vendor names to its own without changing the process, and `loader.RegisterPKCS11` and `loader.FromConfig` get a form that takes a registry. `Registered` returns sorted names. A cleanup: no client is blocked on it | CR5 (XPKI-134), in the same change or before: a nil loader is refused by a registry too | Low: nothing is removed. Two registries under overlapping `Register` and `LoadProvider` run with `-race` |
+
+CR4 above stays open, and its role with an external ID assumed from the identity
+of the process is the form to run first: trustyca offers it to its customers
+before an access key. A provider confined to a part of an account is not planned
+here: ROADMAP.md item 18.

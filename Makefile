@@ -70,7 +70,6 @@ build: hashbin
 
 .PHONY: test-scripts
 test-scripts:
-	bash scripts/config-softhsm_test.sh
 	bash scripts/config-kryoptic_test.sh
 
 # Reduced builds (roadmap 14). A build tag leaves one provider out of a
@@ -117,7 +116,8 @@ SOFTHSM_DIR := ${XPKI_USER_DIR}/softhsm2pqc
 SOFTHSM_CONFIG := ${XPKI_USER_DIR}/softhsm_unittest.json
 KRYOPTIC_DIR ?= ${XPKI_USER_DIR}/kryoptic
 # A softhsm2pqc release tarball to install SoftHSM from, for a machine without
-# Docker; empty for the image of the softhsm service in docker-compose.yml.
+# Docker; empty for the image of the softhsm service in docker-compose.yml,
+# which is the default of `hsm-tool softhsm install`.
 SOFTHSM_TARBALL ?=
 
 # SoftHSM with the post-quantum algorithms (softhsm2pqc) is copied out of its
@@ -125,14 +125,15 @@ SOFTHSM_TARBALL ?=
 # machine needs Docker, x86-64 Linux and glibc 2.38 or newer, and no installed
 # SoftHSM. The tests find that softhsm2.conf themselves (testenv); another
 # program that loads the module needs SOFTHSM2_CONF, as hsm-tool below.
+# --force: each run erases the token of the earlier one.
 hsmconfig: test-scripts
 	echo "*** Running hsmconfig"
 	go build ${BUILD_FLAGS} ${LDFLAGS} -o "${PROJ_ROOT}/bin/hsm-tool" ./cmd/hsm-tool
 	mkdir -p "${XPKI_USER_DIR}"
 	chmod 700 "${XPKI_USER_DIR}"
-	./scripts/config-softhsm.sh \
+	"${PROJ_ROOT}/bin/hsm-tool" softhsm install --force \
 		--dir "${SOFTHSM_DIR}" \
-		--slot xpki_unittest \
+		--token xpki_unittest \
 		--out-cfg "${SOFTHSM_CONFIG}" \
 		$(if ${SOFTHSM_TARBALL},--tarball "${SOFTHSM_TARBALL}")
 	SOFTHSM2_CONF="${SOFTHSM_DIR}/softhsm2.conf" \

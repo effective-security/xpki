@@ -39,8 +39,8 @@ func TestContext(t *testing.T) {
 }
 
 // TestParse builds a fresh parser and destination for every case (XPKI-101):
-// kong keeps the flags it has already seen, so a shared parser accepts a
-// later invocation without the required --cfg.
+// kong keeps the flags it has already seen, so a shared parser gives a later
+// invocation without --cfg the value of an earlier one.
 func TestParse(t *testing.T) {
 	type app struct {
 		Cli
@@ -56,16 +56,19 @@ func TestParse(t *testing.T) {
 		args []string
 		ptr  *bool
 		err  string
+		cfg  string
 	}{
 		{
 			name: "bool ptr false",
 			args: []string{"--cfg=hsm.cfg", "cmd", "--ptr=false", "-D"},
 			ptr:  ptr(false),
+			cfg:  "hsm.cfg",
 		},
 		{
 			name: "bool ptr true with log level",
 			args: []string{"--cfg=hsm.cfg", "cmd", "--ptr=true", "-l=W"},
 			ptr:  ptr(true),
+			cfg:  "hsm.cfg",
 		},
 		{
 			name: "invalid log level",
@@ -75,7 +78,7 @@ func TestParse(t *testing.T) {
 		{
 			name: "missing cfg",
 			args: []string{"cmd", "--ptr=true"},
-			err:  "missing flags: --cfg=STRING",
+			ptr:  ptr(true),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,7 +91,7 @@ func TestParse(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, "cmd", ctx.Command())
-			assert.Equal(t, "hsm.cfg", cl.Cfg)
+			assert.Equal(t, tc.cfg, cl.Cfg)
 			if assert.NotNil(t, cl.Cmd.Ptr) {
 				assert.Equal(t, *tc.ptr, *cl.Cmd.Ptr)
 			}
