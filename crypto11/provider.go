@@ -464,7 +464,7 @@ func (lib *PKCS11Lib) listKeysOnSession(ctx context.Context, sh pkcs11.SessionHa
 			return res, nil
 		case errors.Is(err, errLoginChanged):
 			loginChanges++
-			if loginChanges == maxListAttempts {
+			if loginChanges == maxListAttempts || searches >= maxListSearches {
 				return nil, err
 			}
 		case errors.As(err, &pageGone):
