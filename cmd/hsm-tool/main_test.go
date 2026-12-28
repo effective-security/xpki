@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,6 +96,70 @@ func TestMainKeyCommands(t *testing.T) {
 			assert.Equal(t, tc.rc, rc)
 			assert.Contains(t, errout.String(), tc.errout)
 			assert.Empty(t, out.String())
+		})
+	}
+}
+
+// TestMainWithoutCfg checks that the commands that load a provider need
+// --cfg, and that softhsm install, which writes such a file, does not.
+func TestMainWithoutCfg(t *testing.T) {
+	const (
+		exitUsage = 80
+		exitError = 1
+		noCfg     = "hsm-tool: error: use --cfg flag to specify PKCS11 config file\n"
+	)
+	dir := filepath.Join(t.TempDir(), "softhsm")
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		rc     int
+		errout string
+	}{
+		{
+			name:   "key list",
+			args:   []string{"hsm", "key", "list"},
+			rc:     exitError,
+			errout: noCfg,
+		},
+		{
+			name:   "csr create",
+			args:   []string{"csr", "create", "--csr-profile", "p.yaml", "--key-label", "l"},
+			rc:     exitError,
+			errout: noCfg,
+		},
+		{
+			name:   "softhsm install",
+			args:   []string{"softhsm", "install", "--dir", dir, "--token", "a\"b"},
+			rc:     exitError,
+			errout: "invalid token label",
+		},
+		{
+			name:   "softhsm install without a directory",
+			args:   []string{"softhsm", "install", "--token", "test"},
+			rc:     exitUsage,
+			errout: "missing flags: --dir=STRING",
+		},
+		{
+			name:   "softhsm install without a label",
+			args:   []string{"softhsm", "install", "--dir", dir},
+			rc:     exitUsage,
+			errout: "missing flags: --token=STRING",
+		},
+		{
+			name:   "softhsm install from two sources",
+			args:   []string{"softhsm", "install", "--dir", dir, "--token", "test", "--image", "i", "--tarball", "t"},
+			rc:     exitUsage,
+			errout: "--image and --tarball can't be used together",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errout bytes.Buffer
+			rc := 0
+			realMain(append([]string{"hsm-tool"}, tc.args...), &out, &errout, func(c int) { rc = c })
+			assert.Equal(t, tc.rc, rc)
+			assert.Contains(t, errout.String(), tc.errout)
+			assert.Empty(t, out.String())
+			assert.NoDirExists(t, dir)
 		})
 	}
 }

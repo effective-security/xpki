@@ -1,7 +1,8 @@
-# Functions shared by config-softhsm.sh and config-kryoptic.sh, which source this
-# file. Each of them provisions a test fixture that holds a PIN and a PKCS#11
-# module that gets loaded, so both refuse a location another user can replace,
-# and publish their configuration so that another user cannot redirect it.
+# Functions of config-kryoptic.sh, which sources this file. It provisions a test
+# fixture that holds a PIN and a PKCS#11 module that gets loaded, so it refuses a
+# location another user can replace, and publishes its configuration so that
+# another user cannot redirect it. `hsm-tool softhsm install` has the same checks
+# in Go (cmd/hsm-tool/cli/softhsm_linux_amd64.go).
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 require_tool() { command -v "$1" >/dev/null || die "Please install $1"; }

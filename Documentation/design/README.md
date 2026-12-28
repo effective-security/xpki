@@ -19,6 +19,7 @@ updates the design document and the code map in the same change.
 | [keymanager.md](keymanager.md)         | Cross-cutting: the v2 `KeyManager` and `KeyGenerator` contract, what each provider does for a listing, the move to module `xpki/v2` and decisions K1 to K12 (v2.0) |
 | [credentials.md](credentials.md)       | Cross-cutting: KMS providers with credentials that are not those of the process: `LoadProviderWithCredentials`, what each provider accepts and what the application must do (roadmap item 15, v2.1) |
 | [extensions.md](extensions.md)         | Cross-cutting: X.509 extensions as Go types: the `oid` registry (identifier, name, type), the JSON/YAML form, typed `content` in `csr`/`authority` profiles, and printing in `x/print` |
+| [softhsm-install.md](softhsm-install.md) | `cmd/hsm-tool`: the `softhsm install` command, which installs SoftHSM and creates a token (v2.1) |
 
 Conventions:
 

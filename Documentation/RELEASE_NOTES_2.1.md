@@ -397,8 +397,32 @@ extension is matched regardless of case everywhere.
 - **`authority.NewRoot` with a nil request or configuration** is an error; it
   was a panic.
 
+### Installing SoftHSM: `hsm-tool softhsm install`
+
+A repository that needs a SoftHSM token for development or tests had to run a
+script of this one. The tool that it installs with `go install` does it now
+(asked for by trustyca, [design](design/softhsm-install.md)):
+
+```sh
+hsm-tool softhsm install --dir ~/softhsm --token dev
+SOFTHSM2_CONF=~/softhsm/softhsm2.conf hsm-tool --cfg ~/softhsm/token.json hsm key list
+```
+
+- It installs [softhsm2pqc](https://github.com/effective-security/softhsm2pqc),
+  SoftHSM with ML-DSA, from its image with Docker (`--image` for another
+  version) or from a release tarball without (`--tarball`), creates the token
+  with a generated PIN, and writes the configuration that `cryptoprov.Load`
+  reads (`--out-cfg`, a `.json` file, default `token.json` in the directory).
+- A token or a configuration that exists is refused, also one that appears while
+  the command runs. `--force` replaces them and erases the keys of the token.
+- It needs x86-64 Linux with glibc 2.38 or newer, and is an error elsewhere.
+
 ### Changes of behavior in the tools
 
+- **`hsm-tool` without `--cfg`** is no longer refused by the parser, because
+  `softhsm install` needs none. An `hsm` or `csr` command without it fails with
+  `use --cfg flag to specify PKCS11 config file` and exit status 1; it was
+  `missing flags: --cfg=STRING` and 80.
 - **`hsm-tool hsm key list|info|remove --serial S --token L`** selects the
   token that has both the serial number and the label. Before, a token with
   either matched, so a wrong serial with a right label still selected the
@@ -451,8 +475,9 @@ with OpenSSL 3.5 linked in. `docker-compose.yml` pins its image
 
 - **`make hsmconfig` needs Docker and no installed SoftHSM.** A PKCS#11
   module is loaded into the process that uses it, so no container is left
-  running: `scripts/config-softhsm.sh` runs the image once to copy the
-  module and `softhsm2-util` into `~/.xpki/softhsm2pqc`, writes a
+  running: `hsm-tool softhsm install` (first `scripts/config-softhsm.sh`,
+  [see below](#hsm-tool-softhsm-install-replaces-the-script)) runs the image
+  once to copy the module and `softhsm2-util` into `~/.xpki/softhsm2pqc`, writes a
   `softhsm2.conf` and a generated PIN there, and creates the token
   `xpki_unittest`. The service has a profile, so `make start-local-kms` does
   not start it. The binaries need x86-64 Linux with glibc 2.38 or newer.
@@ -514,6 +539,17 @@ with OpenSSL 3.5 linked in. `docker-compose.yml` pins its image
 A host that is not x86-64 Linux (macOS, arm64) cannot load the module, so the
 SoftHSM tests skip there, or fail with `XPKI_INTEGRATION=required`; the old
 script could use a SoftHSM from Homebrew.
+
+### `hsm-tool softhsm install` replaces the script
+
+`scripts/config-softhsm.sh` and its test are gone. `make hsmconfig` runs the
+[new command](#installing-softhsm-hsm-tool-softhsm-install) with `--force`, and
+the paths, the token label and `SOFTHSM_TARBALL` are the same. The checks of
+the script are in the command. It differs in this: SoftHSM is unpacked and
+creates the new token before the earlier one is removed, so a pull that fails or
+a module that does not load leaves the fixture as it was, and neither `openssl` nor `tar` is needed. The image tag is
+in two places now, `docker-compose.yml` and `defaultSoftHSMImage`, and a test
+compares them. `scripts/fixture-lib.sh` stays for the Kryoptic script.
 
 ### The AWS KMS emulator has ML-DSA
 
@@ -632,8 +668,11 @@ a release candidate: move the pin to 4.0.0 when it is released.
   `SOFTHSM2_CONF=~/.xpki/softhsm2pqc/softhsm2.conf`. Without it the module
   reads `~/.config/softhsm2/softhsm2.conf` when that file exists and opens
   the tokens of the installed SoftHSM.
-- A caller of `scripts/config-softhsm.sh` with the old options uses the new
-  ones.
+- A caller of `scripts/config-softhsm.sh` runs `hsm-tool softhsm install`:
+  `--slot` is `--token`, `--dir` has no default, and `--force` is needed to
+  replace a token.
+- A script that tells a missing `--cfg` of `hsm-tool` by the exit status 80
+  expects 1.
 - Code that called `cli.OCSPValidation` or `cli.CRLValidation` of
   `cmd/xpki-tool/cli` calls `certutil.CheckOCSP` or `certutil.CheckCRL`;
   `CheckCRL` returns the DER of the CRL as a second value.
@@ -794,6 +833,27 @@ both `local-kms` containers:
 
 Not run: `make covtest`, and a PKCS#11 module of another vendor (the vendor
 name is exercised on SoftHSM).
+
+### `hsm-tool softhsm install`
+
+Run on 2026-12-28 on linux/amd64 (glibc 2.43) with Go 1.27.5 and softhsm2pqc
+0.1.6:
+
+- From the image: a token was created, an ML-DSA-65 key generated in it and
+  listed. A second run without `--force`, and one with `--force` and an image
+  tag that does not exist, failed with exit status 1 and left the key; one with
+  `--force` erased it.
+- From a tarball made of the files of the image: the token was created and
+  `hsm key list` logged in to it. One with an empty module failed with `--force`
+  too, and left the key.
+- A configuration written while the command ran was kept, and nothing was
+  installed.
+- `make hsmconfig`, `make covtest` (94.7%),
+  `make test RACE=true`, `make test-tags` and `make lint` pass, and
+  `go vet` of the tool for darwin and windows.
+
+Not run: a published release tarball, a machine with a glibc older than 2.38,
+and another platform, where the command was compiled only.
 
 ### Fixtures
 
