@@ -4,12 +4,45 @@ import (
 	"slices"
 
 	"github.com/effective-security/x/configloader"
+	"golang.org/x/oauth2"
 )
 
 // Config provides OAuth2 configuration for supported clients
 type Config struct {
 	// Clients provides a list of supported clients
 	Clients []*ClientConfig `json:"clients" yaml:"clients"`
+}
+
+// AuthStyle is how a provider takes the client ID and secret at its token
+// endpoint. The empty value leaves it to golang.org/x/oauth2 to find out: it
+// sends them in the header and, after any error, sends the whole request again
+// with them in the body. An authorization code can be used once, so the answer
+// to the second request may hide why the first one failed. Set the style of a
+// provider that is known.
+type AuthStyle string
+
+const (
+	// AuthStyleHeader sends the client ID and secret with HTTP Basic
+	// authentication (client_secret_basic of OpenID Connect)
+	AuthStyleHeader AuthStyle = "header"
+	// AuthStyleParams sends the client ID and secret in the body of the
+	// request (client_secret_post of OpenID Connect)
+	AuthStyleParams AuthStyle = "params"
+)
+
+// oauth2Style returns the value of golang.org/x/oauth2 for s, and false for a
+// style that is not supported.
+func (s AuthStyle) oauth2Style() (oauth2.AuthStyle, bool) {
+	switch s {
+	case "":
+		return oauth2.AuthStyleAutoDetect, true
+	case AuthStyleHeader:
+		return oauth2.AuthStyleInHeader, true
+	case AuthStyleParams:
+		return oauth2.AuthStyleInParams, true
+	default:
+		return oauth2.AuthStyleAutoDetect, false
+	}
 }
 
 // ClientConfig provides OAuth2 configuration
@@ -34,6 +67,10 @@ type ClientConfig struct {
 	AuthURL string `json:"auth_url" yaml:"auth_url"`
 	// TokenURL specifies token URL
 	TokenURL string `json:"token_url"  yaml:"token_url"`
+	// AuthStyle specifies how the client ID and secret are sent to TokenURL:
+	// header or params. When it is empty, golang.org/x/oauth2 tries both, and
+	// sends a request that fails twice. New refuses any other value
+	AuthStyle AuthStyle `json:"auth_style" yaml:"auth_style"`
 	// UserinfoURL specifies userinfo URL
 	UserinfoURL string `json:"userinfo_url"  yaml:"userinfo_url"`
 	// WellknownURL specifies URL for wellknown info

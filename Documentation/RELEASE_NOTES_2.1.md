@@ -11,6 +11,8 @@ keeps the providers of several customers apart (see
 [Providers of several customers](#providers-of-several-customers)),
 tells an error of a sign request from a failure of the issuer (see
 [Errors of a sign request](#errors-of-a-sign-request)),
+sends a failed OAuth2 code exchange once (see
+[The auth style of an OAuth2 client](#the-auth-style-of-an-oauth2-client)),
 and changes the fixtures of the tests:
 the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
 post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
@@ -360,6 +362,31 @@ if errors.Is(err, csr.ErrInvalidRequest) {
 }
 ```
 
+### The auth style of an OAuth2 client
+
+An `oauth2.Config` that does not name the auth style of its provider sends a
+code exchange that fails twice: with the client credentials in the header, and
+after any error in the body. A code can be used once, so when the first request
+spends it and then fails, the second one is answered `invalid_grant`, and a
+failure of the provider reads as a refused login. `jwt/oauth2client` had no
+setting for the style. It has now (asked for by trustyca):
+
+```yaml
+clients:
+  - provider_id: github
+    token_url: https://github.com/login/oauth/access_token
+    auth_style: params
+```
+
+- **`ClientConfig.AuthStyle`** (`auth_style`) is `header` (HTTP Basic
+  authentication) or `params` (the body of the request). Without it nothing
+  changes: both are tried. Any other value is an error of `New`,
+  `NewProvider`, `RegisterClient` and the functions that load a file.
+- **`Client.Endpoint()`** returns the `oauth2.Endpoint` of the provider: the
+  authorization URL, the token URL and the style.
+- `CreateTokenRequest` and `CreateTokenRequestWithContext` still take the style
+  from their caller and do not read the setting.
+
 ### TOML configuration files
 
 Every configuration file and CSR profile of the module may be TOML, by the
@@ -615,6 +642,10 @@ a release candidate: move the pin to 4.0.0 when it is released.
   messages did not change. An invalid profile (`expiry is not set`,
   `invalid profile: no key usages`) is not an error of the request, which code
   that looks for "invalid" may take it for.
+- **An application that runs the code exchange with `jwt/oauth2client`** sets
+  `auth_style` for each provider and uses `client.Endpoint()` in its
+  `oauth2.Config`, in place of an `oauth2.Endpoint` of its own. Nothing requires
+  it; without both, a failed exchange is still sent twice.
 - **`effective-security/x` is v1.1**, which changes how a configuration is
   read. Read the
   [release notes of x](https://github.com/effective-security/x/blob/main/Documentation/RELEASE_NOTES_1.1.md);
@@ -741,6 +772,19 @@ version and no change of theirs.
 
 Not run: the race detector on the whole module (no shared state changed), and an
 application that uses `ErrInvalidRequest` or `DisplayName`.
+
+### The auth style of an OAuth2 client
+
+Run on 2026-12-28 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers: `make lint` (0 issues) and `make covtest` (94.7% of 11734
+statements) pass, and `jwt/...` passes under the race detector. The test of a
+failed exchange counts the requests that `golang.org/x/oauth2` v0.38.0 sends to a
+local token endpoint: two without a style, where the caller gets the answer to the
+second one, and one with `header` or `params`. trustyca builds with this version
+and no change of its own.
+
+Not run: a login with a real identity provider, and an application that uses
+`auth_style`.
 
 ### Variables in a CSR profile
 

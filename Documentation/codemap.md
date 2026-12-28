@@ -141,7 +141,7 @@ consumers. Nothing in the library imports `cmd/`.
 | DPoP `htu` request URI / normalization     | `jwt/dpop/htu.go`                                                                            | `VerifyConfig.ExternalURL`, `requestURI`, `normalizeHTU`                                                                                                                                                                                                                                                                                                      |
 | DPoP keys                                  | `jwt/dpop/keys.go`                                                                           | `GenerateKey`, `LoadKey`, `SaveKey`, `Thumbprint`                                                                                                                                                                                                                                                                                                             |
 | Opaque access tokens                       | `jwt/accesstoken/accesstoken.go`                                                             | `New`, `Provider`, `WithTokenExpiry`, `WithAllowNoExpiry`, `TokenPrefix`                                                                                                                                                                                                                                                                                      |
-| OAuth2 client registry                     | `jwt/oauth2client/*.go`                                                                      | `LoadProvider`, `NewProvider`, `RegisterClient`, `ClientFor*`, `Client.CreateTokenRequest[WithContext]`                                                                                                                                                                                                                                                       |
+| OAuth2 client registry                     | `jwt/oauth2client/*.go`                                                                      | `LoadProvider`, `NewProvider`, `RegisterClient`, `ClientFor*`, `Client.Endpoint`, `AuthStyle`, `Client.CreateTokenRequest[WithContext]`                                                                                                                                                                                                                       |
 | Data protection                            | `dataprotection/dp.go`, `symmetric.go`                                                       | `Provider`, `NewSymmetric`, `ProtectObject`, `UnprotectObject`                                                                                                                                                                                                                                                                                                |
 | Human-readable printing                    | `x/print/certutil.go`, `x/print/extensions.go`                                                                        | `Certificate(s)`, `CertificateRequest`, `Extensions`, `CertificateList`, `OCSPResponse`, `CertAndKey`, `JSON`                                                                                                                                                                                                                                                               |
 | OID / usage names | `oid/oidinfo.go`, `oid/registry.go` | `KeyUsage*`, `ExtKeyUsage*`, `KeyUsages`, `ExtKeyUsages`, `Strings`; `Name`, `Lookup`, `Parse`, `Register`, `ID` (`DisplayName` is deprecated) |
@@ -2104,7 +2104,12 @@ and parallel unique-unknown kids.
 - **oauth2client**: `config.go` `Config`/`ClientConfig` (`env://` values via
   `x/configloader`), `client.go` `Client`, `CreateTokenRequest[WithContext]`,
   `provider.go` registry lookups by provider id, email, domain
-  (`ClientForEmail` returns nil unless the value is `local@domain`). A
+  (`ClientForEmail` returns nil unless the value is `local@domain`).
+  `ClientConfig.AuthStyle` (`auth_style`: `header`, `params` or empty) is
+  checked by `New`, and `Client.Endpoint()` returns it with the URLs as an
+  `oauth2.Endpoint`. Empty is `oauth2.AuthStyleAutoDetect`, with which
+  `x/oauth2` sends a failed exchange twice; `CreateTokenRequest` takes the
+  style from its caller and does not read the setting. A
   `Client` owns a deep copy of its `ClientConfig` (`clone`): `Config()`
   returns a copy, `SetClientSecret`/`SetPubKey` are the only mutations, under
   the client's RWMutex, and `CreateTokenRequestWithContext` snapshots the id,
@@ -2167,6 +2172,8 @@ context, and an `httptest` challenge and retry. The non-parallel
 `oauth2client/request_coverage_test.go` checks token-request authentication,
 context cancellation, preservation of caller-owned form values, and registry
 conflicts/overrides; it makes no network requests.
+`oauth2client/auth_style_test.go` checks the setting, and counts the requests of
+a failed exchange on an `httptest` token endpoint.
 
 ## Package oid
 

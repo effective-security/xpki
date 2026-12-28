@@ -6,10 +6,25 @@
 import "github.com/effective-security/xpki/v2/jwt/oauth2client"
 ```
 
-Package oauth2client holds the configuration model and registry for OAuth2 and OpenID Connect identity\-provider clients, looked up by provider id, email or email domain, and a helper to build token\-endpoint requests. It does not run the authorization\-code flow itself.
+Package oauth2client holds the configuration model and registry for OAuth2 and OpenID Connect identity\-provider clients, looked up by provider id, email or email domain, and a helper to build token\-endpoint requests. It does not run the authorization\-code flow itself: Client.Endpoint gives golang.org/x/oauth2 the URLs and the auth style of the provider.
+
+```
+cfg := client.Config()
+conf := &oauth2.Config{
+	ClientID:     cfg.ClientID,
+	ClientSecret: cfg.ClientSecret,
+	RedirectURL:  cfg.RedirectURL,
+	Scopes:       cfg.Scopes,
+	Endpoint:     client.Endpoint(),
+}
+// an http.Client with a timeout; the default one has none
+ctx = context.WithValue(ctx, oauth2.HTTPClient, httpClient)
+token, err := conf.Exchange(ctx, code)
+```
 
 ## Index
 
+- [type AuthStyle](<#AuthStyle>)
 - [type Client](<#Client>)
   - [func Load\(cfgfile string\) \(\[\]\*Client, error\)](<#Load>)
   - [func LoadClient\(file string\) \(\*Client, error\)](<#LoadClient>)
@@ -17,6 +32,7 @@ Package oauth2client holds the configuration model and registry for OAuth2 and O
   - [func \(p \*Client\) Config\(\) \*ClientConfig](<#Client.Config>)
   - [func \(p \*Client\) CreateTokenRequest\(v url.Values, authStyle oauth2.AuthStyle\) \(\*http.Request, error\)](<#Client.CreateTokenRequest>)
   - [func \(p \*Client\) CreateTokenRequestWithContext\(ctx context.Context, v url.Values, authStyle oauth2.AuthStyle\) \(\*http.Request, error\)](<#Client.CreateTokenRequestWithContext>)
+  - [func \(p \*Client\) Endpoint\(\) oauth2.Endpoint](<#Client.Endpoint>)
   - [func \(p \*Client\) PublicKey\(\) crypto.PublicKey](<#Client.PublicKey>)
   - [func \(p \*Client\) SetClientSecret\(s string\) \*Client](<#Client.SetClientSecret>)
   - [func \(p \*Client\) SetPubKey\(newPubKey crypto.PublicKey\)](<#Client.SetPubKey>)
@@ -37,6 +53,28 @@ Package oauth2client holds the configuration model and registry for OAuth2 and O
   - [func \(p \*Provider\) RegisterClient\(c \*ClientConfig, override bool\) error](<#Provider.RegisterClient>)
 
 
+<a name="AuthStyle"></a>
+## type [AuthStyle](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L22>)
+
+AuthStyle is how a provider takes the client ID and secret at its token endpoint. The empty value leaves it to golang.org/x/oauth2 to find out: it sends them in the header and, after any error, sends the whole request again with them in the body. An authorization code can be used once, so the answer to the second request may hide why the first one failed. Set the style of a provider that is known.
+
+```go
+type AuthStyle string
+```
+
+<a name="AuthStyleHeader"></a>
+
+```go
+const (
+    // AuthStyleHeader sends the client ID and secret with HTTP Basic
+    // authentication (client_secret_basic of OpenID Connect)
+    AuthStyleHeader AuthStyle = "header"
+    // AuthStyleParams sends the client ID and secret in the body of the
+    // request (client_secret_post of OpenID Connect)
+    AuthStyleParams AuthStyle = "params"
+)
+```
+
 <a name="Client"></a>
 ## type [Client](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L28-L34>)
 
@@ -51,7 +89,7 @@ type Client struct {
 ```
 
 <a name="Load"></a>
-### func [Load](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L100>)
+### func [Load](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L137>)
 
 ```go
 func Load(cfgfile string) ([]*Client, error)
@@ -60,7 +98,7 @@ func Load(cfgfile string) ([]*Client, error)
 Load returns new Provider
 
 <a name="LoadClient"></a>
-### func [LoadClient](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L122>)
+### func [LoadClient](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L159>)
 
 ```go
 func LoadClient(file string) (*Client, error)
@@ -75,10 +113,10 @@ LoadClient returns a single \`Client\` loaded from config
 func New(cfg *ClientConfig) (*Client, error)
 ```
 
-New returns a Client for a copy of cfg. A PubKey that is not a PEM\-encoded RSA, ECDSA or ML\-DSA public key, the types package jwt verifies with, is an error.
+New returns a Client for a copy of cfg. A PubKey that is not a PEM\-encoded RSA, ECDSA or ML\-DSA public key, the types package jwt verifies with, is an error, and so is an AuthStyle that is not supported.
 
 <a name="Client.Config"></a>
-### func \(\*Client\) [Config](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L69>)
+### func \(\*Client\) [Config](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L73>)
 
 ```go
 func (p *Client) Config() *ClientConfig
@@ -87,7 +125,7 @@ func (p *Client) Config() *ClientConfig
 Config returns a copy of the OAuth2 configuration, with the current client secret. Changing the copy does not change the Client.
 
 <a name="Client.CreateTokenRequest"></a>
-### func \(\*Client\) [CreateTokenRequest](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L105>)
+### func \(\*Client\) [CreateTokenRequest](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L122>)
 
 ```go
 func (p *Client) CreateTokenRequest(v url.Values, authStyle oauth2.AuthStyle) (*http.Request, error)
@@ -96,7 +134,7 @@ func (p *Client) CreateTokenRequest(v url.Values, authStyle oauth2.AuthStyle) (*
 CreateTokenRequest returns a new \*http.Request to retrieve a new token from tokenURL using the provided clientID, clientSecret, and POST body parameters.
 
 <a name="Client.CreateTokenRequestWithContext"></a>
-### func \(\*Client\) [CreateTokenRequestWithContext](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L111>)
+### func \(\*Client\) [CreateTokenRequestWithContext](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L128>)
 
 ```go
 func (p *Client) CreateTokenRequestWithContext(ctx context.Context, v url.Values, authStyle oauth2.AuthStyle) (*http.Request, error)
@@ -104,8 +142,90 @@ func (p *Client) CreateTokenRequestWithContext(ctx context.Context, v url.Values
 
 CreateTokenRequestWithContext is like CreateTokenRequest but binds the request to ctx so the caller can cancel or time out the token exchange.
 
+<a name="Client.Endpoint"></a>
+### func \(\*Client\) [Endpoint](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L82>)
+
+```go
+func (p *Client) Endpoint() oauth2.Endpoint
+```
+
+Endpoint returns the authorization and token URLs of the provider with its auth style, for the Endpoint of an oauth2.Config. With an AuthStyle in the configuration, a token request that fails is sent once.
+
+<details><summary>Example</summary>
+<p>
+
+The sample of doc.go, with a token endpoint that takes the client secret in the body of the request.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"time"
+
+	"github.com/effective-security/xpki/v2/jwt/oauth2client"
+	"golang.org/x/oauth2"
+)
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.PostFormValue("client_secret") != "secret6789" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"access_token":"token-of-user","token_type":"Bearer"}`))
+	}))
+	defer srv.Close()
+
+	client, err := oauth2client.New(&oauth2client.ClientConfig{
+		ProviderID:   "github",
+		ClientID:     "client5678",
+		ClientSecret: "secret6789",
+		TokenURL:     srv.URL,
+		AuthStyle:    oauth2client.AuthStyleParams,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	cfg := client.Config()
+	conf := &oauth2.Config{
+		ClientID:     cfg.ClientID,
+		ClientSecret: cfg.ClientSecret,
+		RedirectURL:  cfg.RedirectURL,
+		Scopes:       cfg.Scopes,
+		Endpoint:     client.Endpoint(),
+	}
+	httpClient := &http.Client{
+		Timeout: 10 * time.Second,
+	}
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, httpClient)
+	token, err := conf.Exchange(ctx, "code")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(token.AccessToken)
+}
+```
+
+#### Output
+
+```
+token-of-user
+```
+
+</p>
+</details>
+
 <a name="Client.PublicKey"></a>
-### func \(\*Client\) [PublicKey](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L79>)
+### func \(\*Client\) [PublicKey](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L96>)
 
 ```go
 func (p *Client) PublicKey() crypto.PublicKey
@@ -114,7 +234,7 @@ func (p *Client) PublicKey() crypto.PublicKey
 PublicKey returns the JWT issuer public key parsed from the PubKey setting or given to SetPubKey, or nil: an \*rsa.PublicKey, \*ecdsa.PublicKey or \*mldsa.PublicKey from the setting. This package does not verify tokens with it; pass it to a verifier, for example in jwt.StaticKeySet.PublicKeys.
 
 <a name="Client.SetClientSecret"></a>
-### func \(\*Client\) [SetClientSecret](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L95>)
+### func \(\*Client\) [SetClientSecret](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L112>)
 
 ```go
 func (p *Client) SetClientSecret(s string) *Client
@@ -123,7 +243,7 @@ func (p *Client) SetClientSecret(s string) *Client
 SetClientSecret sets the client secret used by later token requests
 
 <a name="Client.SetPubKey"></a>
-### func \(\*Client\) [SetPubKey](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L88>)
+### func \(\*Client\) [SetPubKey](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/client.go#L105>)
 
 ```go
 func (p *Client) SetPubKey(newPubKey crypto.PublicKey)
@@ -132,7 +252,7 @@ func (p *Client) SetPubKey(newPubKey crypto.PublicKey)
 SetPubKey replaces the JWT issuer public key returned by PublicKey. The type is not checked; a verifier rejects one it does not support. During normal operation, identity provider's public key is read from config on start\-up.
 
 <a name="ClientConfig"></a>
-## type [ClientConfig](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L16-L59>)
+## type [ClientConfig](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L49-L96>)
 
 ClientConfig provides OAuth2 configuration
 
@@ -158,6 +278,10 @@ type ClientConfig struct {
     AuthURL string `json:"auth_url" yaml:"auth_url"`
     // TokenURL specifies token URL
     TokenURL string `json:"token_url"  yaml:"token_url"`
+    // AuthStyle specifies how the client ID and secret are sent to TokenURL:
+    // header or params. When it is empty, golang.org/x/oauth2 tries both, and
+    // sends a request that fails twice. New refuses any other value
+    AuthStyle AuthStyle `json:"auth_style" yaml:"auth_style"`
     // UserinfoURL specifies userinfo URL
     UserinfoURL string `json:"userinfo_url"  yaml:"userinfo_url"`
     // WellknownURL specifies URL for wellknown info
@@ -184,7 +308,7 @@ type ClientConfig struct {
 ```
 
 <a name="Config"></a>
-## type [Config](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L10-L13>)
+## type [Config](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L11-L14>)
 
 Config provides OAuth2 configuration for supported clients
 
@@ -196,7 +320,7 @@ type Config struct {
 ```
 
 <a name="LoadConfig"></a>
-### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L87>)
+### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L124>)
 
 ```go
 func LoadConfig(file string) (*Config, error)
@@ -205,7 +329,7 @@ func LoadConfig(file string) (*Config, error)
 LoadConfig returns configuration loaded from a file
 
 <a name="IDPParam"></a>
-## type [IDPParam](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L62-L67>)
+## type [IDPParam](<https://github.com/effective-security/xpki/blob/main/jwt/oauth2client/config.go#L99-L104>)
 
 IDPParam is a struct for IDP parameter
 
