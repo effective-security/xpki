@@ -8,6 +8,19 @@
 // bootstraps a self-signed root. Issuer.Preview and PreviewRoot return the
 // certificate that Sign and NewRoot would make, without a signature.
 //
+// Issuer.Prepare is for an application that checks a certificate before it is
+// signed: the one it returns is the one that is signed, once and within
+// MaxPreparedAge.
+//
+//	prepared, err := issuer.Prepare(req)
+//	if err != nil {
+//		return nil, err
+//	}
+//	if err := check(prepared.Certificate()); err != nil {
+//		return nil, err
+//	}
+//	_, certPEM, err := prepared.Sign(ctx)
+//
 // An error that the request causes, and its sender can fix, is
 // csr.ErrInvalidRequest; one of the CA key, of its provider or of the
 // configuration is not:

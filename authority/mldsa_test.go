@@ -32,7 +32,7 @@ const (
 // newRootWithKey creates a self-signed root through NewRoot with a key of
 // algo and size in the in-memory provider, and returns the root PEM and a
 // signer loaded from the exported key.
-func newRootWithKey(t *testing.T, algo string, size int) (certPEM []byte, signer crypto.Signer) {
+func newRootWithKey(t testing.TB, algo string, size int) (certPEM []byte, signer crypto.Signer) {
 	t.Helper()
 	prov := inmemcrypto.NewProvider()
 	req := csr.CertificateRequest{
@@ -77,7 +77,7 @@ func serverProfiles(t *testing.T) map[string]*authority.CertProfile {
 }
 
 // csrFor signs a CSR for pqServerCN with key through csr.Provider.
-func csrFor(t *testing.T, key crypto.Signer) string {
+func csrFor(t testing.TB, key crypto.Signer) string {
 	t.Helper()
 	csrPEM, err := csr.NewProvider(inmemcrypto.NewProvider()).SignRequest(t.Context(), key, &csr.CertificateRequest{
 		CommonName: pqServerCN,

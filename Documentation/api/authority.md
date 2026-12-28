@@ -10,6 +10,19 @@ Package authority implements an in\-process Certification Authority.
 
 LoadConfig reads issuers and certificate profiles from YAML, JSON or TOML \(ParseConfig reads them from content that is in memory\), NewAuthority builds Issuer objects whose signers come from cryptoprov and whose chains are verified with certutil, and Issuer.Sign issues X.509 certificates from PEM CSRs according to a named profile. Issuers also sign OCSP responses \(directly or through a delegated responder\) and NewRoot bootstraps a self\-signed root. Issuer.Preview and PreviewRoot return the certificate that Sign and NewRoot would make, without a signature.
 
+Issuer.Prepare is for an application that checks a certificate before it is signed: the one it returns is the one that is signed, once and within MaxPreparedAge.
+
+```
+prepared, err := issuer.Prepare(req)
+if err != nil {
+	return nil, err
+}
+if err := check(prepared.Certificate()); err != nil {
+	return nil, err
+}
+_, certPEM, err := prepared.Sign(ctx)
+```
+
 An error that the request causes, and its sender can fix, is csr.ErrInvalidRequest; one of the CA key, of its provider or of the configuration is not:
 
 ```
@@ -86,6 +99,7 @@ These errors name the profile. An application that registers its profiles under 
   - [func \(ca \*Issuer\) OcspExpiry\(\) time.Duration](<#Issuer.OcspExpiry>)
   - [func \(ca \*Issuer\) OcspURL\(\) string](<#Issuer.OcspURL>)
   - [func \(ca \*Issuer\) PEM\(\) string](<#Issuer.PEM>)
+  - [func \(ca \*Issuer\) Prepare\(raReq csr.SignRequest\) \(\*PreparedCertificate, error\)](<#Issuer.Prepare>)
   - [func \(ca \*Issuer\) Preview\(raReq csr.SignRequest\) \(\*x509.Certificate, error\)](<#Issuer.Preview>)
   - [func \(ca \*Issuer\) Profile\(name string\) \*CertProfile](<#Issuer.Profile>)
   - [func \(ca \*Issuer\) Profiles\(\) map\[string\]\*CertProfile](<#Issuer.Profiles>)
@@ -100,6 +114,9 @@ These errors name the profile. An application that registers its profiles under 
   - [func \(c \*IssuerConfig\) GetDisabled\(\) bool](<#IssuerConfig.GetDisabled>)
 - [type OCSPResponder](<#OCSPResponder>)
 - [type OCSPSignRequest](<#OCSPSignRequest>)
+- [type PreparedCertificate](<#PreparedCertificate>)
+  - [func \(p \*PreparedCertificate\) Certificate\(\) \*x509.Certificate](<#PreparedCertificate.Certificate>)
+  - [func \(p \*PreparedCertificate\) Sign\(ctx context.Context\) \(\*x509.Certificate, \[\]byte, error\)](<#PreparedCertificate.Sign>)
 
 
 ## Constants
@@ -115,6 +132,12 @@ const (
     // OCSPStatusUnknown specifies name for unknown status
     OCSPStatusUnknown = "unknown"
 )
+```
+
+<a name="MaxPreparedAge"></a>MaxPreparedAge is how long after Issuer.Prepare a certificate may be signed. Its validity is the one of the time it was prepared.
+
+```go
+const MaxPreparedAge = time.Minute
 ```
 
 ## Variables
@@ -144,6 +167,21 @@ var (
     // SCTListOID is the object ID for the Signed Certificate Timestamp certificate extension
     // https://tools.ietf.org/html/rfc6962#page-14
     SCTListOID = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 11129, 2, 4, 2}
+)
+```
+
+<a name="ErrPreparedExpired"></a>
+
+```go
+var (
+    // ErrPreparedExpired is the error of PreparedCertificate.Sign for a
+    // certificate that was prepared more than MaxPreparedAge ago. Prepare the
+    // request again.
+    ErrPreparedExpired = errors.New("prepared certificate has expired")
+    // ErrPreparedSigned is the error of PreparedCertificate.Sign for a
+    // certificate that is signed already: another signature would make a
+    // second certificate with its serial number.
+    ErrPreparedSigned = errors.New("prepared certificate is already signed")
 )
 ```
 
@@ -187,7 +225,7 @@ func OCSPReasonStringToCode(reason string) (reasonCode int, err error)
 OCSPReasonStringToCode tries to convert a reason string to an integer code
 
 <a name="PreviewRoot"></a>
-## func [PreviewRoot](<https://github.com/effective-security/xpki/blob/main/authority/preview.go#L63>)
+## func [PreviewRoot](<https://github.com/effective-security/xpki/blob/main/authority/preview.go#L59>)
 
 ```go
 func PreviewRoot(profile string, cfg *Config, req *csr.CertificateRequest) (*x509.Certificate, error)
@@ -838,6 +876,52 @@ func (ca *Issuer) PEM() string
 
 PEM returns PEM encoded certs for the issuer
 
+<a name="Issuer.Prepare"></a>
+### func \(\*Issuer\) [Prepare](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L58>)
+
+```go
+func (ca *Issuer) Prepare(raReq csr.SignRequest) (*PreparedCertificate, error)
+```
+
+Prepare builds the certificate that Sign would issue for raReq, or returns the error of the rule that refuses it, without a signature: the key of the CA is not used, only its public key. The request is parsed and its signature is verified once, here, so Prepare and PreparedCertificate.Sign cost less than Preview and Sign, and what was checked is what is signed.
+
+Nothing of raReq is kept: the caller may change it afterwards. The profile is the one the issuer has now. An error the request causes is csr.ErrInvalidRequest for errors.Is, as with Sign.
+
+<details><summary>Example</summary>
+<p>
+
+The sample of doc.go: a certificate that cannot be stored is not signed.
+
+```go
+package main
+
+import (
+	"context"
+	"crypto/x509"
+
+	"github.com/effective-security/xpki/v2/authority"
+	"github.com/effective-security/xpki/v2/csr"
+)
+
+func main() {
+	issue := func(ctx context.Context, issuer *authority.Issuer, req csr.SignRequest, check func(*x509.Certificate) error) ([]byte, error) {
+		prepared, err := issuer.Prepare(req)
+		if err != nil {
+			return nil, err
+		}
+		if err := check(prepared.Certificate()); err != nil {
+			return nil, err
+		}
+		_, certPEM, err := prepared.Sign(ctx)
+		return certPEM, err
+	}
+	_ = issue
+}
+```
+
+</p>
+</details>
+
 <a name="Issuer.Preview"></a>
 ### func \(\*Issuer\) [Preview](<https://github.com/effective-security/xpki/blob/main/authority/preview.go#L39>)
 
@@ -847,7 +931,7 @@ func (ca *Issuer) Preview(raReq csr.SignRequest) (*x509.Certificate, error)
 
 Preview returns the certificate that Sign would issue for raReq, or the error of the rule that refuses it, without a signature: the key of the CA is not used, only its public key.
 
-The certificate has what Sign gives it, every extension in its order included, but two things that Sign makes anew: the serial number, and the validity, which depends on the time of the call. Its Signature is empty, and so is the one in Raw: it shows what would be signed and is valid nowhere. An error the request causes is csr.ErrInvalidRequest for errors.Is, as with Sign.
+The certificate has what Sign gives it, every extension in its order included, but two things that Sign makes anew: the serial number, and the validity, which depends on the time of the call. Its Signature is empty, and so is the one in Raw: it shows what would be signed and is valid nowhere. To sign the certificate that was checked, use Prepare. An error the request causes is csr.ErrInvalidRequest for errors.Is, as with Sign.
 
 <a name="Issuer.Profile"></a>
 ### func \(\*Issuer\) [Profile](<https://github.com/effective-security/xpki/blob/main/authority/issuer.go#L188>)
@@ -1021,5 +1105,36 @@ type OCSPSignRequest struct {
     NextUpdate *time.Time
 }
 ```
+
+<a name="PreparedCertificate"></a>
+## type [PreparedCertificate](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L36-L47>)
+
+PreparedCertificate is a certificate that Issuer.Prepare built for a request and that is not signed yet. Certificate returns it, for a check before the key of the CA is used, and Sign signs that certificate and no other. It is safe for concurrent use, and a copy of the value is the same certificate.
+
+```go
+type PreparedCertificate struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="PreparedCertificate.Certificate"></a>
+### func \(\*PreparedCertificate\) [Certificate](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L95>)
+
+```go
+func (p *PreparedCertificate) Certificate() *x509.Certificate
+```
+
+Certificate returns the certificate that Sign signs, as Issuer.Preview does: its Signature is empty, and so is the one in Raw. The signed one has the same RawTBSCertificate, with the serial number and the validity. It is the caller's: Sign does not read it.
+
+<a name="PreparedCertificate.Sign"></a>
+### func \(\*PreparedCertificate\) [Sign](<https://github.com/effective-security/xpki/blob/main/authority/prepare.go#L110>)
+
+```go
+func (p *PreparedCertificate) Sign(ctx context.Context) (*x509.Certificate, []byte, error)
+```
+
+Sign signs the certificate and returns it with its PEM. ctx bounds the signature of the CA key, as in Issuer.Sign, and the wait for another call of Sign.
+
+It succeeds once: after that the error is ErrPreparedSigned. A signature that failed gave no certificate, and the caller may try again, until MaxPreparedAge after Prepare; then the error is ErrPreparedExpired. Neither is csr.ErrInvalidRequest: the request may be prepared again.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

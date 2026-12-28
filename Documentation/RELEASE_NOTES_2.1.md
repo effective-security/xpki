@@ -13,6 +13,8 @@ tells an error of a sign request from a failure of the issuer (see
 [Errors of a sign request](#errors-of-a-sign-request)),
 sends a failed OAuth2 code exchange once (see
 [The auth style of an OAuth2 client](#the-auth-style-of-an-oauth2-client)),
+signs the certificate that was checked (see
+[A certificate that is checked before it is signed](#a-certificate-that-is-checked-before-it-is-signed)),
 and changes the fixtures of the tests:
 the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
 post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
@@ -387,6 +389,37 @@ clients:
 - `CreateTokenRequest` and `CreateTokenRequestWithContext` still take the style
   from their caller and do not read the setting.
 
+### A certificate that is checked before it is signed
+
+An application that must not sign a certificate it cannot store called
+`Issuer.Preview` and then `Issuer.Sign`. Each parsed the request, verified its
+signature and built a certificate, and the two had another serial number and
+could have another validity. `Issuer.Prepare` does it once (roadmap item 19,
+asked for by trustyca):
+
+```go
+prepared, err := issuer.Prepare(req)
+if err != nil {
+    return err
+}
+if err := check(prepared.Certificate()); err != nil {
+    return err
+}
+crt, certPEM, err := prepared.Sign(ctx)
+```
+
+- **`PreparedCertificate.Certificate()`** is what `Issuer.Preview` returns, and
+  **`Sign(ctx)`** signs that certificate: `RawTBSCertificate` of the two is the
+  same, with the serial number, the validity and every extension. A request that
+  its caller changes after `Prepare` changes nothing.
+- **`Sign` succeeds once.** Another call, also a simultaneous one, gets
+  `authority.ErrPreparedSigned`: it would make a second certificate with the
+  serial number. A signature that failed may be tried again.
+- **`Sign` refuses a certificate prepared more than a minute ago**
+  (`authority.MaxPreparedAge`) with `authority.ErrPreparedExpired`. Prepare the
+  request again. Neither error is `csr.ErrInvalidRequest`.
+- `Issuer.Preview` and `Issuer.Sign` are as they were.
+
 ### TOML configuration files
 
 Every configuration file and CSR profile of the module may be TOML, by the
@@ -646,6 +679,9 @@ a release candidate: move the pin to 4.0.0 when it is released.
   `auth_style` for each provider and uses `client.Endpoint()` in its
   `oauth2.Config`, in place of an `oauth2.Endpoint` of its own. Nothing requires
   it; without both, a failed exchange is still sent twice.
+- **An application that calls `Issuer.Preview` and then `Issuer.Sign`** for one
+  request may use `Issuer.Prepare`. Code that carries the validity of the preview
+  into the request, or copies the request between the two, is then not needed.
 - **`effective-security/x` is v1.1**, which changes how a configuration is
   read. Read the
   [release notes of x](https://github.com/effective-security/x/blob/main/Documentation/RELEASE_NOTES_1.1.md);
@@ -785,6 +821,28 @@ and no change of its own.
 
 Not run: a login with a real identity provider, and an application that uses
 `auth_style`.
+
+### A certificate that is checked before it is signed
+
+Run on 2026-12-28 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers: `make lint` (0 issues), `make test-tags`, `make covtest`
+(94.7% of 11770 statements) and `make test RACE=true` pass. The tests compare the
+bytes that are signed with those that were prepared, for RSA, ECDSA and ML-DSA
+issuers and a self-signed root. The tests of the signing packages of trustyca
+(`internal/ca`, `server/service/backend`) pass with this version and no change of
+theirs.
+
+`BenchmarkIssuerSign` with P-256 keys in memory, on one CPU (Xeon E5-2699 v3, five
+runs):
+
+| Calls | Time | Allocations |
+| ----- | ---- | ----------- |
+| `Sign` | 0.42 to 0.43 ms | 581 |
+| `Preview`, then `Sign` | 0.63 to 0.64 ms | 1073 |
+| `Prepare`, then `Sign` of the prepared certificate | 0.49 to 0.51 ms | 956 |
+
+Not run: a KMS or PKCS#11 key with `PreparedCertificate`, which signs with the code
+of `Issuer.Sign`, and an application that uses it.
 
 ### Variables in a CSR profile
 

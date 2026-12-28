@@ -203,8 +203,9 @@ keeps working for RSA and ECDSA keys, and ML-DSA keys need their own profile.
 ### Errors of a request
 
 `errors.Is(err, csr.ErrInvalidRequest)` tells an error that the request causes
-from a failure of the issuer, for `Sign`, `Preview`, `PreviewRoot` and
-`NewRoot`. The message is that of the cause.
+from a failure of the issuer, for `Sign`, `Prepare`, `Preview`, `PreviewRoot` and
+`NewRoot`. The message is that of the cause. `ErrPreparedExpired` and
+`ErrPreparedSigned` of `PreparedCertificate.Sign` are not errors of the request.
 
 | The request causes it (`ErrInvalidRequest`)                                                   | The issuer does                                                                          |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |

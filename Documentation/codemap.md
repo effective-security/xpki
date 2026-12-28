@@ -112,6 +112,7 @@ consumers. Nothing in the library imports `cmd/`.
 | CA config and profiles                     | `authority/config.go`                                                                        | `Config`, `IssuerConfig`, `AIAConfig` (`DelegatedOCSPKey`), `CertProfile` (`AllowedKeyAlgorithms`), `LoadConfig`, `ParseConfig`, `Validate`, `Usages`                                                                                                                                                                                                                        |
 | CA issuer registry                         | `authority/authority.go`                                                                     | `NewAuthority(ctx, …)`, `GetIssuerBy{Label,Profile,KeyID,KeyHash,NameHash}`                                                                                                                                                                                                                                                                                   |
 | Preview of a certificate, not signed       | `authority/preview.go` | `Issuer.Preview`, `PreviewRoot` |
+| Check a certificate, then sign that one    | `authority/prepare.go` | `Issuer.Prepare`, `PreparedCertificate`, `MaxPreparedAge`, `ErrPreparedExpired`, `ErrPreparedSigned` |
 | Error of a request or of the issuer        | `csr/errors.go`, `authority/request_error.go` | `csr.ErrInvalidRequest`, `invalidRequest`, `refused`, `notRequested`, `createError`, `extensionError`; `CertProfile.DisplayName` |
 | Issuer construction / signing              | `authority/issuer.go`                                                                        | `NewIssuer(ctx, …)`, `NewIssuerWithBundles(ctx, …)`, `CreateIssuer`, `Issuer.Sign(ctx, …)`, `SignProof(ctx, …)`, `VerifyProof`                                                                                                                                                                                                                                              |
 | OCSP signing, delegated responder          | `authority/ocsp.go`                                                                          | `SignOCSP(ctx, …)`, `OCSPSignRequest`, `CreateDelegatedOCSPSigner(ctx)`, `OCSPReasonStringToCode`, `validateDelegatedOCSPKey`                                                                                                                                                                                                                                          |
@@ -1440,6 +1441,7 @@ In-process CA. Config → `Authority` → `Issuer` → `Sign`.
 | `issuer.go`     | `Issuer` construction, `Sign` pipeline, `fillTemplate`, serial generation (20 random bytes, top bit cleared), `SignProof`/`VerifyProof`          |
 | `ocsp.go`       | `SignOCSP`, `CreateDelegatedOCSPSigner`, `OCSPResponder`, delegated responder issuance/renewal (`delegatedResponder`), reason/status maps        |
 | `extensions.go` | Certificate Policies ASN.1, SKI, CT OIDs, effective OCSP-signing EKU (`ekuHasOCSPSigning`, `isOCSPSigningTemplate`), ML-DSA key usage rule (`parseKeyUsage`, `checkMLDSATemplate`) |
+| `prepare.go`    | `Issuer.Prepare`, `PreparedCertificate` (`Certificate`, `Sign`): a template that is built once, shown unsigned and signed once                           |
 | `preview.go`    | `Issuer.Preview`, `PreviewRoot`: what `Sign`/`NewRoot` would sign, unsigned (`tbsRecorder`, `unsignedCertificate`, `placeholderKey`)                   |
 | `request_error.go` | Marks the errors a request causes as `csr.ErrInvalidRequest` (`refused`), and takes the mark from those of the issuer's own requests (`notRequested`) |
 | `root.go`       | `NewRoot`: key + CSR + self-signed root                                                                                                          |
@@ -1521,9 +1523,18 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
   fails. The serial number and validity differ from those of `Sign`, the
   signature is empty, and `PreviewRoot` has a placeholder public key (an RSA
   modulus that is not a product of two primes, so none is searched for).
+- Prepared certificate: `Issuer.Prepare(req)` keeps the template and nothing of
+  the request (extension identifiers and values are cloned, so a new field of a
+  template that shares memory with the request needs a copy there); `Preview` is
+  `Prepare` without the signature. `PreparedCertificate.Sign` signs that
+  template under a one-token channel, which a waiting caller leaves with its
+  context: one success closes the channel, then `ErrPreparedSigned`, also for a
+  copy of the value; a failed signature gives the token back and may be
+  repeated; `ErrPreparedExpired` after `MaxPreparedAge` (1 minute). `parentOf`
+  runs on the template in both steps, so it must stay idempotent.
 - Errors of a request: `errors.Is(err, csr.ErrInvalidRequest)` is true for every
-  refusal the request causes (`Sign`, `Preview`, `PreviewRoot`, `NewRoot`,
-  `GenCert`) and false for the signer, the provider, an expired CA and an invalid
+  refusal the request causes (`Sign`, `Prepare`, `Preview`, `PreviewRoot`,
+  `NewRoot`, `GenCert`) and false for the signer, the provider, an expired CA and an invalid
   profile. A new refusal in `certTemplate`, `fillTemplate` or `parentOf` needs
   `refused(err)` when the request causes it, and a case in
   `request_error_test.go`. A check of a raw extension uses `extensionError`,
@@ -1657,6 +1668,11 @@ allow-list/omit matrix, issuer-generated CRL DP), extension precedence, and
 the `.toml` fixtures against the `.yaml` ones, and covers `ParseConfig` with and
 without an expander. `preview_test.go` compares previews with what `Sign` and
 `NewRoot` issue, with a signer that fails the test when it signs.
+`prepare_test.go` compares the bytes that are signed with those that were
+prepared, with a changed request, simultaneous calls, a failed signature, and
+`testing/synctest` for the age and for waiting callers; it has
+`BenchmarkIssuerSign` (`Sign`, `PreviewSign`, `PrepareSign`), and
+`prepare_internal_test.go` the self-signed issuer of a root.
 `request_error_test.go` has each refusal of a request and each failure of the
 issuer that reads like one, for `Sign`, `Preview`, `PreviewRoot` and `NewRoot`.
 `sign_context_test.go` covers the context of the signing path: `Sign`,

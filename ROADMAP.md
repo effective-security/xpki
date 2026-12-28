@@ -10,7 +10,7 @@ shape of the module. A defect that can be fixed in place belongs in FINDINGS.
 Every work item has a number, never reused: the next free one is **20**. A
 finished item is removed from this file, table and section, and described in
 the release notes of its version, so a number that is not below is done
-(items 1, 4 to 6, 8, 11, 12, 16 and 17, and parts of 3, 14 and 15).
+(items 1, 4 to 6, 8, 11, 12, 16, 17 and 19, and parts of 3, 14 and 15).
 
 ## Status
 
@@ -36,7 +36,6 @@ is deliberately not started.
 | 15   | [Provider credentials](#15-provider-credentials)                                                       | See 15.4; the providers take credentials since v2.1                                 |
 | 15.4 | Live confirmation of provider credentials                                                              | Open: needs an AWS and a Google Cloud account                                       |
 | 18   | [A provider confined to a part of an account](#18-a-provider-confined-to-a-part-of-an-account)         | Later: no application needs it yet                                                  |
-| 19   | [Sign the certificate a preview built](#19-sign-the-certificate-a-preview-built)                       | Open: asked for by trustyca (its F-104)                                             |
 
 ## 2. KMS encryption keys
 
@@ -221,19 +220,3 @@ too wide. trustyca designed that mode and postponed it (its
 - The limits to say in the design: the check is made by the process that holds
   the credentials, so it guards against a defect and not against whoever has
   the process, and the rights in the account stay the boundary.
-
-## 19. Sign the certificate a preview built
-
-An application that must not sign a certificate it can not store calls
-`Issuer.Preview` and then `Issuer.Sign`. Each parses the request, verifies its
-signature and builds the template, and the two certificates differ in serial
-number and validity. trustyca measured it for a P-256 request (its finding
-F-104): 0.79 ms and 542 allocations became 1.25 ms and 968, most of it the second
-verification, and it has code of its own that carries the validity of the preview
-into the signature.
-
-Add a call of `authority.Issuer` that prepares a request once and gives the
-unsigned certificate and a way to sign that one. `Preview` and `Sign` keep their
-contracts. To settle in the design: a prepared certificate has one serial number,
-so it must not give two certificates, and how long after it was prepared it may be
-signed.
