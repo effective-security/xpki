@@ -798,10 +798,26 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
   and the size attribute of the type, read one by one when the token refuses
   one of them). `Usage` is what the token says, masked to signing for keys
   that are not RSA. `ctx` is checked between search batches and between keys.
-  A key that another application destroys after the search found it, or
-  changes while it is read, fails the call with the token's error
-  (`CKR_OBJECT_HANDLE_INVALID`, `CKR_BUFFER_TOO_SMALL`) instead of being left
-  out (XPKI-133).
+  A key that another application destroys after the search found it
+  (`CKR_OBJECT_HANDLE_INVALID`) is left out, and one that changes while it is
+  read (`CKR_BUFFER_TOO_SMALL`) is read again, at most `maxListAttempts` (3)
+  times in all; every other error fails the call. A logout makes every handle
+  invalid too, so a search belongs to one login (`currentLogin`, `sameLogin`):
+  the session state and `moduleLogins` (`sessions.go`), which counts the logins
+  of every `PKCS11Lib` of the process that changed the state of a token, and
+  whose `count` waits for a `C_Login` that has started. It is checked after the
+  search and after a read of a key that is gone. When it changed, the first
+  page is searched again, at most 3 times in all, and a later page fails with
+  `errLoginChanged`, since the search order may be another one. A token that is
+  logged out fails the call with `CKR_USER_NOT_LOGGED_IN`. `KeyInfo` has the
+  same check before it takes a key for destroyed (`objectGone`). A login
+  that the application makes with `PKCS11Lib.Ctx` is not counted. The page
+  token does not count a key that is gone, since the next search does not find
+  it. A page whose keys are all gone is searched again in the same call
+  (`pageGoneError`), and fails when the same key is found and not readable 3
+  times. A token that finds such a key among others can repeat a key on the
+  next page (XPKI-133). A logout between two pages can miss or repeat a key
+  (XPKI-142).
 - `GenerateKey` sets both usage permissions of an RSA key explicitly
   (`CKA_SIGN`/`CKA_VERIFY` and `CKA_DECRYPT`/`CKA_ENCRYPT`, the one not asked
   for to false): SoftHSM defaults both to true, which made every v1 key
@@ -2561,9 +2577,11 @@ and log output paths.
 - One token serves every test process of a run (`crypto11`, `cryptoprov`
   and `csr` run at once, and `crypto11` re-executes itself), and every run of
   this user. SoftHSM shows a process the key objects another one is creating
-  or destroying, where a listing that reads them fails (XPKI-133): a test
-  that needs its own key lists by exact label or asks for the key by ID, and
-  two runs at once, or `make hsmconfig` during a run, disturb each other.
+  or destroying, so a listing without an exact label has keys of others, and
+  may miss a key between two pages: a test that needs its own key lists by
+  exact label or asks for the key by ID, and `make hsmconfig` during a run
+  disturbs it. `listkeys_gone_test.go` destroys and changes keys from a hook on
+  `sessionOps.attributes`, the reads of a listing.
 - `--dir` must be empty or hold the `.xpki-softhsm` marker of an earlier run
   (`isInstallation`: a regular file of this user with one link, never written
   to again), with `--force` too, since the command removes `bin`, `lib`, `share` and

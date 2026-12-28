@@ -443,6 +443,32 @@ This is `effective-security/x` v1.1, which `authority.LoadConfig`, `jwt` and
 same code. `loader.LoadConfig` and `csr.DecodeProfile` stay strict. The
 extension is matched regardless of case everywhere.
 
+### Listing the keys of a token that others change
+
+`ListKeys` of `crypto11` returned the error of the token, and no key, when
+another application destroyed one key of the page after the search had found it
+(`CKR_OBJECT_HANDLE_INVALID`), or changed it while it was read
+(`CKR_BUFFER_TOO_SMALL`) (XPKI-133).
+
+- **A key that is destroyed meanwhile is left out** of the page, and the next page
+  continues with the key that follows it. A page may have fewer keys than
+  `PageSize`, or none, and still a `NextPageToken`, as before.
+- **A key that changes meanwhile is read again**, three times in all. The error of
+  the third read is returned.
+- **A logout does not look like destroyed keys.** Every private key looks destroyed
+  after one. When a `PKCS11Lib` of the process logged in to the token meanwhile,
+  the first page is read again, up to three times in all, and a later page is an
+  error: start the listing again. A token that is logged out is
+  `CKR_USER_NOT_LOGGED_IN`. A logout just before the search gave an empty page
+  without an error, and no longer does. A login that an application makes with
+  `PKCS11Lib.Ctx` itself is not seen.
+- **Every other error of the token** still fails the listing.
+- **`KeyInfo`** of a key that is destroyed after it was found is
+  `cryptoprov.ErrKeyNotFound`, not the error of the token.
+
+A logout between two pages of a listing can still miss one key and repeat
+another. That is not new, and is open (XPKI-142).
+
 ### Fixes of configuration files
 
 - **`${ISSUER_ID}` in the AIA URLs of a CA configuration works in a file.**
@@ -639,17 +665,6 @@ a release candidate: move the pin to 4.0.0 when it is released.
   `kms2`.
 - The tests that were there pass on the new image unchanged, the RSA-PSS one
   with its allowance for the salt length of the emulator included.
-
-## Known issue
-
-- **XPKI-133, open**: `crypto11` `ListKeys` fails with the error of the token
-  when another application destroys a key after the search of the listing
-  found it (`CKR_OBJECT_HANDLE_INVALID`), or changes it while it is read
-  (`CKR_BUFFER_TOO_SMALL`). It is not new in v2.1 and not particular to a
-  SoftHSM version; it was found while this fixture was measured, because the
-  test processes of `crypto11`, `cryptoprov` and `csr` share one token, and
-  so do two test runs of one user. `FINDINGS.md` has the record and
-  `PLAN.md` the batch (PK4).
 
 ## Client changes
 

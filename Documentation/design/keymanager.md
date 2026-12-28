@@ -404,7 +404,12 @@ types and "either usage" are checked on the candidate's attributes, at most
 sets `CKA_SIGN` and `CKA_DECRYPT` to true when a template names neither, so
 `GenerateKey` sets both explicitly for an RSA key and `KeyInfo` reports
 encryption for RSA keys only. The page token is the offset in the search order, so a
-key created or destroyed between two pages can be repeated or skipped.
+key created or destroyed between two pages can be repeated or skipped. A key
+that is destroyed while its page is read is left out, and does not move the
+next page. A logout makes every key look destroyed. The first page is read
+again when the token was logged in to meanwhile; a later page fails, since the
+search order may be another one, and so does a token that is logged out
+(XPKI-133).
 Attributes are read for the returned page only. PKCS#11 calls cannot be
 cancelled; `ctx` is checked between batches and bounds the wait for a
 session, which is the context-aware borrow of roadmap item 6. The listing

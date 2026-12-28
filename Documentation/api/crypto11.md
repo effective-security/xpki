@@ -325,7 +325,7 @@ func (lib *PKCS11Lib) CurrentSlotID() uint
 CurrentSlotID returns current slot ID
 
 <a name="PKCS11Lib.DestroyKey"></a>
-### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L178>)
+### func \(\*PKCS11Lib\) [DestroyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L194>)
 
 ```go
 func (lib *PKCS11Lib) DestroyKey(ctx context.Context, keyID string) error
@@ -543,7 +543,7 @@ func (lib *PKCS11Lib) IdentifyKey(ctx context.Context, priv crypto.PrivateKey) (
 IdentifyKey returns the ID and label for a private key. A key GenerateKey returned carries them; for any other key of this package they are read from the token, and ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.KeyInfo"></a>
-### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L170>)
+### func \(\*PKCS11Lib\) [KeyInfo](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L186>)
 
 ```go
 func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error)
@@ -552,7 +552,7 @@ func (lib *PKCS11Lib) KeyInfo(ctx context.Context, keyID string, fields cryptopr
 KeyInfo describes the private key with CKA\_ID keyID on the token lib is logged in to: every field of the Metadata and State groups and, with cryptoprov.KeyFieldPublicKey, the PEM public key of its pair. A key the token does not have is a wrapped cryptoprov.ErrKeyNotFound. ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.ListKeys"></a>
-### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L161>)
+### func \(\*PKCS11Lib\) [ListKeys](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L177>)
 
 ```go
 func (lib *PKCS11Lib) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error)
@@ -562,12 +562,12 @@ ListKeys returns one page of the private keys of the token lib is logged in to.
 
 The filter becomes the C\_FindObjectsInit template where it can: the private key class, CKA\_KEY\_TYPE for one type, CKA\_LABEL for the exact label, and CKA\_SIGN or, for RSA keys, CKA\_DECRYPT for one usage. A label prefix, several types and a usage of either kind are checked on the attributes of each candidate, at most a page of candidates per call. The usage is what the token says: CKA\_SIGN, and CKA\_DECRYPT of an RSA key. A key GenerateKey created has only the usage it was asked for; a key created without one of the attributes has the token's default, which is true for both on SoftHSM. A PKCS\#11 object has no tags, so a filter on tags is a wrapped cryptoprov.ErrNotSupported, and it has no state: every key is enabled.
 
-The page token is the offset in the search order of the token, so a key created or destroyed between two pages can be repeated or missed. Attributes are read for the keys of the page only: ID, label, type and class always, and usage and size with cryptoprov.KeyFieldMetadata. ctx is checked between the batches of the search and between keys; a PKCS\#11 call that has started is not interrupted.
+The page token is the offset in the search order of the token, so a key created or destroyed between two pages can be repeated or missed. A key that is destroyed while its page is read is left out, and one that is changed meanwhile is read again. A token that is logged out meanwhile is an error, so that it does not seem to have fewer keys, and so is a login while a page after the first is read \(XPKI\-133\). Attributes are read for the keys of the page only: ID, label, type and class always, and usage and size with cryptoprov.KeyFieldMetadata. ctx is checked between the batches of the search and between keys; a PKCS\#11 call that has started is not interrupted.
 
 It uses its own read\-only session rather than a pooled RW one, so a write\-protected token can still be listed. Private keys are visible only to a logged\-in session, and a logged\-out token lists none without an error, so the session state is checked first and the token is logged in again when needed \(XPKI\-110\).
 
 <a name="PKCS11Lib.ListTokens"></a>
-### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L90>)
+### func \(\*PKCS11Lib\) [ListTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L102>)
 
 ```go
 func (lib *PKCS11Lib) ListTokens(ctx context.Context) ([]cryptoprov.TokenInfo, error)
@@ -594,7 +594,7 @@ func (lib *PKCS11Lib) Model() string
 Model returns model for the calling library
 
 <a name="PKCS11Lib.NewSession"></a>
-### func \(\*PKCS11Lib\) [NewSession](<https://github.com/effective-security/xpki/blob/main/crypto11/sessions.go#L299>)
+### func \(\*PKCS11Lib\) [NewSession](<https://github.com/effective-security/xpki/blob/main/crypto11/sessions.go#L337>)
 
 ```go
 func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error)
@@ -612,7 +612,7 @@ func (lib *PKCS11Lib) Region() string
 Region returns cryptoprov.RegionLocal: the PKCS\#11 module runs in the process, wherever the HSM behind it is.
 
 <a name="PKCS11Lib.Token"></a>
-### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L105>)
+### func \(\*PKCS11Lib\) [Token](<https://github.com/effective-security/xpki/blob/main/crypto11/provider.go#L117>)
 
 ```go
 func (lib *PKCS11Lib) Token(slotID uint) (cryptoprov.KeyManager, error)

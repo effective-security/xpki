@@ -603,8 +603,7 @@ func TestExportKey_EscapedURI(t *testing.T) {
 
 // TestExportKey_BinaryID checks that the URI of a key has every byte of its
 // CKA_ID, which is binary: an ID that ends with white space is the ID of another
-// key without it (XPKI-139). Not parallel: it destroys its keys, which fails a
-// listing of the whole token that runs meanwhile (XPKI-133).
+// key without it (XPKI-139).
 func TestExportKey_BinaryID(t *testing.T) {
 	requireP11(t)
 

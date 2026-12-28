@@ -58,6 +58,39 @@ type sessionOps struct {
 	// find returns the single object of class with CKA_ID id, errKeyNotFound
 	// when there is none, or errAmbiguousObject when there are several
 	find func(session pkcs11.SessionHandle, class uint, id []byte) (pkcs11.ObjectHandle, error)
+	// attributes reads the attributes of an object for its KeyInfo
+	attributes func(session pkcs11.SessionHandle, object pkcs11.ObjectHandle, template []*pkcs11.Attribute) ([]*pkcs11.Attribute, error)
+}
+
+// moduleLogins counts the logins of every PKCS11Lib of the process, since the
+// sessions of all of them share the login state of a token. A login that the
+// application makes with PKCS11Lib.Ctx is not counted.
+var moduleLogins loginCounter
+
+// loginCounter counts the logins that changed the state of a token.
+type loginCounter struct {
+	mu sync.Mutex
+	n  uint64
+}
+
+// login runs f, a C_Login, and counts it when it succeeds. A login that fails,
+// also because the token is logged in to, changes nothing.
+func (c *loginCounter) login(f func() error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	err := f()
+	if err == nil {
+		c.n++
+	}
+	return err
+}
+
+// count returns the number of logins. It waits for a login that has started,
+// so there is none that the token has made and count does not have.
+func (c *loginCounter) count() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }
 
 func ctxSessionOps(ctx *pkcs11.Ctx) sessionOps {
@@ -67,7 +100,9 @@ func ctxSessionOps(ctx *pkcs11.Ctx) sessionOps {
 		},
 		close: ctx.CloseSession,
 		login: func(session pkcs11.SessionHandle, pin string) error {
-			return ctx.Login(session, pkcs11.CKU_USER, pin)
+			return moduleLogins.login(func() error {
+				return ctx.Login(session, pkcs11.CKU_USER, pin)
+			})
 		},
 		state: func(session pkcs11.SessionHandle) (uint, error) {
 			info, err := ctx.GetSessionInfo(session)
@@ -99,6 +134,9 @@ func ctxSessionOps(ctx *pkcs11.Ctx) sessionOps {
 			default:
 				return 0, errors.WithStack(errAmbiguousObject)
 			}
+		},
+		attributes: func(session pkcs11.SessionHandle, object pkcs11.ObjectHandle, template []*pkcs11.Attribute) ([]*pkcs11.Attribute, error) {
+			return ctx.GetAttributeValue(session, object, template)
 		},
 	}
 }
@@ -465,6 +503,12 @@ func (lib *PKCS11Lib) sessionLoggedOut(session pkcs11.SessionHandle, err error) 
 	if serr != nil {
 		return false
 	}
+	return publicSession(state)
+}
+
+// publicSession reports whether state is the one of a session of a token that
+// is not logged in to.
+func publicSession(state uint) bool {
 	return state == pkcs11.CKS_RO_PUBLIC_SESSION || state == pkcs11.CKS_RW_PUBLIC_SESSION
 }
 
