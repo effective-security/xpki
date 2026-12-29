@@ -55,6 +55,11 @@
 // the cryptoprov/loader package instead, which imports every provider and
 // registers the PKCS#11 loader under the vendor names the file lists.
 //
+// The loaders are in a registry of the process. NewRegistry returns a copy of
+// it, for an application or a test that adds names without changing the
+// process; its methods are the functions Register, LoadProvider, Load and the
+// others.
+//
 // The build of a binary may leave out a provider that its source imports:
 // the tags xpki_without_pkcs11 (crypto11, which a build without cgo leaves
 // out too), xpki_without_aws (awskmscrypto) and xpki_without_gcp

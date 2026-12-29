@@ -35,6 +35,28 @@ var notPKCS11 = []string{
 	inmemcrypto.ProviderName,
 }
 
+// errNilRegistry is the error of a function that is given no registry.
+var errNilRegistry = errors.New("loader registry is nil")
+
+// loaderRegistry is what the package needs of a registry of loaders: a
+// *cryptoprov.Registry, or that of the process.
+type loaderRegistry interface {
+	Register(manufacturer string, loader cryptoprov.ProviderLoader) error
+	Load(defaultConfig string, providersConfigs []string) (*cryptoprov.Crypto, error)
+}
+
+// processRegistry is the registry of the process, which cryptoprov has as
+// functions.
+type processRegistry struct{}
+
+func (processRegistry) Register(manufacturer string, loader cryptoprov.ProviderLoader) error {
+	return cryptoprov.Register(manufacturer, loader)
+}
+
+func (processRegistry) Load(defaultConfig string, providersConfigs []string) (*cryptoprov.Crypto, error) {
+	return cryptoprov.Load(defaultConfig, providersConfigs)
+}
+
 // CryptoConfig is the configuration of the crypto providers of an
 // application: the token configuration files to load and the manufacturer
 // names of the PKCS#11 tokens among them. An application reads it with
@@ -98,10 +120,26 @@ func resolveLocation(dir, location string) string {
 // loaded when it fails. The locations of cfg are used as they are, so a
 // relative one is relative to the working directory.
 //
-// The registrations are process-global and stay when the load fails. A
+// The registrations are process-global and stay when the load fails;
+// FromConfigWith keeps them in a registry of the caller. A
 // build that leaves a provider out (see cryptoprov.ErrProviderExcluded)
 // fails here when cfg names a token of that provider.
 func FromConfig(cfg *CryptoConfig) (*cryptoprov.Crypto, error) {
+	return fromConfig(processRegistry{}, cfg)
+}
+
+// FromConfigWith loads the providers of cfg as FromConfig does, with the
+// loaders of registry, and registers cfg.PKCS11Manufacturers there and not in
+// the registry of the process. An application that reads cfg from a file calls
+// LoadConfig first. A nil registry is an error.
+func FromConfigWith(registry *cryptoprov.Registry, cfg *CryptoConfig) (*cryptoprov.Crypto, error) {
+	if registry == nil {
+		return nil, errors.WithStack(errNilRegistry)
+	}
+	return fromConfig(registry, cfg)
+}
+
+func fromConfig(registry loaderRegistry, cfg *CryptoConfig) (*cryptoprov.Crypto, error) {
 	if cfg == nil {
 		return nil, errors.New("crypto config is nil")
 	}
@@ -111,10 +149,10 @@ func FromConfig(cfg *CryptoConfig) (*cryptoprov.Crypto, error) {
 		"pkcs11_manufacturers", cfg.PKCS11Manufacturers,
 	)
 
-	if err := RegisterPKCS11(cfg.PKCS11Manufacturers...); err != nil {
+	if err := registerPKCS11(registry, cfg.PKCS11Manufacturers); err != nil {
 		return nil, err
 	}
-	return cryptoprov.Load(cfg.Default, cfg.Providers)
+	return registry.Load(cfg.Default, cfg.Providers)
 }
 
 // Load reads the configuration at filename with LoadConfig and loads its
@@ -143,6 +181,19 @@ func Load(filename string) (*cryptoprov.Crypto, error) {
 // ("AWSKMS", "GCPKMS", "inmem"), is an error, and then no name is
 // registered.
 func RegisterPKCS11(manufacturers ...string) error {
+	return registerPKCS11(processRegistry{}, manufacturers)
+}
+
+// RegisterPKCS11With registers the names as RegisterPKCS11 does, in registry
+// and not in the registry of the process. A nil registry is an error.
+func RegisterPKCS11With(registry *cryptoprov.Registry, manufacturers ...string) error {
+	if registry == nil {
+		return errors.WithStack(errNilRegistry)
+	}
+	return registerPKCS11(registry, manufacturers)
+}
+
+func registerPKCS11(registry loaderRegistry, manufacturers []string) error {
 	for _, m := range manufacturers {
 		if m == "" {
 			return errors.New("PKCS#11 manufacturer name is empty")
@@ -153,7 +204,7 @@ func RegisterPKCS11(manufacturers ...string) error {
 	}
 
 	for _, m := range manufacturers {
-		err := cryptoprov.Register(m, crypto11.LoadProvider)
+		err := registry.Register(m, crypto11.LoadProvider)
 		if errors.Is(err, cryptoprov.ErrDuplicateProvider) {
 			logger.KV(xlog.DEBUG, "reason", "already_registered", "manufacturer", m)
 			continue

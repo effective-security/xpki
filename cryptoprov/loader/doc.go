@@ -34,7 +34,12 @@
 // An application that keeps CryptoConfig in its own configuration calls
 // FromConfig instead, and RegisterPKCS11 registers PKCS#11 manufacturer
 // names without loading anything. The loader registry of cryptoprov is
-// process-global, and so are these registrations.
+// process-global, and so are these registrations. FromConfigWith and
+// RegisterPKCS11With take a registry of the caller instead, which keeps the
+// names out of the process:
+//
+//	registry := cryptoprov.NewRegistry()
+//	crypto, err := loader.FromConfigWith(registry, cfg)
 //
 // Providers says which providers of the module the binary was built with,
 // and why one was left out, without a configuration:

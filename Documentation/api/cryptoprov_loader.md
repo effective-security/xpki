@@ -34,7 +34,12 @@ for _, p := range crypto.Providers() {
 }
 ```
 
-An application that keeps CryptoConfig in its own configuration calls FromConfig instead, and RegisterPKCS11 registers PKCS\#11 manufacturer names without loading anything. The loader registry of cryptoprov is process\-global, and so are these registrations.
+An application that keeps CryptoConfig in its own configuration calls FromConfig instead, and RegisterPKCS11 registers PKCS\#11 manufacturer names without loading anything. The loader registry of cryptoprov is process\-global, and so are these registrations. FromConfigWith and RegisterPKCS11With take a registry of the caller instead, which keeps the names out of the process:
+
+```
+registry := cryptoprov.NewRegistry()
+crypto, err := loader.FromConfigWith(registry, cfg)
+```
 
 Providers says which providers of the module the binary was built with, and why one was left out, without a configuration:
 
@@ -49,8 +54,10 @@ for _, p := range loader.Providers() {
 ## Index
 
 - [func FromConfig\(cfg \*CryptoConfig\) \(\*cryptoprov.Crypto, error\)](<#FromConfig>)
+- [func FromConfigWith\(registry \*cryptoprov.Registry, cfg \*CryptoConfig\) \(\*cryptoprov.Crypto, error\)](<#FromConfigWith>)
 - [func Load\(filename string\) \(\*cryptoprov.Crypto, error\)](<#Load>)
 - [func RegisterPKCS11\(manufacturers ...string\) error](<#RegisterPKCS11>)
+- [func RegisterPKCS11With\(registry \*cryptoprov.Registry, manufacturers ...string\) error](<#RegisterPKCS11With>)
 - [type CryptoConfig](<#CryptoConfig>)
   - [func LoadConfig\(filename string\) \(\*CryptoConfig, error\)](<#LoadConfig>)
 - [type ProviderBuild](<#ProviderBuild>)
@@ -59,7 +66,7 @@ for _, p := range loader.Providers() {
 
 
 <a name="FromConfig"></a>
-## func [FromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L104>)
+## func [FromConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L127>)
 
 ```go
 func FromConfig(cfg *CryptoConfig) (*cryptoprov.Crypto, error)
@@ -67,10 +74,19 @@ func FromConfig(cfg *CryptoConfig) (*cryptoprov.Crypto, error)
 
 FromConfig loads the providers of cfg: it registers the PKCS\#11 loader under cfg.PKCS11Manufacturers \(RegisterPKCS11\), then loads the default provider and the others with cryptoprov.Load, which closes what it has loaded when it fails. The locations of cfg are used as they are, so a relative one is relative to the working directory.
 
-The registrations are process\-global and stay when the load fails. A build that leaves a provider out \(see cryptoprov.ErrProviderExcluded\) fails here when cfg names a token of that provider.
+The registrations are process\-global and stay when the load fails; FromConfigWith keeps them in a registry of the caller. A build that leaves a provider out \(see cryptoprov.ErrProviderExcluded\) fails here when cfg names a token of that provider.
+
+<a name="FromConfigWith"></a>
+## func [FromConfigWith](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L135>)
+
+```go
+func FromConfigWith(registry *cryptoprov.Registry, cfg *CryptoConfig) (*cryptoprov.Crypto, error)
+```
+
+FromConfigWith loads the providers of cfg as FromConfig does, with the loaders of registry, and registers cfg.PKCS11Manufacturers there and not in the registry of the process. An application that reads cfg from a file calls LoadConfig first. A nil registry is an error.
 
 <a name="Load"></a>
-## func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L125>)
+## func [Load](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L163>)
 
 ```go
 func Load(filename string) (*cryptoprov.Crypto, error)
@@ -83,7 +99,7 @@ crypto, err := loader.Load("/etc/myapp/crypto.yaml")
 ```
 
 <a name="RegisterPKCS11"></a>
-## func [RegisterPKCS11](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L145>)
+## func [RegisterPKCS11](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L183>)
 
 ```go
 func RegisterPKCS11(manufacturers ...string) error
@@ -91,8 +107,17 @@ func RegisterPKCS11(manufacturers ...string) error
 
 RegisterPKCS11 registers crypto11.LoadProvider with cryptoprov.Register under each manufacturer name, so a token configuration with that Manufacturer loads a PKCS\#11 module. A name that is already registered keeps its loader, which makes the call safe to repeat and to make from several goroutines; "SoftHSM" is always registered by crypto11. An empty name, or the name of a provider of this module that is not PKCS\#11 \("AWSKMS", "GCPKMS", "inmem"\), is an error, and then no name is registered.
 
+<a name="RegisterPKCS11With"></a>
+## func [RegisterPKCS11With](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L189>)
+
+```go
+func RegisterPKCS11With(registry *cryptoprov.Registry, manufacturers ...string) error
+```
+
+RegisterPKCS11With registers the names as RegisterPKCS11 does, in registry and not in the registry of the process. A nil registry is an error.
+
 <a name="CryptoConfig"></a>
-## type [CryptoConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L42-L58>)
+## type [CryptoConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L64-L80>)
 
 CryptoConfig is the configuration of the crypto providers of an application: the token configuration files to load and the manufacturer names of the PKCS\#11 tokens among them. An application reads it with LoadConfig, or embeds it in its own configuration and calls FromConfig.
 
@@ -117,7 +142,7 @@ type CryptoConfig struct {
 ```
 
 <a name="LoadConfig"></a>
-### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L66>)
+### func [LoadConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/loader/loader.go#L88>)
 
 ```go
 func LoadConfig(filename string) (*CryptoConfig, error)

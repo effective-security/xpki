@@ -107,3 +107,34 @@ func TestLoad_SoftHSM(t *testing.T) {
 		assert.Equal(t, []string{tc.TokenLabel()}, current, manufacturer)
 	}
 }
+
+// TestFromConfigWith_SoftHSM loads the SoftHSM token under a vendor name that
+// only the registry of the test has.
+func TestFromConfigWith_SoftHSM(t *testing.T) {
+	tc, err := cryptoprov.LoadTokenConfig(testenv.RequireSoftHSM(t))
+	require.NoError(t, err)
+
+	const vendor = registryVendor + "-hsm"
+	token, err := json.Marshal(map[string]string{
+		"Manufacturer": vendor,
+		"Path":         tc.Path(),
+		"TokenSerial":  tc.TokenSerial(),
+		"TokenLabel":   tc.TokenLabel(),
+		"Pin":          tc.Pin(),
+	})
+	require.NoError(t, err)
+	cfg := &loader.CryptoConfig{
+		Default:             writeFile(t, t.TempDir(), "vendor-hsm.json", string(token)),
+		PKCS11Manufacturers: []string{vendor},
+	}
+
+	crypto, err := loader.FromConfigWith(cryptoprov.NewRegistry(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { closeProviders(t, crypto) })
+	assert.Equal(t, vendor, crypto.Default().Manufacturer())
+	assert.Equal(t, cryptoprov.ProviderTypePKCS11, crypto.Default().Type())
+
+	assert.NotContains(t, cryptoprov.Registered(), vendor)
+	_, err = cryptoprov.LoadProvider(cfg.Default)
+	assert.EqualError(t, err, "provider not registered: "+vendor)
+}
