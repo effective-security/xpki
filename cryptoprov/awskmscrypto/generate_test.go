@@ -315,7 +315,7 @@ func TestGenerateKeyAlias(t *testing.T) {
 			"plain":             "alias/plain",
 			"with space & dot.": "alias/with_space___dot_",
 			"aws/reserved":      "alias/reserved",
-			"a/b:c_d-e":         "alias/a/b:c_d-e",
+			"a/b:c_d-e":         "alias/a/b_c_d-e",
 			"":                  "alias/",
 		} {
 			assert.Equal(t, alias, awskmscrypto.AliasFromLabel(label), label)

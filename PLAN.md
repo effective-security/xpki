@@ -50,8 +50,7 @@ in FINDINGS.md:
 
 | Batch | Owner          | Findings (package portion where split) | Priority / score             | Regression risk                                                                                                                                                                                                                                                                                                                                                                                                                          | Decision |
 | ----- | -------------- | -------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-
-No findings batch is open.
+| AW1 | `awskmscrypto` | XPKI-146 | LOW, correctness | Low: compare the alias of the description after `DescribeKey`; a key that both sources return then costs one more request, which the request counts of `listkeys_test.go` show |
 
 Conventions that carry over to the next batches:
 
@@ -186,5 +185,6 @@ fake servers are in place; the design is in
 
 In CR4, the role with an external ID assumed from the identity
 of the process is the form to run first: trustyca offers it to its customers
-before an access key. A provider confined to a part of an account is not planned
-here: ROADMAP.md item 18.
+before an access key. Run one of them with `AliasPrefix` and `RequiredTags` as well
+(a provider confined to a part of an account): `ListAliases` of one key and
+`ListResourceTags` were tried with the emulator only.

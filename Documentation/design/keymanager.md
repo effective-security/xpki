@@ -373,6 +373,13 @@ valid tag value. Permissions: `kms:ListKeys`,
 `kms:DescribeKey`, `kms:ListAliases`; with `TagSearch`, `tag:GetResources`
 and `kms:TagResource`; for tags without it, `kms:ListResourceTags`.
 
+A confined provider (`AliasPrefix`, `RequiredTags`,
+[credentials.md](credentials.md#a-provider-confined-to-a-part-of-an-account)) asks
+the tagging API for the required tags as well. Without a tag or label filter, its
+source is the tagging API when it has required tags and `TagSearch`, else a
+`ListAliases` sweep for the prefix (`scope`), else `ListKeys`. Each candidate that
+passes the filter is checked before it is listed.
+
 What stays expensive: the first listing with a usage or type filter and no
 label or tag describes every key of the account once. Only an index
 outside KMS avoids that. The tagging API is that index for tagged keys; AWS

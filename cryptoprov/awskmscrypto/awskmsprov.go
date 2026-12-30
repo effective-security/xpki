@@ -56,6 +56,11 @@ const (
 	// attrMetadataCacheSize is the number of keys whose immutable metadata
 	// the provider remembers; 0 disables the cache.
 	attrMetadataCacheSize = "MetadataCacheSize"
+	// attrAliasPrefix and attrRequiredTags confine the provider to the keys
+	// with an alias that starts with the prefix, and to those with the tags,
+	// "name=value" pairs separated by requiredTagsSeparator.
+	attrAliasPrefix  = "AliasPrefix"
+	attrRequiredTags = "RequiredTags"
 
 	labelSearchIndex = "index"
 	labelSearchScan  = "scan"
@@ -68,6 +73,8 @@ const (
 	listKeysLimit    = 1000
 	listAliasesLimit = 100
 	resourcesPerPage = 100
+	// maxTagFilters is how many tag names a GetResources request can have.
+	maxTagFilters = 50
 	// describeConcurrency is how many per-key requests (DescribeKey,
 	// ListResourceTags) a listing has in flight at once by default
 	// (XPKI-032). They share the KMS request quota with the other management
@@ -275,6 +282,8 @@ type options struct {
 	labelScan           bool
 	describeConcurrency int
 	metadataCacheSize   int
+	// scope is nil for a provider that is not confined.
+	scope *scope
 }
 
 // parseOptions reads the provider settings from the token config Attributes
@@ -315,12 +324,16 @@ func parseOptions(attributes string) (*options, error) {
 			return nil, errors.Errorf("invalid %s attribute %q: expected 0 or more", attrMetadataCacheSize, v)
 		}
 	}
+	if opts.scope, err = parseScope(attributes); err != nil {
+		return nil, err
+	}
 	return opts, nil
 }
 
 // Provider implements cryptoprov.Provider and cryptoprov.KeyManager for AWS
-// KMS: the keys of one account and Region. Its methods and signers are safe for
-// concurrent use, also with Close, which stops both.
+// KMS: the keys of one account and Region, or the part of them that the
+// AliasPrefix and RequiredTags attributes select. Its methods and signers are
+// safe for concurrent use, also with Close, which stops both.
 type Provider struct {
 	tc        cryptoprov.TokenConfig
 	kmsClient KmsClient
@@ -340,6 +353,14 @@ type Provider struct {
 	// metaCache has the immutable metadata of the keys described so far;
 	// nil when the cache is disabled.
 	metaCache *metadataCache
+	// scope is the part of the account the provider is confined to, nil for
+	// the whole account.
+	scope *scope
+	// settleInterval is the wait between two looks of GenerateKey at a new
+	// key (settle).
+	settleInterval time.Duration
+	// settleTimeout ends settle.
+	settleTimeout time.Duration
 	// life is shared with the signers of the provider.
 	life *lifecycle
 }
@@ -348,7 +369,10 @@ type Provider struct {
 // and "Region=<region>", and the listing settings "TagSearch=true" (with
 // "TaggingEndpoint=<url>"), "LabelSearch=scan", "DescribeConcurrency=<n>"
 // and "MetadataCacheSize=<n>", which ListKeys describes; an invalid value
-// is an error. Credentials, the default region and retries come from the
+// is an error. "AliasPrefix=<prefix>" and "RequiredTags=<name>=<value>;..."
+// confine the provider to a part of the account: every operation, and every
+// signature of its signers, refuses a key outside it with ErrKeyOutOfScope.
+// Credentials, the default region and retries come from the
 // default AWS SDK chain, which reads AWS_ACCESS_KEY_ID,
 // AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN before the shared config, so
 // the provider does not copy them into a static provider of its own
@@ -455,6 +479,9 @@ func newProvider(tc cryptoprov.TokenConfig, client KmsClient, tagClient TaggingC
 		labelScan:           opts.labelScan,
 		describeConcurrency: opts.describeConcurrency,
 		metaCache:           newMetadataCache(opts.metadataCacheSize),
+		scope:               opts.scope,
+		settleInterval:      settleInterval,
+		settleTimeout:       settleTimeout,
 		life:                &lifecycle{},
 	}
 }
@@ -516,6 +543,13 @@ func (p *Provider) tagSearch() bool {
 // has no decrypter, so cryptoprov.KeyUsageEncrypt is a wrapped
 // cryptoprov.ErrNotSupported before any request (XPKI-031), as is a size
 // KMS does not offer.
+//
+// A confined provider puts the alias below its AliasPrefix, which leaves the
+// label as it is, and adds its RequiredTags; a tag of req with another value for
+// one of them is an error. With AliasPrefix a label is required, and a key whose
+// alias can not be created, for one because another key has it, is scheduled for
+// deletion and the error returned. The call waits a few seconds, or until ctx
+// ends, for KMS to show the alias and the tags of the new key.
 func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyRequest) (crypto.PrivateKey, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
@@ -540,6 +574,9 @@ func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyR
 	if err != nil {
 		return nil, err
 	}
+	if err := p.checkLabel(req.Label); err != nil {
+		return nil, err
+	}
 	tags, err := p.keyTags(req)
 	if err != nil {
 		return nil, err
@@ -552,19 +589,29 @@ func (p *Provider) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyR
 	return p.createSigningKey(ctx, req.Label, spec, tags)
 }
 
-// keyTags returns the tags of the key req creates: the caller's, in name
-// order, and with TagSearch the xpki tags. The label tag is left out for a
+// keyTags returns the tags of the key req creates: the caller's and those the
+// scope requires, in name order, and with TagSearch the xpki tags. The label tag is left out for a
 // label that is empty or not a valid tag value; such a key is found through
 // its alias only.
 func (p *Provider) keyTags(req *cryptoprov.GenerateKeyRequest) ([]types.Tag, error) {
-	tags := make([]types.Tag, 0, len(req.Tags)+4)
-	for _, name := range slices.Sorted(maps.Keys(req.Tags)) {
+	all := map[string]string{}
+	maps.Copy(all, req.Tags)
+	required := p.scope.requiredTags()
+	for _, name := range slices.Sorted(maps.Keys(required)) {
+		value := required[name]
+		if own, ok := all[name]; ok && own != value {
+			return nil, errors.Errorf("invalid tag %q: the %s attribute has another value", name, attrRequiredTags)
+		}
+		all[name] = value
+	}
+	tags := make([]types.Tag, 0, len(all)+4)
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		if strings.HasPrefix(name, reservedTagPrefix) {
 			return nil, errors.Errorf("invalid tag %q: the %q prefix is reserved", name, reservedTagPrefix)
 		}
 		tags = append(tags, types.Tag{
 			TagKey:   aws.String(name),
-			TagValue: aws.String(req.Tags[name]),
+			TagValue: aws.String(all[name]),
 		})
 	}
 	if !p.tagSearch() {
@@ -612,6 +659,11 @@ func validTagValue(s string) bool {
 // it, but a label filter finds it only through the xpki-label tag or with
 // LabelSearch=scan. When the public key can not be fetched, the key is
 // scheduled for deletion, so no unusable key is left behind.
+//
+// A key without its alias is outside a scope with an alias prefix: there the
+// failure is returned and the key scheduled for deletion. The alias is then
+// created last, because it stays with a key that is pending deletion and would
+// keep the label from another attempt.
 func (p *Provider) createSigningKey(ctx context.Context, label string, spec types.KeySpec, tags []types.Tag) (crypto.PrivateKey, error) {
 	input := &kms.CreateKeyInput{
 		KeySpec:     spec,
@@ -633,16 +685,23 @@ func (p *Provider) createSigningKey(ctx context.Context, label string, spec type
 	arn := aws.ToString(resp.KeyMetadata.Arn)
 	logger.KV(xlog.INFO, "arn", arn, "id", keyID, "label", label)
 
-	if label != "" {
+	aliasRequired := p.scope.hasPrefix()
+	if label != "" && !aliasRequired {
 		if _, err := p.createAlias(ctx, keyID, label); err != nil {
 			logger.KV(xlog.WARNING, "reason", "CreateAlias", "id", keyID, "err", err.Error())
 		}
 	}
 
 	signer, err := p.signer(ctx, keyID, label)
+	if err == nil && aliasRequired {
+		_, err = p.createAlias(ctx, keyID, label)
+	}
 	if err != nil {
 		p.discardKey(ctx, keyID)
 		return nil, err
+	}
+	if p.scope != nil {
+		p.settle(ctx, keyID)
 	}
 	return signer, nil
 }
@@ -665,7 +724,9 @@ func (p *Provider) discardKey(ctx context.Context, keyID string) {
 }
 
 // signer fetches the public key of keyID and returns its Signer with the
-// signing algorithms KMS reports for the key.
+// signing algorithms KMS reports for the key. The signer of a confined provider
+// checks before each signature that keyID, which is then a key id, is still in
+// the scope.
 func (p *Provider) signer(ctx context.Context, keyID, label string) (crypto.PrivateKey, error) {
 	resp, err := p.kmsClient.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(keyID)})
 	if err != nil {
@@ -675,7 +736,14 @@ func (p *Provider) signer(ctx context.Context, keyID, label string) (crypto.Priv
 	if err != nil {
 		return nil, errors.WithMessagef(err, "failed to parse public key, id=%s", keyID)
 	}
-	return newSigner(keyID, label, resp.SigningAlgorithms, pub, p.kmsClient, p.life), nil
+	s := newSigner(keyID, label, resp.SigningAlgorithms, pub, p.kmsClient, p.life)
+	if p.scope != nil {
+		s.check = func(ctx context.Context) error {
+			_, err := p.checkScope(ctx, keyID, keyID)
+			return err
+		}
+	}
+	return s, nil
 }
 
 // parsePublicKey parses the PKIX public key of a GetPublicKey response.
@@ -691,27 +759,32 @@ func parsePublicKey(resp *kms.GetPublicKeyOutput) (crypto.PublicKey, error) {
 }
 
 // aliasFromLabel builds a KMS-valid alias name ("alias/<sanitized-label>") from
-// the provided label. KMS aliases only allow [a-zA-Z0-9:/_-]; any other rune is
+// the provided label. KMS aliases only allow [a-zA-Z0-9/_-]; any other rune is
 // replaced with '_'. The reserved "alias/aws/" prefix is avoided.
 func aliasFromLabel(label string) string {
+	return aliasPrefix + strings.TrimPrefix(aliasCharacters(label), reservedAliasPrefix)
+}
+
+// aliasCharacters returns s with "_" for each character that an alias may not
+// have.
+func aliasCharacters(s string) string {
 	replace := func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
-			r == '/', r == '_', r == '-', r == ':':
+			r == '/', r == '_', r == '-':
 			return r
 		default:
 			return '_'
 		}
 	}
-	name := strings.TrimPrefix(strings.Map(replace, label), reservedAliasPrefix)
-	return aliasPrefix + name
+	return strings.Map(replace, s)
 }
 
 // createAlias creates a KMS alias for the given key using the provided label.
-// The key already exists at this point, so an alias failure is logged as a
-// warning and treated as non-fatal. It returns the alias name that was used.
+// The key already exists at this point; the caller decides whether a failure
+// matters. It returns the alias name that was used.
 func (p *Provider) createAlias(ctx context.Context, keyID, label string) (string, error) {
-	alias := aliasFromLabel(label)
+	alias := p.aliasOf(label)
 	if alias == aliasPrefix {
 		return "", errors.New("alias is empty")
 	}
@@ -740,7 +813,9 @@ func (p *Provider) IdentifyKey(_ context.Context, priv crypto.PrivateKey) (keyID
 // key must not be pending deletion: neither can sign, so no signer is
 // returned for them (XPKI-031). A disabled key gets a signer, since it can
 // be enabled again; its Sign fails until then. A key KMS does not have is a
-// wrapped cryptoprov.ErrKeyNotFound.
+// wrapped cryptoprov.ErrKeyNotFound, and one outside the scope of a confined
+// provider an ErrKeyOutOfScope. The key ID of the signer is keyID as given, or
+// the key id when the provider is confined.
 func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey, error) {
 	defer metricskey.PerfCryptoOperation.MeasureSince(time.Now(), ProviderName, "getkey")
 
@@ -754,7 +829,7 @@ func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey,
 		return nil, err
 	}
 	defer exit()
-	meta, err := p.describeKey(ctx, keyID)
+	meta, id, _, err := p.scopedKey(ctx, keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -764,12 +839,11 @@ func (p *Provider) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey,
 	if meta.KeyState == types.KeyStatePendingDeletion {
 		return nil, errors.Errorf("key %s is pending deletion", keyID)
 	}
-	return p.signer(ctx, keyID, aws.ToString(meta.Description))
+	return p.signer(ctx, id, aws.ToString(meta.Description))
 }
 
-// describeKey returns the metadata of the key keyID, a key id, ARN or alias,
-// and remembers its immutable part. A key KMS does not have is a wrapped
-// cryptoprov.ErrKeyNotFound.
+// describeKey returns the metadata of the key keyID, a key id, ARN or alias. A key
+// KMS does not have is a wrapped cryptoprov.ErrKeyNotFound.
 func (p *Provider) describeKey(ctx context.Context, keyID string) (*types.KeyMetadata, error) {
 	resp, err := p.kmsClient.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(keyID)})
 	if err != nil {
@@ -778,8 +852,12 @@ func (p *Provider) describeKey(ctx context.Context, keyID string) (*types.KeyMet
 	if resp == nil || resp.KeyMetadata == nil {
 		return nil, errors.Wrapf(errEmptyResponse, "failed to describe key, id=%s", keyID)
 	}
-	p.metaCache.put(aws.ToString(resp.KeyMetadata.KeyId), immutableOf(resp.KeyMetadata))
 	return resp.KeyMetadata, nil
+}
+
+// remember caches the immutable part of meta.
+func (p *Provider) remember(meta *types.KeyMetadata) {
+	p.metaCache.put(aws.ToString(meta.KeyId), immutableOf(meta))
 }
 
 // kmsError wraps a KMS error with a message, and marks a NotFoundException
@@ -852,7 +930,9 @@ func describedKeyInfo(meta *types.KeyMetadata) *cryptoprov.KeyInfo {
 
 // DestroyKey schedules the deletion of the key keyID with the default KMS
 // waiting period, during which the deletion can be cancelled in KMS. A key
-// KMS does not have is a wrapped cryptoprov.ErrKeyNotFound.
+// KMS does not have is a wrapped cryptoprov.ErrKeyNotFound. A confined provider
+// describes the key first (kms:DescribeKey) and refuses one outside its scope
+// with ErrKeyOutOfScope. The alias stays with the key until KMS deletes it.
 func (p *Provider) DestroyKey(ctx context.Context, keyID string) error {
 	if err := ctx.Err(); err != nil {
 		return errors.WithStack(err)
@@ -862,8 +942,14 @@ func (p *Provider) DestroyKey(ctx context.Context, keyID string) error {
 		return err
 	}
 	defer exit()
+	id := keyID
+	if p.scope != nil {
+		if _, id, _, err = p.scopedKey(ctx, keyID); err != nil {
+			return err
+		}
+	}
 	resp, err := p.kmsClient.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
-		KeyId: aws.String(keyID),
+		KeyId: aws.String(id),
 	})
 	if err != nil {
 		return kmsError(err, "failed to schedule key deletion: %s", keyID)
@@ -881,7 +967,8 @@ func (p *Provider) DestroyKey(ctx context.Context, keyID string) error {
 // fields selects. cryptoprov.KeyFieldTags adds the tags (ListResourceTags,
 // which needs kms:ListResourceTags) and cryptoprov.KeyFieldPublicKey the PEM
 // public key (GetPublicKey). A key KMS does not have is a wrapped
-// cryptoprov.ErrKeyNotFound.
+// cryptoprov.ErrKeyNotFound, and one outside the scope of a confined provider an
+// ErrKeyOutOfScope.
 func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.KeyFields) (*cryptoprov.KeyInfo, error) {
 	defer metricskey.PerfCryptoOperation.MeasureSince(time.Now(), ProviderName, "keyinfo")
 
@@ -896,19 +983,22 @@ func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.
 		return nil, err
 	}
 	defer exit()
-	meta, err := p.describeKey(ctx, keyID)
+	meta, id, tags, err := p.scopedKey(ctx, keyID)
 	if err != nil {
 		return nil, err
 	}
 	ki := describedKeyInfo(meta)
 
 	if fields.Has(cryptoprov.KeyFieldTags) {
-		if ki.Tags, err = p.resourceTags(ctx, ki.ID); err != nil {
-			return nil, err
+		if tags == nil {
+			if tags, err = p.resourceTags(ctx, ki.ID, keyID); err != nil {
+				return nil, err
+			}
 		}
+		ki.Tags = tags
 	}
 	if fields.Has(cryptoprov.KeyFieldPublicKey) {
-		resp, err := p.kmsClient.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(keyID)})
+		resp, err := p.kmsClient.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(id)})
 		if err != nil {
 			return nil, kmsError(err, "failed to get public key, id=%s", keyID)
 		}
@@ -926,17 +1016,18 @@ func (p *Provider) KeyInfo(ctx context.Context, keyID string, fields cryptoprov.
 }
 
 // resourceTags returns the tags of the key keyID, reading every page of
-// ListResourceTags. A key without tags has an empty, non-nil map.
-func (p *Provider) resourceTags(ctx context.Context, keyID string) (map[string]string, error) {
+// ListResourceTags. A key without tags has an empty, non-nil map. An error calls
+// the key name.
+func (p *Provider) resourceTags(ctx context.Context, keyID, name string) (map[string]string, error) {
 	tags := map[string]string{}
 	input := &kms.ListResourceTagsInput{KeyId: aws.String(keyID)}
 	for pageNumber := 1; ; pageNumber++ {
 		page, err := p.kmsClient.ListResourceTags(ctx, input)
 		if err != nil {
-			return nil, kmsError(err, "failed to list tags, id=%s", keyID)
+			return nil, kmsError(err, "failed to list tags, id=%s", name)
 		}
 		if page == nil {
-			return nil, errors.Wrapf(errEmptyResponse, "failed to list tags, id=%s", keyID)
+			return nil, errors.Wrapf(errEmptyResponse, "failed to list tags, id=%s", name)
 		}
 		for _, tag := range page.Tags {
 			tags[aws.ToString(tag.TagKey)] = aws.ToString(tag.TagValue)
@@ -944,22 +1035,27 @@ func (p *Provider) resourceTags(ctx context.Context, keyID string) (map[string]s
 		if !page.Truncated {
 			return tags, nil
 		}
-		if page.NextMarker == nil {
-			return nil, errors.Errorf("failed to list tags, id=%s: page %d is truncated without a marker", keyID, pageNumber)
+		if aws.ToString(page.NextMarker) == "" {
+			return nil, errors.Errorf("failed to list tags, id=%s: page %d is truncated without a marker", name, pageNumber)
 		}
 		input.Marker = page.NextMarker
 	}
 }
 
 // ExportKey returns PKCS#11 URI for specified key ID.
-// It does not return key bytes
+// It does not return key bytes. A key outside the scope of a confined provider is
+// an ErrKeyOutOfScope. The URI has keyID as given, or the key id when the provider
+// is confined: an alias in it could name another key later.
 func (p *Provider) ExportKey(ctx context.Context, keyID string) (string, []byte, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, errors.WithStack(err)
+	}
 	exit, err := p.life.enter()
 	if err != nil {
 		return "", nil, err
 	}
 	defer exit()
-	meta, err := p.describeKey(ctx, keyID)
+	meta, id, _, err := p.scopedKey(ctx, keyID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -967,7 +1063,7 @@ func (p *Provider) ExportKey(ctx context.Context, keyID string) (string, []byte,
 	uri := fmt.Sprintf("pkcs11:manufacturer=%s;model=%s;id=%s;serial=%s;type=private",
 		cryptoprov.EscapeURIValue(p.Manufacturer()),
 		cryptoprov.EscapeURIValue(p.Model()),
-		cryptoprov.EscapeURIValue(keyID),
+		cryptoprov.EscapeURIValue(id),
 		cryptoprov.EscapeURIValue(aws.ToString(meta.Arn)),
 	)
 

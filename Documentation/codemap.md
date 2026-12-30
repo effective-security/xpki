@@ -100,6 +100,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Key protection attributes (PKCS#11)        | `cryptoprov/keys.go`, `crypto11/provider.go`                                                 | `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable` in `KeyInfo.Meta`; `protectionAttributes`, `readKeyDetails`, `setMeta`                                                                                                                                                                                                       |
 | AWS KMS                                    | `cryptoprov/awskmscrypto/awskmsprov.go`, `signer.go`, `lifecycle.go` (`Close`)               | `Init`, `KmsLoader`, `KmsClientFactory`, `KmsClient`, `TaggingClientFactory`, `TaggingClient`, `NewSigner`, `Signer.SigningAlgorithms`, `Provider.GenerateKey`, `KeyInfo`, `DestroyKey`, `Close`, `ErrClosed`                                                                                                                                                                       |
 | AWS KMS listing planner                    | `cryptoprov/awskmscrypto/listkeys.go`, `metacache.go`                                        | `Provider.ListKeys`, `sources`, `listing.fetch`/`evaluate`/`resolve`, `metadataCache`, token config attributes `TagSearch`, `TaggingEndpoint`, `LabelSearch`, `DescribeConcurrency`, `MetadataCacheSize`                                                                                                                                                      |
+| AWS KMS provider confined to a part of an account | `cryptoprov/awskmscrypto/confine.go`, `name.go` (error); GCP: `cryptoprov/gcpkmscrypto/keyring_test.go` | Token config attributes `AliasPrefix`, `RequiredTags`; `ErrKeyOutOfScope`; `scope`, `parseScope`, `Provider.scopedKey`/`checkScope`/`aliasOf`/`settle`, `Signer.check`; [design/credentials.md](./design/credentials.md) |
 | GCP KMS                                    | `cryptoprov/gcpkmscrypto/gcpkmsprov.go`, `signer.go`                                         | `Init`, `KmsLoader`, `KmsClientFactory` (takes the endpoint), `KmsClient`, `KeyLabelAndID`, `NewSigner`, `Signer.Algorithm`, `Signer.SignatureAlgorithm`, `Crc32c`, `Provider.GenerateKey`, `ListKeys` (`pushdownFilter`), `KeyInfo`, `DestroyKey`, `Close`, `ErrClosed`                                                                                      |
 | In-memory keys                             | `cryptoprov/inmemcrypto/provider.go`, `concurrency_test.go`                                  | `NewProvider`, `Loader`, `ProviderName`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                   |
 | Test-provider key registry                 | `cryptoprov/testprov/provider.go`, `concurrency_test.go`                                     | `Init`, `Loader`, `Provider.GenerateKey`, `GetKey`, `ExportKey`, `ListKeys`, `KeyInfo`, `DestroyKey`                                                                                                                                                                                                                                                          |
@@ -968,15 +969,15 @@ RSA and ECDSA keys and for an extractable key made with a raw
 
 | Package        | Manufacturer | `Type`, `Region` | Key material                                        | `ExportKey` returns                | Config `Attributes`                                                                  |
 | -------------- | ------------ | ------------------------------ | --------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------ |
-| `awskmscrypto` | `AWSKMS`     | `aws`, the AWS Region of the client | KMS RSA 2048/3072/4096, P-256/384/521 and ML-DSA-44/65/87 sign keys | `pkcs11:` URI (serial = ARN)       | `Endpoint=<url>,Region=<r>` (both optional)                                          |
+| `awskmscrypto` | `AWSKMS`     | `aws`, the AWS Region of the client | KMS RSA 2048/3072/4096, P-256/384/521 and ML-DSA-44/65/87 sign keys | `pkcs11:` URI (serial = ARN)       | `Endpoint=<url>,Region=<r>`, the listing settings, `AliasPrefix=<p>`, `RequiredTags=<n>=<v>;...` (all optional) |
 | `gcpkmscrypto` | `GCPKMS`     | `gcp`, the location of the key ring | Cloud KMS HSM-level RSA 2048/3072/4096, P-256/384 and ML-DSA-44/65/87 (`PQ_SIGN_ML_DSA_*[_EXTERNAL_MU]`) signing keys | `pkcs11:` URI (`id` = `K/cryptoKeyVersions/N`, serial = 1) | `Keyring=projects/P/locations/L/keyRings/R` (required), `Endpoint=host:port` (optional) |
 | `inmemcrypto`  | `inmem`      | `inmem`, `local` | In-process RSA/ECDSA/ML-DSA                         | PKCS#1 / SEC1 / PKCS#8 PEM bytes   | none                                                                                 |
 | `testprov`     | `testprov`   | `inmem`, `local` | In-process RSA/ECDSA/ML-DSA, implements `crypto.Decrypter` | `pkcs11:` URI with `token=<label>` | none                                                                                 |
 
 Builds: `awskmscrypto` and `gcpkmscrypto` are stubs with `xpki_without_aws`
 and `xpki_without_gcp` ([Providers of a build](#providers-of-a-build)).
-In each, `name.go` (`ProviderName`, and for AWS the errors of
-`CheckRoleExternalID`) and `doc.go` are compiled in every
+In each, `name.go` (`ProviderName`, and for AWS `ErrKeyOutOfScope` and the
+errors of `CheckRoleExternalID`) and `doc.go` are compiled in every
 build, `excluded.go` is the stub (`init()` registration, a `KmsLoader` and a
 `KmsCredentialsLoader`, and for AWS a `CheckRoleExternalID`, that return
 `cryptoprov.ErrProviderExcluded`), and `excluded_test.go`
@@ -1035,7 +1036,7 @@ way). The `Region` attribute overrides the SDK region; `Endpoint` sets
 `GetKey` returns an error for a key whose usage is not `SIGN_VERIFY` or
 that is `PendingDeletion` (XPKI-031; a `Disabled` key gets a signer, since
 it can be enabled again); a label becomes the key description and,
-sanitized to `[a-zA-Z0-9:/_-]` with `aws/` stripped, its alias (an alias
+sanitized to `[a-zA-Z0-9/_-]` with `aws/` stripped, its alias (an alias
 failure is logged, not returned). A created key whose public key can not
 be fetched or parsed is scheduled for deletion (`discardKey`, best effort,
 logged) before the error is returned. `NewSigner` needs the algorithms
@@ -1102,6 +1103,24 @@ is left out and logged at WARNING; any other `ListKeys` or `DescribeKey`
 failure cancels the calls in flight and is returned wrapped (`errors.As`
 finds the `smithy.APIError`), and a truncated page without a marker is
 also an error; there is no partial result.
+AWS scope (v2.1, roadmap item 18, `confine.go`,
+[design/credentials.md](./design/credentials.md)): `AliasPrefix` and
+`RequiredTags` confine a provider (`Provider.scope`, nil for the whole account).
+`GetKey`, `KeyInfo`, `ExportKey` and `DestroyKey` go through `scopedKey`:
+`DescribeKey` of the name, `checkScope` of the ARN it returned (`ListAliases`
+of the key, `ListResourceTags`; an ARN, because a multi-Region key of another
+account can share its key id), and the next request and the URI name the key id,
+never the alias of the caller; a new operation on a key must do the same. A signer of the
+provider runs `checkScope` before each `Sign` (`Signer.check`). Nothing is
+cached, a failed check is an error, and a key outside is `ErrKeyOutOfScope`, not
+`ErrKeyNotFound`. `aliasOf` is the alias of a label, below the prefix when there is one, and every
+use of the alias of a label goes through it. With a prefix `GenerateKey` needs a label,
+creates the alias after the public key is read, and discards the key when that
+fails; `settle` waits for KMS to show the alias and the tags. `ListKeys` has the
+source `scope` (a `ListAliases` sweep for the prefix), and `listing.resolve`
+checks each candidate. `parseScope` refuses an unknown attribute when there is a
+condition. An alias target is a key id in KMS and an ARN in local-kms
+(`aliasTargetID`).
 GCP key identity (XPKI-020): a key ID is `K` or `K/cryptoKeyVersions/N`;
 `GetKey`, `KeyInfo` and `DestroyKey` use the named version. A bare
 `K` is resolved at each call from `ListCryptoKeyVersions`: `GetKey` signs
@@ -2486,7 +2505,7 @@ IP addresses and the authority key identifier serial number;
 | Fixture                                                                                          | Provided by                                    | Needed by                                                                                             |
 | ------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`) and `~/.xpki/softhsm2pqc/` (SoftHSM 2.7.0 from softhsm2pqc, `softhsm2.conf` at `testenv.SoftHSMConf`, token `xpki_unittest`, `pin.txt`) | `make hsmconfig` (`hsm-tool softhsm install`, the image of the `softhsm` service in `docker-compose.yml`) | `crypto11`, `cryptoprov` (four gated tests), `cryptoprov/loader` (`TestLoad_SoftHSM`, gated), `csr` (`csrprov_pkcs11_test.go`, gated) |
-| `local-kms` on `:14555` and `:14556`                                                             | `make start-local-kms` (`docker-compose.yml`)  | `awskmscrypto` (`Test_KmsProvider` and `TestKmsProviderMLDSA`, gated), `authority` (`TestNewRoot` only), `jwt` (`Test_SignPrivateKMS` only), `certutil` (`TestKeyInfoKMS` only, gated), `cmd/hsm-tool/cli` (`TestCsrSuite`, gated), `cryptoprov/loader` (`TestLoad_AWS`: kms1 and kms2, the listing only, gated). Each creates an ML-DSA key too, which needs local-kms 4.0 or newer (3.11.7 refused the key specs) |
+| `local-kms` on `:14555` and `:14556`                                                             | `make start-local-kms` (`docker-compose.yml`)  | `awskmscrypto` (`Test_KmsProvider`, `TestKmsProviderMLDSA` and `TestConfined_LocalKMS`, gated), `authority` (`TestNewRoot` only), `jwt` (`Test_SignPrivateKMS` only), `certutil` (`TestKeyInfoKMS` only, gated), `cmd/hsm-tool/cli` (`TestCsrSuite`, gated), `cryptoprov/loader` (`TestLoad_AWS`: kms1 and kms2, the listing only, gated). Each creates an ML-DSA key too, which needs local-kms 4.0 or newer (3.11.7 refused the key specs) |
 | `XPKI_PKCS11_V32_CONFIG=<token config>` and `KRYOPTIC_CONF` of another PKCS#11 v3.2 module with ML-DSA | `make kryoptic-config` (`scripts/config-kryoptic.sh`); opt-in | `crypto11` (`TestMLDSAOnPKCS11v32Token`, skipped unless set; `make test-kryoptic`). The same flow runs on SoftHSM in `TestMLDSAOnSoftHSM` |
 | `XPKI_LIVE_AWS_KMS_REGION` (and `XPKI_LIVE_AWS_KMS_TAGSEARCH=true`), `XPKI_LIVE_GCP_KMS_KEYRING`; real credentials | the operator; opt-in, billable keys            | `awskmscrypto`, `gcpkmscrypto` (`TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign`, skipped unless set) |
 | `AWS_ACCESS_KEY_ID` etc. dummy values                                                            | `Makefile` exports                             | AWS SDK                                                                                               |

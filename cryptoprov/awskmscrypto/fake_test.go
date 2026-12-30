@@ -13,6 +13,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,6 +51,9 @@ const (
 	deletionWindow     = 30 * 24 * time.Hour
 )
 
+// aliasPattern is the form of an alias name that CreateAlias documents.
+var aliasPattern = regexp.MustCompile(`^alias/[a-zA-Z0-9/_-]+$`)
+
 // fakeKMS is an in-memory KmsClient: it creates, lists, describes and signs
 // keys with real local key pairs the way KMS does, records its calls, and
 // lets a test replace a method or slow down and fail DescribeKey. Its
@@ -81,6 +85,12 @@ type fakeKMS struct {
 	describeDelay time.Duration
 	describeErr   func(keyID string, call int) error
 	listErr       func(page int) error
+
+	// aliasLag is how many default ListAliases calls for one key still do
+	// not see its aliases, since KMS is eventually consistent.
+	aliasLag int
+	// aliasHang makes a ListAliases call for one key wait for its context.
+	aliasHang bool
 
 	// inFlight and peak count the concurrent default DescribeKey calls.
 	inFlight atomic.Int32
@@ -313,6 +323,9 @@ func (f *fakeKMS) setState(id string, state types.KeyState) {
 // lookup resolves a key id, key ARN, alias name or alias ARN. The caller
 // holds f.mu.
 func (f *fakeKMS) lookup(keyID string) (*fakeKey, error) {
+	if strings.HasPrefix(keyID, "alias/") && len(keyID) > 256 {
+		return nil, validationError("the alias is too long")
+	}
 	id := strings.TrimPrefix(keyID, fakeArnBase+"key/")
 	if alias, ok := strings.CutPrefix(id, fakeArnBase); ok {
 		id = alias
@@ -354,7 +367,7 @@ func (f *fakeKMS) CreateAlias(_ context.Context, req *kms.CreateAliasInput, _ ..
 		return f.createAlias(req)
 	}
 	alias := aws.ToString(req.AliasName)
-	if !strings.HasPrefix(alias, "alias/") || strings.HasPrefix(alias, "alias/aws/") {
+	if !aliasPattern.MatchString(alias) || len(alias) > 256 || strings.HasPrefix(alias, "alias/aws/") {
 		return nil, &types.InvalidAliasNameException{Message: aws.String("invalid alias: " + alias)}
 	}
 	f.mu.Lock()
@@ -465,16 +478,33 @@ func listWindow(n int, limit *int32, maxLimit int, marker *string) (start, end i
 	return start, end, next, nil
 }
 
-// ListAliases lists the aliases in name order, 50 a page by default and at
-// most 100, as KMS does.
-func (f *fakeKMS) ListAliases(_ context.Context, req *kms.ListAliasesInput, _ ...func(*kms.Options)) (*kms.ListAliasesOutput, error) {
+// ListAliases lists the aliases, those of KeyId when it is set, in name
+// order, 50 a page by default and at most 100, as KMS does.
+func (f *fakeKMS) ListAliases(ctx context.Context, req *kms.ListAliasesInput, _ ...func(*kms.Options)) (*kms.ListAliasesOutput, error) {
 	f.record("ListAliases")
 	if f.listAliases != nil {
 		return f.listAliases(req)
 	}
+	if f.aliasHang && req.KeyId != nil {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	names := slices.Sorted(maps.Keys(f.aliases))
+	if req.KeyId != nil {
+		key, err := f.lookup(aws.ToString(req.KeyId))
+		if err != nil {
+			return nil, err
+		}
+		if f.aliasLag > 0 {
+			f.aliasLag--
+			names = nil
+		}
+		names = slices.DeleteFunc(names, func(name string) bool {
+			return f.aliases[name] != aws.ToString(key.meta.KeyId)
+		})
+	}
 	start, end, next, err := listWindow(len(names), req.Limit, awskmscrypto.ListAliasesLimit, req.Marker)
 	if err != nil {
 		return nil, err
@@ -560,6 +590,9 @@ func (f *fakeTagging) GetResources(_ context.Context, req *resourcegroupstagging
 	}
 	if !slices.Contains(req.ResourceTypeFilters, kmsKeyResourceType) {
 		return nil, validationError("the fake lists KMS keys only")
+	}
+	if len(req.TagFilters) > 50 {
+		return nil, validationError("more than 50 tag filters")
 	}
 
 	f.kms.mu.Lock()

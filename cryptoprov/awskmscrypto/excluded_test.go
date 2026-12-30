@@ -60,6 +60,7 @@ func TestExcluded(t *testing.T) {
 	assert.EqualError(t, err, excludedError)
 	assert.NotErrorIs(t, err, awskmscrypto.ErrRoleDenied)
 	assert.NotErrorIs(t, err, awskmscrypto.ErrExternalIDNotRequired)
+	assert.NotErrorIs(t, err, awskmscrypto.ErrKeyOutOfScope)
 
 	// as the default provider and as an additional one
 	c, err := cryptoprov.Load(kmsConfig, nil)

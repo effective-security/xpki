@@ -89,6 +89,9 @@ type fakeKMSServer struct {
 
 	calls     []string
 	createIDs []string
+	// resources are the resource names of the requests so far: the name, or
+	// the parent of a list or a create request.
+	resources []string
 	// listRequests are the ListCryptoKeys requests so far.
 	listRequests []*kmspb.ListCryptoKeysRequest
 	// versionListErrors are returned by ListCryptoKeyVersions for the key
@@ -133,9 +136,15 @@ func (s *fakeKMSServer) CreateIDs() []string {
 // algorithm, labelled label, and returns the key's resource name.
 func (s *fakeKMSServer) AddKey(t *testing.T, id string, algorithm kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm, label string) string {
 	t.Helper()
+	return s.AddKeyIn(t, testKeyring, id, algorithm, label)
+}
+
+// AddKeyIn is AddKey for the key ring keyring.
+func (s *fakeKMSServer) AddKeyIn(t *testing.T, keyring, id string, algorithm kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm, label string) string {
+	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	name := testKeyring + cryptoKeysPath + id
+	name := keyring + cryptoKeysPath + id
 	require.NotContains(t, s.keys, name)
 	s.keys[name] = &kmspb.CryptoKey{
 		Name:       name,
@@ -780,12 +789,35 @@ func (s *fakeKMSServer) DestroyCryptoKeyVersion(_ context.Context, req *kmspb.De
 	return proto.Clone(v.pb).(*kmspb.CryptoKeyVersion), nil
 }
 
+// recordResource keeps the resource name of a request before the fake handles
+// it, so that a request the fake refuses is recorded too.
+func (s *fakeKMSServer) recordResource(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	resource := ""
+	switch r := req.(type) {
+	case interface{ GetName() string }:
+		resource = r.GetName()
+	case interface{ GetParent() string }:
+		resource = r.GetParent()
+	}
+	s.mu.Lock()
+	s.resources = append(s.resources, resource)
+	s.mu.Unlock()
+	return handler(ctx, req)
+}
+
+// Resources returns the resource names of the requests so far.
+func (s *fakeKMSServer) Resources() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.resources...)
+}
+
 // startFakeKMS serves s on a loopback port and returns its address.
 func startFakeKMS(t *testing.T, s *fakeKMSServer) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	server := grpc.NewServer()
+	server := grpc.NewServer(grpc.UnaryInterceptor(s.recordResource))
 	kmspb.RegisterKeyManagementServiceServer(server, s)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)

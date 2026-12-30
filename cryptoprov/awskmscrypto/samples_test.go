@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/effective-security/xpki/v2/cryptoprov"
+	"github.com/effective-security/xpki/v2/cryptoprov/awskmscrypto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
@@ -61,4 +62,24 @@ func TestSamples_Credentials(t *testing.T) {
 		require.NoError(t, err, path)
 		assert.Equal(t, "us-west-2", p.Region(), path)
 	}
+}
+
+// TestSamples_Confined loads the configuration of the package documentation,
+// the README and the release notes.
+func TestSamples_Confined(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := cryptoprov.ParseTokenConfig("acme.json", []byte(`{
+		"Manufacturer": "AWSKMS",
+		"Model": "acme",
+		"Attributes": "Region=us-west-2,AliasPrefix=acme/,RequiredTags=org=acme;env=prod"
+	}`))
+	require.NoError(t, err)
+	client := newFakeKMS()
+	p := awskmscrypto.NewTestProvider(cfg, client)
+	_, err = p.GenerateKey(t.Context(), ecdsaRequest("ca"))
+	require.NoError(t, err)
+	info, err := p.KeyInfo(t.Context(), "alias/acme/ca", cryptoprov.KeyFieldTags)
+	require.NoError(t, err)
+	assert.Equal(t, tagsOf("acme", "prod"), info.Tags)
 }
