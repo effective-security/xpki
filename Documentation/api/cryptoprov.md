@@ -192,6 +192,7 @@ if km, ok := provider.(cryptoprov.KeyManager); ok {
   - [func \(r \*ListKeysRequest\) Validate\(\) error](<#ListKeysRequest.Validate>)
 - [type ListKeysResponse](<#ListKeysResponse>)
   - [func PageKeys\(req \*ListKeysRequest, keys \[\]KeyInfo\) \(\*ListKeysResponse, error\)](<#PageKeys>)
+- [type PKCS11Error](<#PKCS11Error>)
 - [type PageCursor](<#PageCursor>)
   - [func ParsePageToken\(req \*ListKeysRequest\) \(PageCursor, error\)](<#ParsePageToken>)
 - [type PrivateKeyURI](<#PrivateKeyURI>)
@@ -1408,6 +1409,33 @@ func PageKeys(req *ListKeysRequest, keys []KeyInfo) (*ListKeysResponse, error)
 
 PageKeys answers req from keys, the complete list of a provider that holds its keys in memory, in a stable order: it validates the request, skips the candidates the page token has passed, applies the filter and returns at most a page with the token of the next one. Every key must have the groups the filter reads; the keys are returned as they are, whatever req.Fields selects. The token is an offset in keys, so a key added or removed between two pages can be repeated or missed.
 
+<a name="PKCS11Error"></a>
+## type [PKCS11Error](<https://github.com/effective-security/xpki/blob/main/cryptoprov/errors.go#L45-L53>)
+
+PKCS11Error is an error with the answer of a PKCS\#11 module. errors.As finds it in an error of a PKCS\#11 provider and its signers, and a caller needs neither cgo nor the provider to look for it:
+
+```
+var refusal cryptoprov.PKCS11Error
+if errors.As(err, &refusal) && refusal.PKCS11Name() == "CKR_PIN_LOCKED" {
+	// lasts until somebody unlocks the PIN
+}
+```
+
+Which codes are a refusal that lasts, and which are a failure that may pass, is for the caller to decide. An error that is not an answer of the module, such as ErrKeyNotFound or the end of a context, has none.
+
+```go
+type PKCS11Error interface {
+
+    // PKCS11Code returns the CK_RV value, such as 0xA4.
+    PKCS11Code() uint
+    // PKCS11Name returns the CKR_ name of the code, such as CKR_PIN_LOCKED. A
+    // code without a known name, as one that a vendor defines, is returned in
+    // hexadecimal, such as 0x80000001.
+    PKCS11Name() string
+    // contains filtered or unexported methods
+}
+```
+
 <a name="PageCursor"></a>
 ## type [PageCursor](<https://github.com/effective-security/xpki/blob/main/cryptoprov/keys.go#L433-L443>)
 
@@ -1709,7 +1737,7 @@ A provider that is not a TokenManager, such as a KMS or the in\-memory provider,
 A provider that is not a KeyManager is a wrapped ErrNotSupported. When no token matches, the error is ErrTokenNotFound \(errors.Is\) and names the selector. ctx bounds the listing of the tokens.
 
 <a name="TokenConfig"></a>
-## type [TokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L25-L47>)
+## type [TokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L24-L46>)
 
 TokenConfig holds PKCS\#11 configuration information.
 
@@ -1752,10 +1780,10 @@ func LoadTokenConfig(filename string) (TokenConfig, error)
 
 LoadTokenConfig loads a token configuration from a file: JSON, TOML or YAML by its extension, as configloader.Unmarshal selects it \(.json, .toml, any other is YAML\). TOML has the keys of YAML. The location "" or "inmem" is the in\-memory provider and no file.
 
-The PIN is read from a file when it has the prefix "file:"; a relative name is looked for in the working directory, then in the directory of filename. Nothing else is expanded: "$", "env://" or "secret://" in a value is the value itself.
+The PIN is read from a file when it has the prefix "file:"; a relative name is looked for in the working directory, then in the directory of filename. Nothing else is expanded: "$", "env://" or "secret://" in a value is the value itself. The name of a PIN file is not logged, and the error for one that can not be read names filename and not the PIN file.
 
 <a name="ParseTokenConfig"></a>
-### func [ParseTokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L170>)
+### func [ParseTokenConfig](<https://github.com/effective-security/xpki/blob/main/cryptoprov/config.go#L154>)
 
 ```go
 func ParseTokenConfig(name string, data []byte) (TokenConfig, error)

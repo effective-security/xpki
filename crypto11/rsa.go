@@ -113,7 +113,7 @@ func (lib *PKCS11Lib) GenerateRSAKeyPairOnSession(
 	}
 	defer lib.exit()
 	k, err := lib.generateRSAKeyPairOnSession(session, slot, id, label, bits, usage)
-	return k, unwrapNoRetry(err)
+	return k, moduleAnswer(unwrapNoRetry(err))
 }
 
 func (lib *PKCS11Lib) generateRSAKeyPairOnSession(

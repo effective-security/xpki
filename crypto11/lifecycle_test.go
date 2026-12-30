@@ -278,6 +278,7 @@ func TestLifecycleChild(t *testing.T) {
 
 	_, err = Init(&badTokenConfig{TokenConfig: cfg, pin: "wrong-pin"})
 	require.ErrorIs(t, err, pkcs11.Error(pkcs11.CKR_PIN_INCORRECT))
+	assertModuleAnswer(t, err, pkcs11.CKR_PIN_INCORRECT, "CKR_PIN_INCORRECT")
 	assert.Contains(t, err.Error(), "login into PKCS#11 token")
 	assertFinalized(t, path)
 

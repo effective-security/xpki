@@ -25,7 +25,8 @@ func (lib *PKCS11Lib) TokensInfo() ([]*SlotTokenInfo, error) {
 		return nil, err
 	}
 	defer lib.exit()
-	return slotTokens(lib.Ctx)
+	tokens, err := slotTokens(lib.Ctx)
+	return tokens, moduleAnswer(err)
 }
 
 // slotTokens returns the tokens of the slots of the module ctx that have a
@@ -95,6 +96,7 @@ func tokenInfos(list []*SlotTokenInfo, current *uint) []cryptoprov.TokenInfo {
 // is checked before the module is loaded; a PKCS#11 call that has started
 // is not interrupted.
 func ListModuleTokens(ctx context.Context, path string) (_ []cryptoprov.TokenInfo, err error) {
+	defer func() { err = moduleAnswer(err) }()
 	if err := ctx.Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}

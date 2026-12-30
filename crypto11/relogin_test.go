@@ -553,7 +553,7 @@ func TestWithSession_NoRetryAfterCommit(t *testing.T) {
 	assert.ErrorIs(t, err, errNotLoggedIn)
 	var nr *noRetryError
 	assert.False(t, errors.As(err, &nr), "the marker is removed")
-	assert.Equal(t, errNotLoggedIn, err)
+	assert.EqualError(t, err, errNotLoggedIn.Error())
 	assert.Equal(t, 1, calls)
 	assert.Equal(t, 0, f.loginCount())
 	assert.Nil(t, noRetry(nil))

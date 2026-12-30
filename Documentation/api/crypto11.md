@@ -185,7 +185,7 @@ var ObjectClassNames = map[uint]string{
 ```
 
 <a name="ConvertToPublic"></a>
-## func [ConvertToPublic](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L172>)
+## func [ConvertToPublic](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L173>)
 
 ```go
 func ConvertToPublic(priv crypto.PrivateKey) (crypto.PublicKey, error)
@@ -203,7 +203,7 @@ func ExcludedReason() string
 ExcludedReason returns why the build left the PKCS\#11 provider out: "build tag xpki\_without\_pkcs11", or "built without cgo" when only cgo is missing. It is empty in a build that has the provider. It is the reason that the error of LoadProvider gives in such a build, for an application that shows what its build has before it loads a configuration.
 
 <a name="ListModuleTokens"></a>
-## func [ListModuleTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/util.go#L97>)
+## func [ListModuleTokens](<https://github.com/effective-security/xpki/blob/main/crypto11/util.go#L98>)
 
 ```go
 func ListModuleTokens(ctx context.Context, path string) (_ []cryptoprov.TokenInfo, err error)
@@ -232,7 +232,7 @@ func UlongToBytes(n uint) []byte
 UlongToBytes encodes n as a native CK\_ULONG attribute value \(host byte order, ulongSize bytes\). Where CK\_ULONG is 32 bits, only the low 32 bits of n are kept.
 
 <a name="KeyIdentifier"></a>
-## type [KeyIdentifier](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L254-L257>)
+## type [KeyIdentifier](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L255-L258>)
 
 KeyIdentifier interface provides key ID and label
 
@@ -285,7 +285,7 @@ type PKCS11Lib struct {
 ```
 
 <a name="ConfigureFromFile"></a>
-### func [ConfigureFromFile](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L159>)
+### func [ConfigureFromFile](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L160>)
 
 ```go
 func ConfigureFromFile(configLocation string, opts ...Option) (*PKCS11Lib, error)
@@ -334,7 +334,7 @@ func (lib *PKCS11Lib) DestroyKey(ctx context.Context, keyID string) error
 DestroyKey destroys the private and the public key objects with CKA\_ID keyID on the token lib is logged in to. One missing half is tolerated; a key with neither is a wrapped cryptoprov.ErrKeyNotFound. The private key of a token that is logged out is invisible, not missing: nothing is destroyed then before another login \(XPKI\-144\). ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.ExportKey"></a>
-### func \(\*PKCS11Lib\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L222>)
+### func \(\*PKCS11Lib\) [ExportKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L223>)
 
 ```go
 func (lib *PKCS11Lib) ExportKey(ctx context.Context, keyID string) (string, []byte, error)
@@ -437,7 +437,7 @@ The key will have a random ID.
 Only a limited set of named elliptic curves are supported. The underlying PKCS\#11 implementation may impose further restrictions.
 
 <a name="PKCS11Lib.GenerateKey"></a>
-### func \(\*PKCS11Lib\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L328>)
+### func \(\*PKCS11Lib\) [GenerateKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L329>)
 
 ```go
 func (lib *PKCS11Lib) GenerateKey(ctx context.Context, req *cryptoprov.GenerateKeyRequest) (crypto.PrivateKey, error)
@@ -514,7 +514,7 @@ The key will have a random ID.
 RSA private keys are generated with both sign and decrypt permissions, and a public exponent of 65537.
 
 <a name="PKCS11Lib.GetKey"></a>
-### func \(\*PKCS11Lib\) [GetKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L196>)
+### func \(\*PKCS11Lib\) [GetKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L197>)
 
 ```go
 func (lib *PKCS11Lib) GetKey(ctx context.Context, keyID string) (crypto.PrivateKey, error)
@@ -534,7 +534,7 @@ Identify returns the ID and label for a PKCS\#11 object.
 Either of these values may be used to retrieve the key for later use. The object's Handle is used as given; IdentifyKey, given a private key of this package, also recovers from a handle invalidated by a logout. ctx bounds the wait for a session.
 
 <a name="PKCS11Lib.IdentifyKey"></a>
-### func \(\*PKCS11Lib\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L386>)
+### func \(\*PKCS11Lib\) [IdentifyKey](<https://github.com/effective-security/xpki/blob/main/crypto11/keys.go#L387>)
 
 ```go
 func (lib *PKCS11Lib) IdentifyKey(ctx context.Context, priv crypto.PrivateKey) (keyID, label string, err error)
@@ -968,7 +968,7 @@ type TokenConfig interface {
 ```
 
 <a name="LoadTokenConfig"></a>
-### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L173>)
+### func [LoadTokenConfig](<https://github.com/effective-security/xpki/blob/main/crypto11/config.go#L174>)
 
 ```go
 func LoadTokenConfig(filename string) (TokenConfig, error)

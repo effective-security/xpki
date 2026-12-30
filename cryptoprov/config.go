@@ -8,7 +8,6 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/x/configloader"
-	"github.com/effective-security/xlog"
 	"github.com/effective-security/xpki/v2/internal/configfile"
 )
 
@@ -105,7 +104,8 @@ func (c *tokenConfig) Attributes() string {
 // The PIN is read from a file when it has the prefix "file:"; a relative name
 // is looked for in the working directory, then in the directory of
 // filename. Nothing else is expanded: "$", "env://" or "secret://" in a value
-// is the value itself.
+// is the value itself. The name of a PIN file is not logged, and the error
+// for one that can not be read names filename and not the PIN file.
 func LoadTokenConfig(filename string) (TokenConfig, error) {
 	if filename == "" || filename == "inmem" {
 		return &tokenConfig{Man: "inmem"}, nil
@@ -130,23 +130,7 @@ func LoadTokenConfig(filename string) (TokenConfig, error) {
 
 	pin := tokenConfig.Pin()
 	if pinfile, ok := strings.CutPrefix(pin, pinFilePrefix); ok {
-		// try to resolve pin file
-		cwd, _ := os.Getwd()
-		folders := []string{
-			"",
-			cwd,
-			filepath.Dir(filename),
-		}
-
-		for _, folder := range folders {
-			if resolved, err := resolve(pinfile, folder); err == nil {
-				pinfile = resolved
-				break
-			}
-			logger.KV(xlog.WARNING, "reason", "resolve", "pinfile", pinfile, "basedir", folder)
-		}
-
-		pb, err := os.ReadFile(pinfile)
+		pb, err := readPINFile(pinfile, filepath.Dir(filename))
 		if err != nil {
 			return nil, errors.WithMessagef(err, "unable to load PIN for configuration: %s", filename)
 		}
@@ -181,19 +165,25 @@ func ParseTokenConfig(name string, data []byte) (TokenConfig, error) {
 	return cfg, nil
 }
 
-// resolve returns absolute file name relative to baseDir,
-// or NewNotFound error.
-func resolve(file string, baseDir string) (resolved string, err error) {
-	if file == "" {
-		return file, nil
+// readPINFile returns the content of the PIN file with the given name: a
+// relative one is looked for in the working directory, then in configDir. The
+// name can tell where a secret of the deployment is, so it is not logged and
+// not in the error, which has only the cause.
+func readPINFile(name, configDir string) ([]byte, error) {
+	relative := name != "" && !filepath.IsAbs(name)
+	if relative {
+		// as Join does below: "missing/../pin" is the same file in both folders
+		name = filepath.Clean(name)
 	}
-	if filepath.IsAbs(file) {
-		resolved = file
-	} else if baseDir != "" {
-		resolved = filepath.Join(baseDir, file)
+	data, err := os.ReadFile(name)
+	if relative && errors.Is(err, fs.ErrNotExist) {
+		data, err = os.ReadFile(filepath.Join(configDir, name))
 	}
-	if _, err := os.Stat(resolved); os.IsNotExist(err) {
-		return resolved, errors.WithMessagef(err, "not found: %v", resolved)
+	if pathErr := new(fs.PathError); errors.As(err, &pathErr) {
+		err = pathErr.Err
 	}
-	return resolved, nil
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return data, nil
 }
