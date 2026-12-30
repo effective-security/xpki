@@ -2,7 +2,11 @@
 
 package awskmscrypto
 
-import "github.com/effective-security/xpki/v2/cryptoprov"
+import (
+	"time"
+
+	"github.com/effective-security/xpki/v2/cryptoprov"
+)
 
 // Package constants exposed to the black-box tests.
 const (
@@ -37,6 +41,18 @@ func NewTaggingTestProvider(tc cryptoprov.TokenConfig, client KmsClient, tagClie
 // in flight at once.
 func SetDescribeConcurrency(p *Provider, n int) {
 	p.describeConcurrency = n
+}
+
+// SetSettleInterval sets how long GenerateKey of a confined provider waits
+// before it looks at a new key again.
+func SetSettleInterval(p *Provider, d time.Duration) {
+	p.settleInterval = d
+}
+
+// SetSettleTimeout sets how long GenerateKey of a confined provider looks at a
+// new key at most.
+func SetSettleTimeout(p *Provider, d time.Duration) {
+	p.settleTimeout = d
 }
 
 // MetadataCacheLen returns the number of keys in the immutable metadata

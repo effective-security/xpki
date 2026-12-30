@@ -3,7 +3,9 @@
 package awskmscrypto
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,6 +39,9 @@ const (
 	// sourceLabelTags is GetResources on the xpki-label tag. It follows an
 	// alias source and adds the keys whose alias could not be created.
 	sourceLabelTags = "labeltags"
+	// sourceScope is a ListAliases sweep for the alias prefix that confines the
+	// provider.
+	sourceScope = "scope"
 )
 
 // candidate is a key a source returned, with what is known about it so far.
@@ -45,7 +50,7 @@ type candidate struct {
 	index int
 	id    string
 	arn   string
-	// alias is the alias sourceAliases found the key through.
+	// alias is the alias sourceAliases or sourceScope found the key through.
 	alias string
 	// tags are the tags of the key; nil until they are known.
 	tags map[string]string
@@ -104,6 +109,30 @@ func keyIDFromArn(arn string) string {
 	return id
 }
 
+// isAlias reports whether a key can have alias, which starts with "alias/": a
+// label can give an alias that is empty or too long, and KMS refuses a request
+// that names one.
+func isAlias(alias string) bool {
+	return alias != aliasPrefix && len(alias) <= maxAliasLength
+}
+
+// aliasTargetID returns the id of the key that a listed alias points at, or "".
+// KMS names it by its id and local-kms by its ARN.
+func aliasTargetID(entry *types.AliasListEntry) string {
+	target := aws.ToString(entry.TargetKeyId)
+	return cmp.Or(keyIDFromArn(target), target)
+}
+
+// aliasTargetArn returns the ARN of the key id that a listed alias points at, or
+// "" when the alias has none: the key is in the account and Region of the alias.
+func aliasTargetArn(entry *types.AliasListEntry, id string) string {
+	base, _, ok := strings.Cut(aws.ToString(entry.AliasArn), ":"+aliasPrefix)
+	if !ok {
+		return ""
+	}
+	return base + keyArnResource + id
+}
+
 // listing is one ListKeys call.
 type listing struct {
 	p      *Provider
@@ -142,6 +171,10 @@ func (p *Provider) sources(f *cryptoprov.KeyFilter) []string {
 			return []string{first, sourceLabelTags}
 		}
 		return []string{first}
+	case len(p.scope.requiredTags()) > 0 && p.tagSearch():
+		return []string{sourceTags}
+	case p.scope.hasPrefix():
+		return []string{sourceScope}
 	default:
 		return []string{sourceKeys}
 	}
@@ -183,6 +216,12 @@ func (p *Provider) sources(f *cryptoprov.KeyFilter) []string {
 // caller may not describe (AccessDeniedException), or that is gone, is not
 // listed and is logged. Keys pending deletion are listed unless
 // req.Filter.States excludes them.
+//
+// A confined provider lists the keys of its scope only. The tagging API is
+// asked for the required tags as well, and without a tag or label filter it, or
+// a ListAliases sweep for the alias prefix, is the source instead of ListKeys.
+// Each key that is returned then costs one ListAliases with AliasPrefix, and one
+// ListResourceTags with RequiredTags when the source did not return its tags.
 func (p *Provider) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error) {
 	defer metricskey.PerfCryptoOperation.MeasureSince(time.Now(), ProviderName, "listkeys")
 
@@ -269,38 +308,50 @@ func (p *Provider) ListKeys(ctx context.Context, req *cryptoprov.ListKeysRequest
 func (l *listing) fetch(ctx context.Context, marker string) (*candidatePage, error) {
 	switch l.source {
 	case sourceTags:
-		filters := make([]tagtypes.TagFilter, 0, len(l.req.Filter.Tags))
-		for name, value := range l.req.Filter.Tags {
-			filters = append(filters, tagtypes.TagFilter{
-				Key:    aws.String(name),
-				Values: []string{value},
-			})
+		// evaluate drops the keys when the filter and the scope want
+		// different values of a tag
+		tags := maps.Clone(l.req.Filter.Tags)
+		if tags == nil {
+			tags = map[string]string{}
 		}
-		slices.SortFunc(filters, func(a, b tagtypes.TagFilter) int {
-			return strings.Compare(aws.ToString(a.Key), aws.ToString(b.Key))
-		})
-		return l.fetchResources(ctx, marker, filters)
+		maps.Copy(tags, l.p.scope.requiredTags())
+		return l.fetchResources(ctx, marker, tagFilters(tags))
 	case sourceLabelTags:
 		filter := tagtypes.TagFilter{Key: aws.String(tagLabel)}
 		if l.req.Filter.Label != "" {
 			filter.Values = []string{l.req.Filter.Label}
 		}
-		return l.fetchResources(ctx, marker, []tagtypes.TagFilter{filter})
+		return l.fetchResources(ctx, marker, append([]tagtypes.TagFilter{filter}, tagFilters(l.p.scope.requiredTags())...))
 	case sourceAlias:
 		return l.fetchAlias(ctx)
 	case sourceAliases:
-		return l.fetchAliases(ctx, marker)
+		return l.fetchAliases(ctx, marker, l.p.aliasOf(l.req.Filter.LabelPrefix))
+	case sourceScope:
+		return l.fetchAliases(ctx, marker, l.p.scope.aliasPrefix)
 	default:
 		return l.fetchKeys(ctx, marker)
 	}
 }
 
-// fetchKeys returns a ListKeys page. Without a filter every candidate is
-// returned, so the page is as long as the caller's; with one it is the KMS
-// maximum, always the same, so that a page token can point into it.
+// tagFilters returns the filters for the keys that have every tag of tags, in
+// name order.
+func tagFilters(tags map[string]string) []tagtypes.TagFilter {
+	filters := make([]tagtypes.TagFilter, 0, len(tags))
+	for _, name := range slices.Sorted(maps.Keys(tags)) {
+		filters = append(filters, tagtypes.TagFilter{
+			Key:    aws.String(name),
+			Values: []string{tags[name]},
+		})
+	}
+	return filters
+}
+
+// fetchKeys returns a ListKeys page. Without a filter and a scope every
+// candidate is returned, so the page is as long as the caller's; with one it is
+// the KMS maximum, always the same, so that a page token can point into it.
 func (l *listing) fetchKeys(ctx context.Context, marker string) (*candidatePage, error) {
 	limit := listKeysLimit
-	if l.req.Filter.IsZero() {
+	if l.req.Filter.IsZero() && l.p.scope == nil {
 		limit = l.limit
 	}
 	input := &kms.ListKeysInput{
@@ -334,12 +385,13 @@ func (l *listing) fetchKeys(ctx context.Context, marker string) (*candidatePage,
 }
 
 // fetchResources returns a GetResources page of the KMS keys that pass the
-// tag filters; each candidate has its tags.
+// tag filters; each candidate has its tags. The API takes maxTagFilters filters:
+// evaluate checks every tag, so the page only has more candidates without the rest.
 func (l *listing) fetchResources(ctx context.Context, marker string, filters []tagtypes.TagFilter) (*candidatePage, error) {
 	input := &resourcegroupstaggingapi.GetResourcesInput{
 		ResourceTypeFilters: []string{kmsKeyResourceType},
 		ResourcesPerPage:    aws.Int32(resourcesPerPage),
-		TagFilters:          filters,
+		TagFilters:          filters[:min(len(filters), maxTagFilters)],
 	}
 	if marker != "" {
 		input.PaginationToken = aws.String(marker)
@@ -378,8 +430,8 @@ func (l *listing) fetchResources(ctx context.Context, marker string, filters []t
 // there is one the caller may describe.
 func (l *listing) fetchAlias(ctx context.Context) (*candidatePage, error) {
 	page := &candidatePage{}
-	alias := aliasFromLabel(l.req.Filter.Label)
-	if alias == aliasPrefix {
+	alias := l.p.aliasOf(l.req.Filter.Label)
+	if !isAlias(alias) {
 		return page, nil
 	}
 	meta, err := l.p.describeKey(ctx, alias)
@@ -393,6 +445,7 @@ func (l *listing) fetchAlias(ctx context.Context) (*candidatePage, error) {
 		}
 		return nil, err
 	}
+	l.p.remember(meta)
 	page.items = append(page.items, &candidate{
 		id:   aws.ToString(meta.KeyId),
 		arn:  aws.ToString(meta.Arn),
@@ -403,8 +456,8 @@ func (l *listing) fetchAlias(ctx context.Context) (*candidatePage, error) {
 }
 
 // fetchAliases returns the keys a ListAliases page points at through an
-// alias that starts with the alias of the label prefix.
-func (l *listing) fetchAliases(ctx context.Context, marker string) (*candidatePage, error) {
+// alias that starts with prefix.
+func (l *listing) fetchAliases(ctx context.Context, marker, prefix string) (*candidatePage, error) {
 	input := &kms.ListAliasesInput{
 		Limit: aws.Int32(listAliasesLimit),
 	}
@@ -419,15 +472,15 @@ func (l *listing) fetchAliases(ctx context.Context, marker string) (*candidatePa
 		return nil, errors.Wrap(errEmptyResponse, "failed to list aliases")
 	}
 	page := &candidatePage{}
-	prefix := aliasFromLabel(l.req.Filter.LabelPrefix)
 	for _, entry := range out.Aliases {
 		name := aws.ToString(entry.AliasName)
-		target := aws.ToString(entry.TargetKeyId)
+		target := aliasTargetID(&entry)
 		if target == "" || !strings.HasPrefix(name, prefix) {
 			continue
 		}
 		page.items = append(page.items, &candidate{
 			id:    target,
+			arn:   aliasTargetArn(&entry, target),
 			alias: name,
 		})
 	}
@@ -466,7 +519,7 @@ func (l *listing) evaluate(ctx context.Context, cands []*candidate) (keys []cryp
 		if c.imm == nil {
 			c.imm = l.p.metaCache.get(c.id)
 		}
-		if c.tags != nil && !tagsMatch(f.Tags, c.tags) {
+		if c.tags != nil && (!tagsMatch(f.Tags, c.tags) || !tagsMatch(l.p.scope.requiredTags(), c.tags)) {
 			continue
 		}
 		if l.source == sourceLabelTags && !labelMatches(f, c.tags[tagLabel]) {
@@ -517,7 +570,7 @@ func (l *listing) evaluate(ctx context.Context, cands []*candidate) (keys []cryp
 			}
 			// a key is listed through the alias its label gives it, so one
 			// with several matching aliases is listed once
-			if l.source == sourceAliases && aliasFromLabel(ki.Label) != c.alias {
+			if l.source == sourceAliases && l.p.aliasOf(ki.Label) != c.alias {
 				continue
 			}
 			keys = append(keys, *ki)
@@ -564,8 +617,8 @@ func (l *listing) filterBySpec(ctx context.Context, chunk []*candidate) ([]*cand
 func (l *listing) resolve(ctx context.Context, c *candidate) error {
 	if l.source == sourceLabelTags {
 		// the alias source of this listing returned the key its alias
-		// points at
-		target, err := l.aliasTarget(ctx, aliasFromLabel(c.tags[tagLabel]))
+		// points at; the tag can differ from the label (XPKI-146)
+		target, err := l.aliasTarget(ctx, l.p.aliasOf(c.tags[tagLabel]))
 		if err != nil {
 			return err
 		}
@@ -580,18 +633,39 @@ func (l *listing) resolve(ctx context.Context, c *candidate) error {
 			return err
 		}
 	}
-	if c.tags == nil && l.wantTags {
-		tags, err := l.p.resourceTags(ctx, c.id)
+	required := l.p.scope.requiredTags()
+	if c.tags == nil && (l.wantTags || len(required) > 0) {
+		tags, err := l.p.resourceTags(ctx, c.id, c.id)
 		if err != nil {
-			if !isAccessDenied(err) && !errors.Is(err, cryptoprov.ErrKeyNotFound) {
-				return err
-			}
-			logger.KV(xlog.WARNING, "reason", "ListResourceTags", "id", c.id, "err", err.Error())
-			c.skip = true
-			return nil
+			return c.skipUnreadable("ListResourceTags", err)
 		}
 		c.tags = tags
 	}
+	if !tagsMatch(required, c.tags) {
+		c.skip = true
+		return nil
+	}
+	if l.p.scope.hasPrefix() {
+		alias, err := l.p.scopeAlias(ctx, c.id, c.id)
+		if err != nil {
+			return c.skipUnreadable("ListAliases", err)
+		}
+		// the sweep finds a key once for each of its aliases of the prefix; it
+		// is listed for the first one
+		c.skip = alias == "" || (l.source == sourceScope && alias != c.alias)
+	}
+	return nil
+}
+
+// skipUnreadable skips and logs c when err, of the request that reason names,
+// says that the caller may not read it or that it is gone, and returns any other
+// err.
+func (c *candidate) skipUnreadable(reason string, err error) error {
+	if !isAccessDenied(err) && !errors.Is(err, cryptoprov.ErrKeyNotFound) {
+		return err
+	}
+	logger.KV(xlog.WARNING, "reason", reason, "id", c.id, "err", err.Error())
+	c.skip = true
 	return nil
 }
 
@@ -639,7 +713,7 @@ func (l *listing) describe(ctx context.Context, c *candidate) error {
 // aliasTarget returns the id of the key alias points at, or "" when there
 // is none the caller may describe. A listing asks once per alias.
 func (l *listing) aliasTarget(ctx context.Context, alias string) (string, error) {
-	if alias == aliasPrefix {
+	if !isAlias(alias) {
 		return "", nil
 	}
 	l.aliasMu.Lock()
@@ -652,6 +726,7 @@ func (l *listing) aliasTarget(ctx context.Context, alias string) (string, error)
 	meta, err := l.p.describeKey(ctx, alias)
 	switch {
 	case err == nil:
+		l.p.remember(meta)
 		target = aws.ToString(meta.KeyId)
 	case errors.Is(err, cryptoprov.ErrKeyNotFound), isAccessDenied(err):
 	default:

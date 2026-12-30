@@ -9,7 +9,7 @@ fixed, remove it from this file and `PLAN.md`, and summarize it in the
 release notes of the next version (`Documentation/RELEASE_NOTES_<version>.md`).
 A finding spanning several packages stays here until every portion is fixed.
 IDs are never reused; gaps are fixed or removed findings. The next free ID is
-**XPKI-146**. Findings fixed in v1.0 are listed in
+**XPKI-147**. Findings fixed in v1.0 are listed in
 [`Documentation/RELEASE_NOTES_1.0.md`](Documentation/RELEASE_NOTES_1.0.md);
 their full records are in git history. XPKI-126 became roadmap item 11, done in v2.0
 ([`Documentation/RELEASE_NOTES_2.0.md`](Documentation/RELEASE_NOTES_2.0.md)), and XPKI-127 and
@@ -42,8 +42,7 @@ symbol name is the stable reference.
 
 | ID       | Package        | Location                          | Title                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Severity    | Status |
 | -------- | -------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ |
-
-No finding is open.
+| XPKI-146 | `awskmscrypto` | `listkeys.go`, `listing.resolve` | With `TagSearch`, a listing by `LabelPrefix` has a key twice when its `xpki-label` tag was changed to another label with the prefix. `labeltags` leaves out the key that the alias source returned by the alias of the tag, and not by the alias of the description, which is the label. The description is read after that, for a filter on the label always. Found by the review of roadmap item 18; also in v2.0. | LOW, correctness | Open |
 
 Every finding of the 2026-09-20 audit (XPKI-001..125) is
 fixed and summarized in

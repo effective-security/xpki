@@ -9,6 +9,8 @@ loads a KMS provider with the credentials of a customer (see
 [KMS providers with credentials of their own](#kms-providers-with-credentials-of-their-own)),
 keeps the providers of several customers apart (see
 [Providers of several customers](#providers-of-several-customers)),
+confines an AWS KMS provider to a part of an account (see
+[An AWS KMS provider confined to a part of an account](#an-aws-kms-provider-confined-to-a-part-of-an-account)),
 tells an error of a sign request from a failure of the issuer (see
 [Errors of a sign request](#errors-of-a-sign-request)),
 sends a failed OAuth2 code exchange once (see
@@ -235,6 +237,47 @@ that a key URI names (roadmap item 16, asked for by trustyca; the reasons are in
   `"a "` found the provider with the model `"a"`, or none. `Crypto` now removes
   them too: `ByManufacturer` finds the provider by both names, and two providers
   whose names differ only in the padding are `ErrDuplicateProvider`.
+
+### An AWS KMS provider confined to a part of an account
+
+An application that keeps the keys of several customers in one AWS account can
+confine the provider of each to its keys (roadmap item 18, asked for by trustyca).
+Two new attributes of an `AWSKMS` token configuration do it, together or alone:
+
+```json
+{
+  "Manufacturer": "AWSKMS",
+  "Model": "acme",
+  "Attributes": "Region=us-west-2,AliasPrefix=acme/,RequiredTags=org=acme;env=prod"
+}
+```
+
+- `GenerateKey` gives a new key the alias `alias/acme/<label>` and the tags. The
+  label itself does not change.
+- `GetKey`, `KeyInfo`, `ExportKey`, `DestroyKey` and each signature refuse a key of
+  the account without an alias of the prefix or without one of the tags, named by
+  its ID, its ARN or an alias, with the new `awskmscrypto.ErrKeyOutOfScope`. It is
+  not `cryptoprov.ErrKeyNotFound`. `ListKeys` does not list such a key.
+- The provider asks KMS for the aliases and the tags of the key each time. A
+  signature costs one more request for each of the two attributes.
+- With `AliasPrefix` a key needs a label, and `GenerateKey` fails when another key
+  has the alias of the label; without the attribute it logs that and returns a key
+  without an alias.
+
+This guards against a defect of the application. The policies of the account stay
+the boundary: see
+[the design](design/credentials.md#a-provider-confined-to-a-part-of-an-account) for the
+limits and the permissions.
+
+A Google Cloud provider is confined to its key ring already, and a new test checks
+that no key ID leaves it.
+
+For every AWS provider: `ExportKey` makes no request when its context has ended, and
+an answer of `ListResourceTags` that is truncated with an empty marker is an error;
+it was read again without end. A `:` in a label is `_` in the alias of the key: AWS
+has no `:` in an alias, so a key with such a label had no alias, and a listing by
+the label did not find it. A label too long for an alias is no error of a listing
+any more, nor is a filter with more than 50 tags with `TagSearch`.
 
 ### For a key management application
 
@@ -764,7 +807,10 @@ a release candidate: move the pin to 4.0.0 when it is released.
 ## Client changes
 
 - An application that uses the providers of this module changes nothing, unless one
-  of the next eight points is about it.
+  of the next nine points is about it.
+- **An application that keeps the keys of several customers in one AWS account** can
+  set `AliasPrefix` and `RequiredTags` for the provider of each. Keys that exist
+  need the alias and the tags first.
 - **A profile with `allowed_names`** refuses a request with a common name that does
   not match, wherever it is in the subject. Certificates that were issued before may
   have such a name next to the last one; look for them when the profile is for
@@ -979,6 +1025,22 @@ of the package functions pass without a change.
 registry has.
 
 Not run: an application that uses a registry of its own.
+
+### An AWS KMS provider confined to a part of an account
+
+Run on 2026-12-30 on linux/amd64 with Go 1.27.5: `make lint`, `make test-tags` and
+`make covtest` (95.0% of 12154 statements) pass, and `cryptoprov` with its providers passes under the race
+detector. On the fake KMS, a key with another prefix or other tags is refused by each
+operation, named by its ID, its ARN and its alias, and is in no listing; an alias that
+moves after the check does not carry a request with it; a check that fails refuses
+the key; and the conformance suite passes on confined providers. On `local-kms`, two
+confined providers of one account do not reach the key of the other. For Google
+Cloud, the resource name of every request for 34 key IDs is checked on the fake
+server.
+
+Not run: real AWS KMS. How long it takes to show a new alias, and which error it
+returns for the aliases of a key of another account, are taken from its documentation;
+any error refuses the key.
 
 ### Common names, the name of a PIN file, and the answer of a PKCS#11 module
 

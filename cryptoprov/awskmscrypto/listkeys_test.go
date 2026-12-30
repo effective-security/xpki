@@ -1226,6 +1226,25 @@ func TestConformance(t *testing.T) {
 			})
 		})
 	}
+	for _, attributes := range []string{
+		acmePrefix,
+		"RequiredTags=org=acme",
+		acmePrefix + ",RequiredTags=org=acme,TagSearch=true",
+	} {
+		t.Run("confined/"+attributes, func(t *testing.T) {
+			t.Parallel()
+			provtest.Run(t, provtest.Config{
+				New: func(t *testing.T) cryptoprov.Provider {
+					client := newFakeKMS()
+					addScopedKey(t, client, "ca", tagsOf("globex", "prod"), "alias/globex/ca")
+					return confinedProvider(t, client, attributes)
+				},
+				Type:  cryptoprov.ProviderTypeAWS,
+				Tags:  true,
+				MLDSA: true,
+			})
+		})
+	}
 	t.Run("scan", func(t *testing.T) {
 		t.Parallel()
 		provtest.Run(t, provtest.Config{

@@ -86,6 +86,12 @@ its alias, and `DescribeConcurrency` and `MetadataCacheSize` bound the
 requests and the memory of a listing; see the package documentation of
 `awskmscrypto`.
 
+`AliasPrefix=acme/` and `RequiredTags=org=acme;env=prod` confine the provider to
+the keys with an alias below the prefix and with these tags: `GenerateKey` sets
+them, and every other operation and every signature refuses another key of the
+account with `awskmscrypto.ErrKeyOutOfScope`. See
+[`Documentation/design/credentials.md`](Documentation/design/credentials.md#a-provider-confined-to-a-part-of-an-account).
+
 Google Cloud KMS (`gcpkmscrypto`, manufacturer `GCPKMS`); `Keyring` is required:
 
 ```json

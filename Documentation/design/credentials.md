@@ -175,6 +175,91 @@ can not set up the trust.
   have a password. JSON and YAML have the secrets, because the application stores
   them.
 
+## A provider confined to a part of an account
+
+Roadmap item 18, v2.1. An application can keep the keys of several customers in
+one account of its own, with an identity for each customer. The policies of the
+account keep the customers apart; a provider that refuses the keys of another
+customer is a second check, for the day a policy is too wide.
+
+**Google Cloud** has a place for this, the key ring. The `Keyring` attribute is
+required, every request names a resource below it, and a key ID can not leave it:
+`keyIDVersion` accepts one name and a version number, so an ID with a `/` or a
+full resource name is refused. `TestKeyID_StaysInKeyRing` checks the resource name
+of every request for IDs that try.
+
+**AWS** has no such place, so `awskmscrypto` takes two attributes
+(`confine.go`). A key is in the scope of the provider when KMS says that it has
+
+- an alias that starts with `alias/` and the `AliasPrefix`, and
+- every tag of `RequiredTags`, with its value.
+
+| Operation                         | What a confined provider does                                                                 |
+| --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GenerateKey`                     | Creates the key with the tags and gives it the alias `alias/<prefix><label>`; the label stays the description |
+| `GetKey`, `KeyInfo`, `ExportKey`, `DestroyKey` | `DescribeKey` of the name, then the check of the key id it returned, then the request for that id |
+| Each signature                    | The check, then `Sign`                                                                        |
+| `ListKeys`                        | The keys that pass the check                                                                  |
+
+- **The key is checked, not its name.** A caller names a key by its id, its ARN or
+  an alias. The aliases and the tags are read for the key that `DescribeKey`
+  returned, and the request that follows, the signer and the URI of `ExportKey` name
+  its key id: an alias can be moved to another key at any time.
+- **A key of another account is outside.** `DescribeKey` answers for one whose policy
+  allows it. The check names the key by its ARN, since a copy of a multi-Region key
+  in this account has the same key id, and KMS lists aliases and tags of the own
+  account only.
+- **Each operation checks.** Nothing is cached, so a key that loses its alias or a
+  tag is refused at the next signature. That costs one `ListAliases` with a
+  prefix and one `ListResourceTags` with tags (more for a key with several pages),
+  which count against the request quotas of the account. A key that signs often
+  needs that rate, or a provider without the attributes behind a check of the
+  application.
+- **It fails closed.** A request of the check that fails, is denied or is empty
+  is an error of the operation; the identity needs `kms:DescribeKey`,
+  `kms:ListAliases` and `kms:ListResourceTags`. A listing leaves out a key whose
+  aliases or tags it may not read, and logs it.
+- **A key outside the scope is `ErrKeyOutOfScope`, not `ErrKeyNotFound`.** Code that
+  destroys a key takes "not found" for "already destroyed". The error calls the key
+  what the caller called it, and does not say which aliases or tags it has. That the
+  key exists is not hidden, and the text of an error of KMS itself may name it.
+- **A mistake in the attributes does not widen the scope.** An empty condition is
+  an error of `Init`, and with a condition so is an attribute that is unknown,
+  repeated or without a value, for one the second tag after a comma instead of a
+  semicolon. The
+  prefix must end with a separator, since `org-1` would have the keys of `org-10`.
+  Letters, digits, `/`, `_` and `-` are all KMS allows in an
+  alias. What `Init` can not see is a configuration whose only condition is misspelled:
+  unknown attributes were always ignored. An application that writes the
+  configuration tests that a key of another customer is refused.
+- **An alias is part of a key with a prefix.** Without it the provider would
+  refuse its own key, so a label is required and a failed `CreateAlias` discards the
+  key. An alias has one key: a second `GenerateKey` with a label, or with one that
+  gives the same alias (`a b` and `a_b`), fails. The alias stays with a destroyed
+  key until KMS deletes it, after the waiting period. The alias is created after the
+  public key is read, so that a failure there does not take the label. An alias that
+  is too long for KMS (256 characters with `alias/`) is refused before the key is
+  created.
+- **KMS is eventually consistent.** `GenerateKey` waits, up to about five seconds,
+  until KMS shows the alias and the tags of the new key, so that its first
+  signature is not refused. A key that is not seen by then is returned and logged:
+  KMS confirmed both, and the signer checks for itself.
+
+The limits:
+
+- The check is made by the process that holds the credentials. It guards against
+  a defect, such as a key ID of the wrong customer, and not against whoever has the
+  process or its credentials. The rights in the account stay the boundary: give
+  each customer a role whose policy names its tags (`aws:ResourceTag`).
+- Whoever may create an alias or tag a key can put it in a scope. The identity
+  that signs should have neither `kms:CreateAlias`, `kms:UpdateAlias` nor
+  `kms:TagResource` for existing keys; let another identity make the keys.
+- A key can have an alias of two prefixes, and is then in both scopes. A tag has
+  one value, so `RequiredTags` tells two customers apart where a prefix can not.
+- A signer of `awskmscrypto.NewSigner` belongs to no provider and is not checked.
+- With `TagSearch`, a listing takes the tags from the tagging API, which can be
+  behind KMS for a short time. A listed key is checked again when it is used.
+
 ## What the application must do
 
 - Protect the stored form of `Credentials`, for example with `dataprotection`.

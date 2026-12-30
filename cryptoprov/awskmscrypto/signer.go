@@ -62,13 +62,17 @@ type Signer struct {
 	kmsClient         KmsClient
 	// life is that of the provider, nil for a signer of NewSigner.
 	life *lifecycle
+	// check refuses a key that is not in the scope of the provider; nil for a
+	// provider that is not confined and for a signer of NewSigner.
+	check func(ctx context.Context) error
 }
 
 // NewSigner creates a signer for the KMS key keyID. signingAlgorithms are
 // the algorithms KMS reports for the key (KeyMetadata.SigningAlgorithms or
 // GetPublicKeyOutput.SigningAlgorithms); Sign accepts only those, so a key
 // without any, such as an ENCRYPT_DECRYPT key, can not sign. The signer belongs
-// to no provider, so no Provider.Close stops it.
+// to no provider, so no Provider.Close stops it and no scope of a provider
+// confines it.
 func NewSigner(keyID string, label string, signingAlgorithms []types.SigningAlgorithmSpec, publicKey crypto.PublicKey, kmsClient KmsClient) crypto.Signer {
 	return newSigner(keyID, label, signingAlgorithms, publicKey, kmsClient, nil)
 }
@@ -135,7 +139,10 @@ func (s *Signer) Sign(rand io.Reader, digest []byte, opts crypto.SignerOpts) (si
 
 // SignContext is Sign with the KMS request bounded by ctx
 // (cryptoprov.ContextSigner); invalid options still fail before any RPC. After
-// Close of the provider that returned the signer, it returns ErrClosed.
+// Close of the provider that returned the signer, it returns ErrClosed. The
+// signer of a confined provider reads the aliases and the tags of the key, as the
+// provider's attributes need, before each signature, and returns ErrKeyOutOfScope
+// when the key has left the scope.
 func (s *Signer) SignContext(ctx context.Context, _ io.Reader, digest []byte, opts crypto.SignerOpts) (signature []byte, err error) {
 	defer metricskey.PerfCryptoOperation.MeasureSince(time.Now(), ProviderName, "sign")
 
@@ -151,6 +158,11 @@ func (s *Signer) SignContext(ctx context.Context, _ io.Reader, digest []byte, op
 		return nil, err
 	}
 	defer exit()
+	if s.check != nil {
+		if err = s.check(ctx); err != nil {
+			return nil, ctxError(ctx, err)
+		}
+	}
 	resp, err := s.kmsClient.Sign(ctx, req)
 	if err != nil {
 		return nil, ctxError(ctx, errors.WithMessage(err, "unable to sign"))

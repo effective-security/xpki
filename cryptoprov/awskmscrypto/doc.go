@@ -22,7 +22,9 @@
 //   - DescribeConcurrency=<n> is the number of per-key requests a listing
 //     has in flight at once (1 to 64, default 8);
 //   - MetadataCacheSize=<n> is the number of keys whose immutable metadata
-//     the provider remembers (default 50000, 0 disables).
+//     the provider remembers (default 50000, 0 disables);
+//   - AliasPrefix=<prefix> and RequiredTags=<name>=<value>;<name>=<value>
+//     confine the provider to a part of the account, as described below.
 //
 // ListKeys needs kms:ListKeys, kms:DescribeKey and kms:ListAliases, and
 // kms:ListResourceTags when it reads tags without TagSearch. KMS has no
@@ -70,6 +72,38 @@
 // Provider.Close stops the provider and the signers it returned: they refuse new
 // operations with ErrClosed, and do not assume the role again.
 //
+// # A provider confined to a part of an account
+//
+// A provider reaches every key that its credentials may use. With AliasPrefix it
+// has only the keys with an alias that starts with the prefix, and with
+// RequiredTags only those with every one of the tags; with both, a key needs both:
+//
+//	cfg, err := cryptoprov.ParseTokenConfig("acme.json", []byte(`{
+//		"Manufacturer": "AWSKMS",
+//		"Model": "acme",
+//		"Attributes": "Region=us-west-2,AliasPrefix=acme/,RequiredTags=org=acme;env=prod"
+//	}`))
+//	if err != nil {
+//		return err
+//	}
+//	provider, err := awskmscrypto.Init(cfg)
+//
+// GenerateKey sets the alias, "alias/acme/<label>", and the tags. GetKey, KeyInfo,
+// ExportKey, DestroyKey and each signature refuse another key of the account with
+// ErrKeyOutOfScope, whether it is named by its id, its ARN or an alias, and
+// ListKeys does not list it. The provider reads the aliases (kms:ListAliases) and
+// the tags (kms:ListResourceTags) of the key from KMS for each of these calls, one
+// request for each attribute, and caches neither.
+//
+// The prefix is given without "alias/" and ends with "/", "_" or "-". An
+// empty condition is an error of Init, as is, with a condition, an attribute that
+// is not in the list above, is set twice or has no value. A name that is misspelled when it is the only
+// condition is ignored, as any unknown attribute of a provider without a
+// condition is.
+//
+// The check guards against a defect of the application, not against someone who
+// has its credentials: the policies of the account are the boundary.
+//
 // # Builds without AWS KMS
 //
 // The build tag xpki_without_aws replaces the package with a stub that does
@@ -77,8 +111,9 @@
 //
 //	go build -tags xpki_without_aws ./...
 //
-// The stub has ProviderName, ExcludedReason, KmsLoader, KmsCredentialsLoader and
-// CheckRoleExternalID with its two errors, and nothing else. The loader stays
+// The stub has ProviderName, ExcludedReason, ErrKeyOutOfScope, KmsLoader,
+// KmsCredentialsLoader and CheckRoleExternalID with its two errors, and nothing
+// else. The loader stays
 // registered, so loading an "AWSKMS" token config fails with an error that is
 // cryptoprov.ErrProviderExcluded and names the tag, and ExcludedReason returns
 // the same reason, which is empty in a build that has the provider. Code that uses any other name of this package does not
