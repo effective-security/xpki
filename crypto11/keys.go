@@ -114,7 +114,8 @@ func (lib *PKCS11Lib) FindKeyPairOnSession(session pkcs11.SessionHandle, slot ui
 		return nil, err
 	}
 	defer lib.exit()
-	return lib.findKeyPairOnSession(session, slot, keyID, label)
+	k, err := lib.findKeyPairOnSession(session, slot, keyID, label)
+	return k, moduleAnswer(err)
 }
 
 func (lib *PKCS11Lib) findKeyPairOnSession(session pkcs11.SessionHandle, slot uint, keyID, label string) (crypto.PrivateKey, error) {

@@ -70,6 +70,7 @@ consumers. Nothing in the library imports `cmd/`.
 | ------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Provider interfaces                        | `cryptoprov/provider.go`                                                                     | `Provider` (`Manufacturer`, `Model`, `Type`, `Region`), `KeyGenerator` (`GenerateKey`, `GetKey`, `IdentifyKey`, `ExportKey`), `KeyManager` (`ListKeys`, `KeyInfo`, `DestroyKey`), `TokenManager` (`ListTokens`, `Token`); every method takes `ctx`                                                                                                                                                        |
 | Key management types, listing helpers      | `cryptoprov/keys.go`, `cryptoprov/errors.go`                                                 | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter` (`Match`, `Fields`), `ListKeysRequest`/`Response`, `GenerateKeyRequest` (`Validate`), `AllKeys`, `PageKeys`, `PageCursor`, `NewPageToken`, `ParsePageToken`, `ECDSACurve`, `ParseKeyUsage`, `ParseKeyState`, `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken`, `MarkError` |
+| Answer of a PKCS#11 module in an error     | `cryptoprov/errors.go`, `crypto11/errors.go` | `PKCS11Error` (`PKCS11Code`, `PKCS11Name`; found by `errors.As`, needs no cgo), `moduleAnswer` |
 | Page tokens                                | `internal/pagetoken/pagetoken.go`                                                            | `Encode`, `Decode`, `Binding`, `ErrInvalid`, `MaxTokenSize`                                                                                                                                                                                                                                                                                                   |
 | Context on the signing path                | `cryptoprov/sign.go`, `internal/signctx/signctx.go`                                          | `ContextSigner` (`SignContext`), `ContextDecrypter` (`DecryptContext`), `SignContext`, `DecryptContext`, `BindContext` (for `x509`/`ocsp` calls); `signctx.Sign`, `Decrypt`, `Bind` for `certutil`                                                                                                                                                         |
 | Provider conformance suite                 | `internal/provtest/testsuite.go`                                                             | `Run`, `Config`; run by `inmemcrypto` (through `internal/provtest`), `testprov`, `crypto11`, `awskmscrypto`, `gcpkmscrypto`                                                                                                                                                                                                                                   |
@@ -114,6 +115,7 @@ consumers. Nothing in the library imports `cmd/`.
 | CA issuer registry                         | `authority/authority.go`                                                                     | `NewAuthority(ctx, …)`, `GetIssuerBy{Label,Profile,KeyID,KeyHash,NameHash}`                                                                                                                                                                                                                                                                                   |
 | Preview of a certificate, not signed       | `authority/preview.go` | `Issuer.Preview`, `PreviewRoot` |
 | Check a certificate, then sign that one    | `authority/prepare.go` | `Issuer.Prepare`, `PreparedCertificate`, `MaxPreparedAge`, `ErrPreparedExpired`, `ErrPreparedSigned` |
+| Common names of a certificate, `allowed_names` | `authority/issuer.go`, `authority/config.go` | `subjectCommonNames`, `CertProfile.AllowedNames` |
 | Error of a request or of the issuer        | `csr/errors.go`, `authority/request_error.go` | `csr.ErrInvalidRequest`, `invalidRequest`, `refused`, `notRequested`, `createError`, `extensionError`; `CertProfile.DisplayName` |
 | Issuer construction / signing              | `authority/issuer.go`                                                                        | `NewIssuer(ctx, …)`, `NewIssuerWithBundles(ctx, …)`, `CreateIssuer`, `Issuer.Sign(ctx, …)`, `SignProof(ctx, …)`, `VerifyProof`                                                                                                                                                                                                                                              |
 | OCSP signing, delegated responder          | `authority/ocsp.go`                                                                          | `SignOCSP(ctx, …)`, `OCSPSignRequest`, `CreateDelegatedOCSPSigner(ctx)`, `OCSPReasonStringToCode`, `validateDelegatedOCSPKey`                                                                                                                                                                                                                                          |
@@ -183,7 +185,7 @@ parsing, TLS key-pair loading and AES-GCM helpers.
 | `provider.go` | Interfaces (`Provider`, `KeyGenerator`, `KeyManager`, `TokenManager`), `ProviderType` and its constants, `RegionLocal`, `Crypto` (`New`, `Add`, `ByManufacturer`, `Providers`, `Default`; `AddWithID`, `ByID`, `IDs`, `Remove`), `ErrNilProvider`, `ErrDuplicateProvider`, `ErrProviderNotFound`, `ErrProviderMismatch`, `isNil` (nil or typed nil) |
 | `tokens.go`   | `TokenSelector` (serial and label, both when both are set; empty is the current token), `SelectTokens` (a non-`TokenManager` is one current token), `SelectedToken`, `ErrTokenNotFound` (marked on the error that names the selector) |
 | `keys.go`     | `KeyInfo`, `TokenInfo`, `KeyUsage`, `KeyState`, `KeyFields`, `KeyFilter`, `ListKeysRequest`/`ListKeysResponse`, `GenerateKeyRequest`, `PageCursor` with `NewPageToken`/`ParsePageToken`, `PageKeys`, `AllKeys`, `ECDSACurve`, the `KeyInfo.Meta` names `MetaExtractable`, `MetaSensitive`, `MetaAlwaysSensitive`, `MetaNeverExtractable`, the sentinels `ErrKeyNotFound`, `ErrNotSupported`, `ErrInvalidPageToken` |
-| `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity                                                                                                                                                                                                                                      |
+| `errors.go`   | `MarkError`: a backend error with a sentinel as a second identity; `PKCS11Error`: the answer of a PKCS#11 module, without cgo                                                                                                                                                                                                                                      |
 | `registry.go` | `Registry`: the loaders by manufacturer name, both maps under one `sync.RWMutex`, not held while a loader runs; `NewRegistry` (a copy of the registry of the process), the zero value is empty |
 | `loader.go`   | `processRegistry`, which these functions work on: `Register` (a taken name is a wrapped `ErrDuplicateProvider`, a nil loader an error), `Unregister`, `Registered`, `LoadProvider`, `LoadProviderFromConfig` (no file; a nil or typed nil config is an error), `RegisterWithCredentials` and `LoadProviderWithCredentials` (`Unregister` removes both loaders), `Load` (closes loaded providers on error); `ErrProviderExcluded`, the cause of a stub loader's error                                                          |
 | `credentials.go` | `Credentials`, `AWSCredentials`, `GCPCredentials` (`Validate`; `String`/`Format` redact, JSON and YAML do not), `ErrInvalidCredentials` |
@@ -281,6 +283,9 @@ TokenLabel, Pin, Attributes`; YAML and TOML keys are
   missing key. A provider that keeps the backend error uses `MarkError`, which
   satisfies the standard `errors.Is` (a `cockroachdb/errors.Mark` does not)
   while `errors.As` still finds the service error.
+- The answer of a PKCS#11 module is a `PKCS11Error` in the chain: the code and
+  its `CKR_` name. The interface is here so that a caller compiles without cgo.
+  `crypto11` implements it; no other provider does.
 - ML-DSA signer contract (D4, `MLDSASignerOptions`): every ML-DSA signer of
   the module signs the **message** with nil options, a zero `HashFunc`
   (`x509.CreateCertificate` passes `crypto.Hash(0)`) or `*mldsa.Options`
@@ -356,6 +361,8 @@ TokenLabel, Pin, Attributes`; YAML and TOML keys are
   It closes the providers it already loaded (those with `Close() error`)
   when it returns an error.
 - `file:` PIN content has trailing `\r`/`\n` stripped; other whitespace is part of the PIN.
+  The name of the file is never logged and in no error (`readPINFile` drops the
+  `*fs.PathError` and keeps its cause): the error names the token configuration.
 - `ParsePrivateKeyDER` accepts PKCS#8 (RSA, ECDSA, Ed25519, ML-DSA in the
   RFC 9881 seed form only; the seed-and-expanded form fails with the x509
   error), PKCS#1 and SEC1; the parse error from each attempt is preserved
@@ -486,7 +493,9 @@ management types without a provider: usage and state parsing, the field
 mask, `KeyFilter.Match`/`Fields`, request validation, `PageKeys` and its
 tokens, `AllKeys` over a paged fake (empty middle page, a token that does not
 advance, an error after a page, cancellation), `GenerateKeyRequest.Validate`
-and `MarkError` with both `errors.Is`. `testdata/`
+and `MarkError` with both `errors.Is`. `errors_test.go` finds a `PKCS11Error`
+without a provider, and `config_pin_test.go` checks that the name of a PIN file is
+not logged and in no error (not parallel: global log formatter). `testdata/`
 holds `inmem_testprov.{json,yaml}`, `inmem_pin.txt`, `test-{cert,key}.pem`.
 
 ## Package cryptoprov/loader
@@ -671,6 +680,7 @@ C toolchain (cgo) and dlopens the module named in the config. A build with
 | `config.go`                               | `TokenConfig`, `Init` (module ref, `selectToken` by every configured serial/label, login session, unwind on error), `Option`/`WithMaxSessions`, `ConfigureFromFile`, `LoadTokenConfig`                                                                                                                                                                         |
 | `module.go`                               | Process-wide module registry matched by loader handle, else `moduleID`, with the logins to its tokens: `openModule`, `module.release` (last ref finalizes and unloads)                                                                                                                                                                                                                        |
 | `module_dl_unix.go`, `module_dl_other.go` | `loadedHandle` (cgo `dlopen`/`dlclose`, `-ldl` on Linux); 0 on non-unix                                                                                                                                                                                                                                                                                        |
+| `errors.go`                               | `moduleAnswer`: marks an error that wraps a `pkcs11.Error` as a `cryptoprov.PKCS11Error`. `withSessionCtx` does it for every operation in a session; `Init`, `Close`, `NewSession`, `TokensInfo`, `ListModuleTokens`, the listing and the `*OnSession` methods call it themselves, and so does a new exported operation that uses `Ctx` directly |
 | `sessions.go`                             | `sessionPool` (bounded per slot), `withSession`, `withSessionCtx` (the borrow waits no longer than its context), `NewSession`, lifecycle guard (`acquirePool`/`enter`/`exit`), `sessionOps` test seam                                                                                                                                                          |
 | `provider.go`                             | `cryptoprov` glue: `init()` registration, `LoadProvider`, `Type` (`pkcs11`) and `Region` (`local`); the `KeyManager` (`ListKeys`, `KeyInfo`, `DestroyKey`) and `TokenManager` (`ListTokens`, `Token` returning a per-slot `tokenKeyManager`); `keySearch`/`newKeySearch` (filter to search template), `findObjectsWindow`, `keyInfoOfObject`, `readKeyDetails` (with `protectionAttributes` into `KeyInfo.Meta`), `setMeta`, the `keyAttributesRead` test hook        |
 | `keys.go`                                 | `findKey`, `FindKeyPair*`, `ConvertToPublic`, `GenerateKey`, `GetKey`, `ExportKey`, `IdentifyKey`, `Identify`, `keyError` (marks `cryptoprov.ErrKeyNotFound`)                                                                                                                                                                                                  |
@@ -908,7 +918,9 @@ Close waiting/wakeups, concurrent pool creation vs Close) and
 `relogin_test.go` (retry bounds, one re-login under concurrency, sticky PIN
 errors, stale idle sessions, handle refresh, Close during a re-login)
 through the `sessionOps` seam (`open`/`close`/`login`/`state`/`find`/`attributes`, with
-`fakeSessions` counters, gates and `logout()`), config/DSA tests,
+`fakeSessions` counters, gates and `logout()`), `errors_test.go` (the
+`cryptoprov.PKCS11Error` of each operation; `TestModuleAnswer_OnToken` has a key
+of a session with `CKA_DESTROYABLE` false on SoftHSM), config/DSA tests,
 `TestKeySignContext_BoundsTheWait` (`provider_test.go`: `SignContext` of
 every key type and RSA `DecryptContext` give up at the session limit when
 their context ends);
@@ -1669,6 +1681,10 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
   (`cryptoprov.BindContext`), `SignProof` uses `cryptoprov.SignContext`, and
   `SignOCSP` passes it to `certutil.CreateOCSPResponse`; it bounds the wait
   for a delegated responder renewal, not the renewal (see above).
+- `AllowedNames` is matched against every common name of the final subject, after
+  `csr.PopulateName` (`subjectCommonNames`): `pkix.Name.CommonName` has only the
+  last one, and all of `Subject.Names` is signed. One that is not a string is
+  refused; a subject without a common name passes.
 - Profiles must be `Validate()`d before use (compiles regexes; `LoadConfig` does).
 - `Copy()` methods are shallow for `*CertProfile`.
 - Metrics: `metricskey.PerfCAOperation`, `PerfCASignRequest`.
@@ -1715,7 +1731,8 @@ allow-list/omit matrix, issuer-generated CRL DP), extension precedence, and
 `allowed_profiles` named/wildcard × nil/empty/populated matrix.
 `config_formats_test.go` loads one configuration as JSON, YAML and TOML, checks
 the `.toml` fixtures against the `.yaml` ones, and covers `ParseConfig` with and
-without an expander. `preview_test.go` compares previews with what `Sign` and
+without an expander. `allowed_names_test.go` has subjects with several common
+names, for `Sign`, `Preview` and `Prepare`. `preview_test.go` compares previews with what `Sign` and
 `NewRoot` issue, with a signer that fails the test when it signs.
 `prepare_test.go` compares the bytes that are signed with those that were
 prepared, with a changed request, simultaneous calls, a failed signature, and

@@ -71,6 +71,7 @@ type TokenConfig interface {
 // PKCS11Lib that uses it and shared by later ones. On error Init releases
 // everything it acquired. Call Close to release the returned PKCS11Lib.
 func Init(config TokenConfig, opts ...Option) (_ *PKCS11Lib, err error) {
+	defer func() { err = moduleAnswer(err) }()
 	o := options{
 		maxSessions: DefaultMaxSessions,
 	}

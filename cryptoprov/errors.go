@@ -29,3 +29,25 @@ func MarkError(err, sentinel error) error {
 		sentinel: sentinel,
 	}
 }
+
+// PKCS11Error is an error with the answer of a PKCS#11 module. errors.As finds
+// it in an error of a PKCS#11 provider and its signers, and a caller needs
+// neither cgo nor the provider to look for it:
+//
+//	var refusal cryptoprov.PKCS11Error
+//	if errors.As(err, &refusal) && refusal.PKCS11Name() == "CKR_PIN_LOCKED" {
+//		// lasts until somebody unlocks the PIN
+//	}
+//
+// Which codes are a refusal that lasts, and which are a failure that may pass,
+// is for the caller to decide. An error that is not an answer of the module,
+// such as ErrKeyNotFound or the end of a context, has none.
+type PKCS11Error interface {
+	error
+	// PKCS11Code returns the CK_RV value, such as 0xA4.
+	PKCS11Code() uint
+	// PKCS11Name returns the CKR_ name of the code, such as CKR_PIN_LOCKED. A
+	// code without a known name, as one that a vendor defines, is returned in
+	// hexadecimal, such as 0x80000001.
+	PKCS11Name() string
+}

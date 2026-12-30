@@ -379,7 +379,7 @@ func (lib *PKCS11Lib) NewSession(slot uint) (pkcs11.SessionHandle, error) {
 
 	session, err := lib.Ctx.OpenSession(slot, sessionFlags)
 	if err != nil {
-		return 0, errors.WithStack(err)
+		return 0, moduleAnswer(errors.WithStack(err))
 	}
 	return session, nil
 }
@@ -419,8 +419,11 @@ func (lib *PKCS11Lib) withSession(slot uint, f func(session pkcs11.SessionHandle
 
 // withSessionCtx is withSession with the caller's context, which bounds the
 // wait for a session and is checked before each run of f. PKCS#11 calls
-// cannot be cancelled, so a run of f that has started is not interrupted.
-func (lib *PKCS11Lib) withSessionCtx(ctx context.Context, slot uint, f func(session pkcs11.SessionHandle) error) error {
+// cannot be cancelled, so a run of f that has started is not interrupted. Its
+// error is a cryptoprov.PKCS11Error when the module gave an answer
+// (moduleAnswer).
+func (lib *PKCS11Lib) withSessionCtx(ctx context.Context, slot uint, f func(session pkcs11.SessionHandle) error) (err error) {
+	defer func() { err = moduleAnswer(err) }()
 	pool, err := lib.acquirePool(slot)
 	if err != nil {
 		return err

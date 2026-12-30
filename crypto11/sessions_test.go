@@ -419,7 +419,8 @@ func TestWithSession_Disposal(t *testing.T) {
 			if tc.err == nil {
 				require.NoError(t, err)
 			} else {
-				assert.Equal(t, tc.err, err)
+				assert.ErrorIs(t, err, tc.err)
+				assert.EqualError(t, err, tc.err.Error())
 			}
 			assert.Equal(t, tc.discard, sessionUnusable(err))
 

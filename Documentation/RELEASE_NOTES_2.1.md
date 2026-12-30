@@ -468,6 +468,47 @@ This is `effective-security/x` v1.1, which `authority.LoadConfig`, `jwt` and
 same code. `loader.LoadConfig` and `csr.DecodeProfile` stay strict. The
 extension is matched regardless of case everywhere.
 
+### `allowed_names` and a subject with several common names
+
+`AllowedNames` of a profile was compared with one common name. A subject may have
+several, of which `crypto/x509` reports the last one while all of them are signed: a
+CSR with `a.bad.example` and then `a.good.example` passed `^.*\.good\.example$`,
+and the certificate had both. `Issuer.Sign`, `Prepare` and `Preview` now match
+every common name of the subject that is signed, and refuse the request
+(`csr.ErrInvalidRequest`) when one does not match. An empty common name is
+refused too, unless the expression matches it. A common name that is not a string, such as an ASN.1 INTEGER,
+was not compared at all and is refused too. A subject without a common name is
+allowed, as before.
+
+### The name of a PIN file is not logged
+
+`cryptoprov.LoadTokenConfig` logged a WARNING with the name of a `file:` PIN for each
+folder that did not have it, also when the next one did, and the error of a file that
+could not be read had the name too. The name can tell where a secret of the
+deployment is. Nothing is logged now, and the error has the name of the token
+configuration and the cause, such as `no such file or directory`. `errors.Is` with
+`fs.ErrNotExist` works as before; the error has no `*fs.PathError` any more.
+
+### The answer of a PKCS#11 module in an error
+
+A refusal of a token that lasts (`CKR_TOKEN_WRITE_PROTECTED`, `CKR_PIN_LOCKED`) could
+be told from a failure that may pass (`CKR_DEVICE_ERROR`) only with the error type of
+`github.com/miekg/pkcs11`, which needs cgo. The new interface
+`cryptoprov.PKCS11Error` has the code and its name, and compiles in every build:
+
+```go
+var answer cryptoprov.PKCS11Error
+if errors.As(err, &answer) {
+    fmt.Println(answer.PKCS11Code(), answer.PKCS11Name()) // 164 CKR_PIN_LOCKED
+}
+```
+
+The errors of `crypto11` have it: those of loading a provider, of its operations on
+keys and tokens, and of its signers and decrypters. Messages did not change, and
+`errors.Is` with `cryptoprov.ErrKeyNotFound` or a `pkcs11.Error` works as before. A
+code without a known name, such as one of a vendor, has the name `0x80000001`. Which
+codes are refusals is for the caller to decide.
+
 ### Listing the keys of a token that others change
 
 `ListKeys` of `crypto11` returned the error of the token, and no key, when
@@ -723,7 +764,13 @@ a release candidate: move the pin to 4.0.0 when it is released.
 ## Client changes
 
 - An application that uses the providers of this module changes nothing, unless one
-  of the next six points is about it.
+  of the next eight points is about it.
+- **A profile with `allowed_names`** refuses a request with a common name that does
+  not match, wherever it is in the subject. Certificates that were issued before may
+  have such a name next to the last one; look for them when the profile is for
+  requests of others.
+- **Code that compares an error of `crypto11` with `==`**, or with a type assertion to
+  `pkcs11.Error`, uses `errors.Is` or `errors.As`.
 - **An application that destroys the keys of a PKCS#11 token** that can be logged out
   while it runs should list the private keys, and destroy again the ones that
   `DestroyKey` left (XPKI-144).
@@ -932,6 +979,21 @@ of the package functions pass without a change.
 registry has.
 
 Not run: an application that uses a registry of its own.
+
+### Common names, the name of a PIN file, and the answer of a PKCS#11 module
+
+Run on 2026-12-30 on linux/amd64 with Go 1.27.5, the softhsm2pqc token and both
+`local-kms` containers: `make lint` (0 issues), `make test-tags` and `make covtest`
+(94.8% of 11960 statements) pass, and `authority`, `cryptoprov` and `crypto11` pass
+under the race detector. The new tests fail on the code before the change. They sign,
+prepare and preview a CSR with several common names in each order; load a PIN file
+from each folder with the log at TRACE; and read the code of a `DestroyKey` that the
+SoftHSM token refuses (`CKR_ACTION_PROHIBITED`, for a key with `CKA_DESTROYABLE`
+false). `make test-tags` compiles and tests the interface with `CGO_ENABLED=0`.
+
+Not run: the race detector on the other packages (no shared state changed), an HSM
+that is write-protected or has a locked PIN (the tests have these answers from a fake
+session), and trustyca with this version.
 
 ### AES-GCM in FIPS 140-only mode, and a nil loader
 

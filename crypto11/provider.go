@@ -281,7 +281,8 @@ func (s *keySearch) match(key *cryptoprov.KeyInfo) bool {
 	return s.usage == 0 || key.Usage&s.usage != 0
 }
 
-func (lib *PKCS11Lib) listKeysOnSlot(ctx context.Context, slotID uint, req *cryptoprov.ListKeysRequest) (*cryptoprov.ListKeysResponse, error) {
+func (lib *PKCS11Lib) listKeysOnSlot(ctx context.Context, slotID uint, req *cryptoprov.ListKeysRequest) (_ *cryptoprov.ListKeysResponse, err error) {
+	defer func() { err = moduleAnswer(err) }()
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}

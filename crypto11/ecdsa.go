@@ -255,7 +255,7 @@ func (lib *PKCS11Lib) GenerateECDSAKeyPairOnSession(session pkcs11.SessionHandle
 	}
 	defer lib.exit()
 	k, err := lib.generateECDSAKeyPairOnSession(session, slot, id, label, c)
-	return k, unwrapNoRetry(err)
+	return k, moduleAnswer(unwrapNoRetry(err))
 }
 
 func (lib *PKCS11Lib) generateECDSAKeyPairOnSession(session pkcs11.SessionHandle, slot uint, id []byte, label []byte, c elliptic.Curve) (*PKCS11PrivateKeyECDSA, error) {

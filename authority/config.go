@@ -287,7 +287,9 @@ type CertProfile struct {
 	// ignored when the issuer generates its own.
 	AllowedExtensions []csr.OID `json:"allowed_extensions" yaml:"allowed_extensions"`
 
-	// AllowedNames specifies a RegExp to check for allowed names.
+	// AllowedNames specifies a RegExp to check for allowed names: every
+	// common name of the subject that is signed has to match it. A subject
+	// without a common name is allowed.
 	// If not provided, then all values are allowed
 	AllowedNames string `json:"allowed_names" yaml:"allowed_names"`
 

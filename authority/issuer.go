@@ -578,10 +578,16 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 	// allow Names to be signed
 	safeTemplate.Subject.ExtraNames = safeTemplate.Subject.Names
 
-	// If there is a whitelist, ensure that both the Common Name, SAN DNSNames and Emails match
-	if profile.AllowedNamesRegex != nil && safeTemplate.Subject.CommonName != "" {
-		if !profile.AllowedNamesRegex.Match([]byte(safeTemplate.Subject.CommonName)) {
-			return nil, refused(errors.New("CommonName does not match allowed list: " + safeTemplate.Subject.CommonName))
+	// If there is a whitelist, ensure that the Common Names, SAN DNSNames, Emails and URIs match
+	if profile.AllowedNamesRegex != nil {
+		names, err := subjectCommonNames(&safeTemplate.Subject)
+		if err != nil {
+			return nil, refused(err)
+		}
+		for _, name := range names {
+			if !profile.AllowedNamesRegex.MatchString(name) {
+				return nil, refused(errors.New("CommonName does not match allowed list: " + name))
+			}
 		}
 	}
 	if profile.AllowedDNSRegex != nil {
@@ -746,6 +752,28 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 	}
 
 	return &safeTemplate, nil
+}
+
+// subjectCommonNames returns every common name of subject: the field, when it
+// is set, and each attribute. A subject may have several, all of which are
+// signed, and crypto/x509 keeps only the last one in the field. A value that is
+// not a string, such as an INTEGER in a CSR, is an error: it can not be matched.
+func subjectCommonNames(subject *pkix.Name) ([]string, error) {
+	var names []string
+	if subject.CommonName != "" {
+		names = append(names, subject.CommonName)
+	}
+	for _, attr := range subject.Names {
+		if !attr.Type.Equal(oid.NameCN) {
+			continue
+		}
+		name, ok := attr.Value.(string)
+		if !ok {
+			return nil, errors.New("CommonName is not a string")
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }
 
 // parentOf returns the certificate that signs template, template itself for a

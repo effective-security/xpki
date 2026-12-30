@@ -235,7 +235,7 @@ func (lib *PKCS11Lib) Model() string {
 // and stop using them before Close.
 func (lib *PKCS11Lib) Close() error {
 	lib.closeOnce.Do(func() {
-		lib.closeErr = lib.close()
+		lib.closeErr = moduleAnswer(lib.close())
 	})
 	return lib.closeErr
 }
