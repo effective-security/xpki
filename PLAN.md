@@ -172,19 +172,3 @@ KM11 and KM15 are runs: record the date, the region, and the result in the
 "Validation" section of the release notes of the next version
 (`Documentation/RELEASE_NOTES_2.1.md`) and remove the item here. A difference a run finds becomes a finding in FINDINGS.md with its
 batch above.
-
-## Provider credentials: remaining work
-
-Roadmap item [15](ROADMAP.md#15-provider-credentials). The code and its tests on
-fake servers are in place; the design is in
-[`Documentation/design/credentials.md`](Documentation/design/credentials.md).
-
-| Batch | Owner packages | Scope | Depends on | Regression risk |
-| ----- | -------------- | ----- | ---------- | --------------- |
-| CR4 | `awskmscrypto`, `gcpkmscrypto` | Load a provider with `LoadProviderWithCredentials` against the real services and list its keys: on AWS an access key, a role with an external ID assumed from the identity of the process, and a role assumed with an access key; on Google Cloud a service account key, impersonation from Application Default Credentials, and impersonation through a delegate. Check that a wrong external ID and a revoked key fail. Run `awskmscrypto.CheckRoleExternalID` on a role with the condition on `sts:ExternalId`, on one without it (`ErrExternalIDNotRequired`) and on one that does not exist (`ErrRoleDenied`). Record the date, the region and the IAM policies in the release notes. Listing creates no key. | An AWS account with a second role; a Google Cloud project with two service accounts and a key ring | Low: the SDKs build the requests; a live difference would be in permissions or an error text |
-
-In CR4, the role with an external ID assumed from the identity
-of the process is the form to run first: trustyca offers it to its customers
-before an access key. Run one of them with `AliasPrefix` and `RequiredTags` as well
-(a provider confined to a part of an account): `ListAliases` of one key and
-`ListResourceTags` were tried with the emulator only.

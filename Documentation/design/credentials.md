@@ -2,7 +2,7 @@
 
 How an application loads an AWS KMS or a Google Cloud KMS provider that
 authenticates with credentials that are not those of the process: roadmap item
-[15](../../ROADMAP.md#15-provider-credentials), implemented in v2.1. The
+15, implemented in v2.1. The
 package around it is in [cryptoprov.md](cryptoprov.md), and what a client sees in
 the [release notes](../RELEASE_NOTES_2.1.md).
 
@@ -312,6 +312,45 @@ Some settings of the process still apply, since they are about the network and
 not about identity: the AWS SDK reads `AWS_ENDPOINT_URL` (and its forms for a
 service), retries and proxies from the environment and the shared configuration.
 
+## Permissions that were enough
+
+With these the runs of 2026-12-31 on the real services made a key, signed, listed and
+destroyed it. They were enough; a smaller set was not looked for.
+
+**AWS.** Both roles had this policy. The provider was confined with `AliasPrefix` and
+`RequiredTags`, and did not use `TagSearch`, which needs `tag:GetResources` too.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": [
+      "kms:CreateKey", "kms:TagResource", "kms:CreateAlias",
+      "kms:DescribeKey", "kms:GetPublicKey", "kms:Sign",
+      "kms:ListKeys", "kms:ListAliases", "kms:ListResourceTags",
+      "kms:ScheduleKeyDeletion"
+    ],
+    "Resource": "*",
+    "Condition": {"StringEquals": {"aws:RequestedRegion": "<region>"}}
+  }]
+}
+```
+
+It allows every key of the account in the region: a role for one customer of several
+needs a condition on its tags, which was not tried. The trust policy was the one
+[above](#what-the-application-must-do), and the one of the role that the access key
+assumes had no condition. The access key without a role was the one of an
+administrator, so that run says nothing about permissions.
+
+**Google Cloud.** The account that uses the keys had, on the key ring only,
+`roles/cloudkms.admin` and `roles/cloudkms.signerVerifier`. For impersonation, each
+identity had `roles/iam.serviceAccountTokenCreator` on the next account: the process
+on the account, or the process on the delegate and the delegate on the account.
+
+A new right took a minute or two to have an effect in Google Cloud. Until then the
+operation fails with the error for a missing right.
+
 ## Testing
 
 The tests set an identity of the process and check that no request has it.
@@ -323,4 +362,17 @@ request; a local metadata server shows that loading does not ask it.
 `gcpkmscrypto/credentials_test.go` has a token server, the IAM
 Credentials API and a KMS over TLS, and reads the token and the quota project of
 each request. Both load several customers at once and run with `-race`.
-Nothing here ran against the real services (PLAN.md CR4).
+
+`TestLiveKMSCredentials` of both packages runs one kind of credentials against the
+real service. It is opt-in and makes one billable key:
+
+```sh
+XPKI_LIVE_AWS_KMS_REGION=<region> XPKI_LIVE_AWS_KMS_CREDENTIALS=<file> \
+  go test ./cryptoprov/awskmscrypto/ -run 'TestLiveKMSCredentials$' -count=1 -v
+XPKI_LIVE_GCP_KMS_KEYRING=projects/<p>/locations/<l>/keyRings/<r> XPKI_LIVE_GCP_KMS_CREDENTIALS=<file> \
+  go test ./cryptoprov/gcpkmscrypto/ -run 'TestLiveKMSCredentials$' -count=1 -v
+```
+
+The file has `cryptoprov.Credentials` as JSON, with the secrets: give it the mode
+`0600` and delete it after the run. What passed on 2026-12-31, and what was not run, is
+in the [release notes](../RELEASE_NOTES_2.1.md#validation).

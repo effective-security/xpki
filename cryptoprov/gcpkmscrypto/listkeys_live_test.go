@@ -22,7 +22,7 @@ import (
 // filter KMS rejects fails the test with its INVALID_ARGUMENT. It passed in
 // us-central1 on 2026-11-12. It creates billable HSM keys in the key
 // ring of XPKI_LIVE_GCP_KMS_KEYRING and schedules their versions for
-// destruction; a CryptoKey itself cannot be deleted. It is opt-in and does
+// destruction; a CryptoKey can be deleted only when they are destroyed. It is opt-in and does
 // not follow XPKI_INTEGRATION.
 func TestLiveKMSListKeys(t *testing.T) {
 	keyring := os.Getenv(liveKMSKeyringEnv)

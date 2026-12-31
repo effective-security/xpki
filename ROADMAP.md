@@ -33,8 +33,6 @@ is deliberately not started.
 | 14   | [Provider selection at build time](#14-provider-selection-at-build-time)                               | See 14.4 and 14.5; stage 1 shipped in v2.0                                          |
 | 14.4 | Provider modules: check through the module proxy                                                       | Blocked: approval of decisions S5 and S6                                            |
 | 14.5 | Provider modules for the KMS providers and `hsm-tool`                                                  | Blocked: 14.4                                                                       |
-| 15   | [Provider credentials](#15-provider-credentials)                                                       | See 15.4; the providers take credentials since v2.1                                 |
-| 15.4 | Live confirmation of provider credentials                                                              | Open: needs an AWS and a Google Cloud account                                       |
 
 ## 2. KMS encryption keys
 
@@ -186,16 +184,3 @@ release.
   written for the previous release builds after `go mod tidy` with no
   source change, and `go install github.com/effective-security/xpki/v2/cmd/hsm-tool@latest`
   installs the tool. The release notes tell a client to run `go mod tidy`.
-
-## 15. Provider credentials
-
-v2.1 loads a KMS provider with credentials that are not those of the process
-(`cryptoprov.LoadProviderWithCredentials`); see the
-[release notes](Documentation/RELEASE_NOTES_2.1.md) and
-[`Documentation/design/credentials.md`](Documentation/design/credentials.md).
-It was asked for by trustyca (its item RM-013, the key provider of an org).
-
-- **15.4 Live confirmation** (PLAN.md CR4): the credentials ran against fake
-  STS, token and KMS servers only, and so did the check of a role
-  (`awskmscrypto.CheckRoleExternalID`). Run each form once against the real
-  services and record the permissions that were enough.

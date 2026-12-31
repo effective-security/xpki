@@ -945,8 +945,27 @@ A last review found XPKI-135 and XPKI-136, above; their tests start from encoded
 records and from a local EC2 metadata server, and fail on the code before the
 fix.
 
-Not run: the real AWS and Google Cloud services (PLAN.md CR4), and an
-application that uses the new functions.
+Run on 2026-12-31 against the real services, AWS in `sa-east-1` and Google Cloud in
+`us-central1`, with `TestLiveKMSCredentials` of both packages. Each of these made a
+P-256 key, signed, listed and scheduled the key for deletion:
+
+- AWS: a temporary access key; a role with an external ID that the process
+  assumes; a role that the access key assumes.
+- Google Cloud, with an HSM key: a service account key; an account impersonated with
+  Application Default Credentials, directly and through a delegate.
+
+What has to be refused was tried once with a listing, by a program that is not in the
+module. AWS refused an access key that does not exist and a wrong external ID, while
+the process had a valid identity, which was not used instead. Google Cloud refused the
+impersonation without the delegate, and a service account key seconds after it was
+deleted. `CheckRoleExternalID` accepts the role that requires its external ID, returns
+`ErrExternalIDNotRequired` for one that does not, and `ErrRoleDenied` for one that does
+not exist. The runs found no difference from the fake servers that needs a change. The
+permissions they had are in
+[the design](design/credentials.md#permissions-that-were-enough).
+
+Not run: an AWS access key of an IAM user and one that was revoked, impersonation with
+a service account key, and an application that uses the new functions.
 
 ### Providers of several customers
 
@@ -960,8 +979,8 @@ SoftHSM token for `crypto11`, those of `Close` and those of XPKI-138 to XPKI-141
 open for any external ID, denied, throttled, unavailable, incomplete credentials,
 an expired identity and a refused web identity.
 
-Not run: the real AWS STS (PLAN.md CR4), and an application that uses the new
-functions.
+`CheckRoleExternalID` ran against the real AWS STS on 2026-12-31, see above. Not run:
+an application that uses the new functions.
 
 ### Errors of a sign request
 
@@ -1038,9 +1057,14 @@ confined providers of one account do not reach the key of the other. For Google
 Cloud, the resource name of every request for 34 key IDs is checked on the fake
 server.
 
-Not run: real AWS KMS. How long it takes to show a new alias, and which error it
-returns for the aliases of a key of another account, are taken from its documentation;
-any error refuses the key.
+On the real AWS KMS, on 2026-12-31 in `sa-east-1`: a provider with both attributes made,
+used, listed and destroyed its key, and providers of the account with another prefix,
+another tag, or both, refused that key in `GetKey`, `KeyInfo`, `ExportKey` and
+`DestroyKey`, named by its ID, its ARN and its alias, and did not list it.
+
+Not run on the real service: a signer whose key leaves the scope, and a key of
+another account. The error for the aliases of such a key is taken from the
+documentation; any error refuses the key.
 
 ### Common names, the name of a PIN file, and the answer of a PKCS#11 module
 

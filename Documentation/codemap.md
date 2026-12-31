@@ -163,7 +163,7 @@ consumers. Nothing in the library imports `cmd/`.
 | Integration fixture gating (tests)         | `internal/testenv/testenv.go`                                                                | `RequireTCP`, `RequireFile`, `RequireSoftHSM`, `RequireFIPS140`, `SoftHSMConfig`, `SoftHSMConf`, `UseSoftHSMConf`, `SoftHSMConfEnv`, `IntegrationRequired`, `IntegrationEnv`, `Required` |
 | SoftHSM fixture setup (softhsm2pqc)       | `cmd/hsm-tool/cli/softhsm.go` (flags), `softhsm_linux_amd64.go` (the installation), `softhsm_other.go`, `docker-compose.yml` (service `softhsm`) | `hsm-tool softhsm install` (`SoftHSMCmd`, `SoftHSMInstallCmd`), `make hsmconfig` (`SOFTHSM_DIR`, `SOFTHSM_TARBALL`) |
 | Kryoptic fixture setup (a second PKCS#11 v3.2 token) | `scripts/config-kryoptic.sh`, `scripts/config-kryoptic_test.sh`, `scripts/fixture-lib.sh`, `scripts/p11-init-token.go` | `make kryoptic-config`, `make test-kryoptic`, `make test-scripts` |
-| Live KMS confirmation (opt-in)             | `cryptoprov/awskmscrypto/*_live_test.go`, `cryptoprov/gcpkmscrypto/*_live_test.go`           | `TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign` (GCP), `XPKI_LIVE_AWS_KMS_REGION`, `XPKI_LIVE_AWS_KMS_TAGSEARCH`, `XPKI_LIVE_GCP_KMS_KEYRING`                                                                                                                                                                                                    |
+| Live KMS confirmation (opt-in)             | `cryptoprov/awskmscrypto/*_live_test.go`, `cryptoprov/gcpkmscrypto/*_live_test.go`           | `TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSCredentials`, `TestLiveKMSSign` (GCP), `XPKI_LIVE_AWS_KMS_REGION`, `XPKI_LIVE_AWS_KMS_TAGSEARCH`, `XPKI_LIVE_AWS_KMS_CREDENTIALS`, `XPKI_LIVE_GCP_KMS_KEYRING`, `XPKI_LIVE_GCP_KMS_CREDENTIALS`                                                                                                                                                                                                    |
 | Test CA fixtures                           | `testca/entity.go`, `configuration.go`, `mkcert.go`, `testca.go`, `utils.go`                 | `NewEntity`, options (`MLDSAKey`), `MakeSelfCert*`, `MakeValidCertsChainTSA`, `ToPEM`, `GenerateMLDSAKeyInPEM`                                                                                                                                                                                                                                                |
 | Concurrent test CA names / serials         | `testca/configuration.go`, `entity.go`, `concurrency_test.go`                                | `NewEntity`, `Entity.Issue`, `Entity.IncrementSN`, `NextSerialNumber`                                                                                                                                                                                                                                                                                         |
 | CLI: HSM/KMS key management                | `cmd/hsm-tool/cli/hsm.go`, `csr.go`, `cli.go`                                                | `Cli`, `HsmCmd`, `KeysCmd`, `CsrCmd`                                                                                                                                                                                                                                                                                                                        |
@@ -1308,7 +1308,11 @@ ids, the usage filter, the alias index, one label and a scan);
 secrets are placeholders and a sample without a test fails it);
 `credentials_test.go` the credentials of a customer while the process has its
 own, on local STS and KMS servers that read the signer of each request (not
-parallel: it sets the environment); `rolecheck_test.go` `CheckRoleExternalID`
+parallel: it sets the environment); `credentials_live_test.go`
+`TestLiveKMSCredentials` the credentials of a file on the real service, with
+`CheckRoleExternalID` and confined providers (`liveCredentialsFlow`; one billable
+key, opt-in; passed in `sa-east-1` on 2026-12-31) and
+`TestLiveKMSCredentialsOnFake` the same flow on the fake; `rolecheck_test.go` `CheckRoleExternalID`
 for each answer of STS and a refused web identity (not parallel);
 `lifecycle_test.go` `Close` with a signature and a key generation in flight, and
 every operation after it;
@@ -1322,7 +1326,10 @@ reached through the real SDK client (`grpcProvider`, `export_test.go`
 `NewKmsClient`); `gcpkmsprov_test.go` loads it through `KmsLoader` and the
 `Endpoint` attribute end to end. `credentials_test.go` has `fakeGoogle` (token server, IAM Credentials API, KMS
 over TLS; `InitWithTestCredentials`) and checks the identity and the quota
-project of each request. `fake_test.go` has `fakeKMS` (func-field
+project of each request. `credentials_live_test.go` `TestLiveKMSCredentials` runs the
+credentials of a file on the real service (`liveCredentialsFlow`; one billable HSM
+key, opt-in; passed in `us-central1` on 2026-12-31) and
+`TestLiveKMSCredentialsOnFake` the same flow on the fake. `fake_test.go` has `fakeKMS` (func-field
 client that records calls; unexpected calls return an error; its listing
 methods return nil) and `newProvider`, built on `NewTestProvider`, so tests
 need not swap the global factory and can run in parallel. `versions_test.go`
@@ -2507,7 +2514,7 @@ IP addresses and the authority key identifier serial number;
 | `~/.xpki/softhsm_unittest.json` (`testenv.SoftHSMConfig`) and `~/.xpki/softhsm2pqc/` (SoftHSM 2.7.0 from softhsm2pqc, `softhsm2.conf` at `testenv.SoftHSMConf`, token `xpki_unittest`, `pin.txt`) | `make hsmconfig` (`hsm-tool softhsm install`, the image of the `softhsm` service in `docker-compose.yml`) | `crypto11`, `cryptoprov` (four gated tests), `cryptoprov/loader` (`TestLoad_SoftHSM`, gated), `csr` (`csrprov_pkcs11_test.go`, gated) |
 | `local-kms` on `:14555` and `:14556`                                                             | `make start-local-kms` (`docker-compose.yml`)  | `awskmscrypto` (`Test_KmsProvider`, `TestKmsProviderMLDSA` and `TestConfined_LocalKMS`, gated), `authority` (`TestNewRoot` only), `jwt` (`Test_SignPrivateKMS` only), `certutil` (`TestKeyInfoKMS` only, gated), `cmd/hsm-tool/cli` (`TestCsrSuite`, gated), `cryptoprov/loader` (`TestLoad_AWS`: kms1 and kms2, the listing only, gated). Each creates an ML-DSA key too, which needs local-kms 4.0 or newer (3.11.7 refused the key specs) |
 | `XPKI_PKCS11_V32_CONFIG=<token config>` and `KRYOPTIC_CONF` of another PKCS#11 v3.2 module with ML-DSA | `make kryoptic-config` (`scripts/config-kryoptic.sh`); opt-in | `crypto11` (`TestMLDSAOnPKCS11v32Token`, skipped unless set; `make test-kryoptic`). The same flow runs on SoftHSM in `TestMLDSAOnSoftHSM` |
-| `XPKI_LIVE_AWS_KMS_REGION` (and `XPKI_LIVE_AWS_KMS_TAGSEARCH=true`), `XPKI_LIVE_GCP_KMS_KEYRING`; real credentials | the operator; opt-in, billable keys            | `awskmscrypto`, `gcpkmscrypto` (`TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign`, skipped unless set) |
+| `XPKI_LIVE_AWS_KMS_REGION` (and `XPKI_LIVE_AWS_KMS_TAGSEARCH=true`), `XPKI_LIVE_GCP_KMS_KEYRING`; real credentials, for `TestLiveKMSCredentials` in the file of `XPKI_LIVE_AWS_KMS_CREDENTIALS` or `XPKI_LIVE_GCP_KMS_CREDENTIALS` | the operator; opt-in, billable keys            | `awskmscrypto`, `gcpkmscrypto` (`TestLiveKMSMLDSA`, `TestLiveKMSListKeys`, `TestLiveKMSSign`, `TestLiveKMSCredentials`, skipped unless set) |
 | `AWS_ACCESS_KEY_ID` etc. dummy values                                                            | `Makefile` exports                             | AWS SDK                                                                                               |
 | `/tmp/xpki/certs/*`                                                                              | `authority_test.go` via `testca`               | `authority/testdata/ca-config.dev.yaml`                                                               |
 
@@ -2525,7 +2532,8 @@ hard when a fixture is missing unless `XPKI_INTEGRATION=required`
 (`XPKI_PKCS11_V32_CONFIG`) and live KMS (`XPKI_LIVE_*`): CI provisions neither, so
 `TestMLDSAOnPKCS11v32Token` and the `TestLiveKMS*` tests skip whatever
 `XPKI_INTEGRATION` says. Each live flow also runs on the provider's fake
-(`TestLiveKMSFlowOnFake` for ML-DSA, `TestLiveKMSListKeysOnFake`, and
+(`TestLiveKMSFlowOnFake` for ML-DSA, `TestLiveKMSListKeysOnFake`,
+`TestLiveKMSCredentialsOnFake`, and
 `TestLiveKMSSignOnFake` on GCP), so that a mistake in the test shows up
 before it creates billable keys.
 
