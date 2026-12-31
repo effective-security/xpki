@@ -104,7 +104,8 @@ Do not start by grepping the tree.
 - Opt-in fixtures skip whatever `XPKI_INTEGRATION` says, because CI does not
   provision them: a second PKCS#11 v3.2 token (`XPKI_PKCS11_V32_CONFIG`) and the real
   AWS and GCP KMS (`XPKI_LIVE_AWS_KMS_REGION`, `XPKI_LIVE_GCP_KMS_KEYRING`;
-  the `TestLiveKMS*` tests create billable keys, so run them only when asked
+  with `XPKI_LIVE_AWS_KMS_CREDENTIALS` or `XPKI_LIVE_GCP_KMS_CREDENTIALS` for
+  `TestLiveKMSCredentials`; the `TestLiveKMS*` tests create billable keys, so run them only when asked
   to, and keep each live flow running on the fake in a `TestLiveKMS*OnFake`
   test).
 - Gate only the tests that need a fixture, with

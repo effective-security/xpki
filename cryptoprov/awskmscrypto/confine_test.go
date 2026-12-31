@@ -87,7 +87,7 @@ func listedIDs(t testing.TB, p *awskmscrypto.Provider, req *cryptoprov.ListKeysR
 	ids := []string{}
 	for key, err := range cryptoprov.AllKeys(t.Context(), p, req) {
 		require.NoError(t, err)
-		assert.Regexp(t, `^arn:aws:kms:[a-z0-9-]+:[0-9]+:key/`+key.ID+"$", key.Name)
+		assert.Regexp(t, `^arn:aws(-[a-z]+)*:kms:[a-z0-9-]+:[0-9]+:key/`+key.ID+"$", key.Name)
 		ids = append(ids, key.ID)
 	}
 	return ids
