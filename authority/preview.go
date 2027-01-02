@@ -14,6 +14,7 @@ import (
 	"io"
 	"math/big"
 	"strings"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/effective-security/xpki/v2/cryptoprov"
@@ -100,7 +101,7 @@ func PreviewRoot(profile string, cfg *Config, req *csr.CertificateRequest) (*x50
 	if err != nil {
 		return nil, errors.WithMessage(err, "sign request")
 	}
-	crt, err := issuer.preview(template, certProfile)
+	crt, err := issuer.preview(template, certProfile, asksValidity(sreq))
 	if err != nil {
 		return nil, errors.WithMessage(err, "sign request")
 	}
@@ -108,9 +109,9 @@ func PreviewRoot(profile string, cfg *Config, req *csr.CertificateRequest) (*x50
 }
 
 // preview returns the certificate that sign would sign for template, made
-// with profile.
-func (ca *Issuer) preview(template *x509.Certificate, profile *CertProfile) (*x509.Certificate, error) {
-	parent, err := ca.parentOf(template)
+// with profile. requested is the one of parentOf.
+func (ca *Issuer) preview(template *x509.Certificate, profile *CertProfile, requested bool) (*x509.Certificate, error) {
+	parent, err := ca.parentOf(template, profile, time.Now(), requested)
 	if err != nil {
 		return nil, err
 	}

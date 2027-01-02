@@ -34,6 +34,10 @@ import (
 // defaultBackdate applies when a profile does not set backdate.
 const defaultBackdate = 5 * time.Minute
 
+// validityPrecision is the precision of the validity of a certificate: its
+// encoding has whole seconds and drops the rest (RFC 5280, 4.1.2.5).
+const validityPrecision = time.Second
+
 var (
 	supportedKeyHash = []crypto.Hash{crypto.SHA1, crypto.SHA256, crypto.SHA384, crypto.SHA512}
 
@@ -477,7 +481,7 @@ func (ca *Issuer) signWithProfile(ctx context.Context, raReq csr.SignRequest, pr
 		return nil, nil, err
 	}
 
-	crt, signedCertPEM, err := ca.sign(ctx, template, profile)
+	crt, signedCertPEM, err := ca.sign(ctx, template, profile, time.Now(), asksValidity(raReq))
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
 	}
@@ -656,18 +660,10 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 		})
 	}
 
-	// The SignRequest comes from a trusted RA: an empty allow-list allows
-	// every extension, including profile-owned OIDs.
+	// The SignRequest comes from a trusted RA: it may supply profile-owned OIDs
+	// too, when the profile lists them.
 	for _, ext := range raReq.Extensions {
 		if !profile.IsAllowedExtention(ext.ID) {
-			if ca.cfg.OmitDisabledExtensions {
-				logger.KV(xlog.TRACE,
-					"reason", "not_allowed",
-					"profile", profileName,
-					"ext", ext.ID.String(),
-				)
-				continue
-			}
 			return nil, refused(errors.Errorf("extension not allowed: %s", ext.ID.String()))
 		}
 		id := asn1.ObjectIdentifier(ext.ID)
@@ -705,15 +701,7 @@ func (ca *Issuer) certTemplate(requesterCsrTemplate *x509.Certificate, raReq csr
 			)
 			continue
 		}
-		if !profile.allowsCSRExtension(ext.Id) {
-			if ca.cfg.OmitDisabledExtensions {
-				logger.KV(xlog.TRACE,
-					"reason", "not_allowed",
-					"profile", profileName,
-					"ext", ext.Id.String(),
-				)
-				continue
-			}
+		if !profile.IsAllowedExtention(csr.OID(ext.Id)) {
 			return nil, refused(errors.Errorf("extension not allowed: %s", ext.Id.String()))
 		}
 		csrExtensions = append(csrExtensions, ext)
@@ -778,8 +766,11 @@ func subjectCommonNames(subject *pkix.Name) ([]string, error) {
 
 // parentOf returns the certificate that signs template, template itself for a
 // self-signed CA certificate, and makes template the one that is signed:
-// it does not outlive its issuer.
-func (ca *Issuer) parentOf(template *x509.Certificate) (*x509.Certificate, error) {
+// it does not outlive its issuer. The validity must not be over then, nor
+// shorter than the MinExpiry of profile; it is an error of the request when
+// that asks for a validity (requested) and another one works (hasValidity). now is the time of the signature:
+// a caller that checks the validity as well passes the time of its check.
+func (ca *Issuer) parentOf(template *x509.Certificate, profile *CertProfile, now time.Time, requested bool) (*x509.Certificate, error) {
 	var caCert *x509.Certificate
 
 	if ca.bundle == nil {
@@ -795,19 +786,39 @@ func (ca *Issuer) parentOf(template *x509.Certificate) (*x509.Certificate, error
 		caCert = ca.bundle.Cert
 	}
 
-	if template.NotAfter.After(caCert.NotAfter) {
-		template.NotAfter = caCert.NotAfter
-		if !template.NotBefore.Before(template.NotAfter) {
-			err := errors.Errorf("certificate NotBefore %s is not before issuer NotAfter %s",
-				template.NotBefore.UTC().Format(time.RFC3339),
-				caCert.NotAfter.UTC().Format(time.RFC3339))
-			if caCert.NotAfter.After(time.Now()) {
-				// another NotBefore works: the issuer has not expired
-				err = refused(err)
-			}
-			return nil, err
-		}
+	notAfter := template.NotAfter
+	capped := notAfter.After(caCert.NotAfter)
+	if capped {
+		notAfter = caCert.NotAfter
 	}
+	lifetime, minExpiry := notAfter.Sub(template.NotBefore), profile.MinExpiry.TimeDuration()
+	var err error
+	switch {
+	case capped && lifetime <= 0:
+		err = errors.Errorf("certificate NotBefore %s is not before issuer NotAfter %s",
+			template.NotBefore.UTC().Format(time.RFC3339),
+			caCert.NotAfter.UTC().Format(time.RFC3339))
+	case ca.bundle != nil && !caCert.NotAfter.After(now):
+		err = errors.Errorf("issuer certificate expired on %s", caCert.NotAfter.UTC().Format(time.RFC3339))
+	case lifetime <= 0:
+		err = errors.Errorf("invalid validity: NotAfter %s is not after NotBefore %s",
+			notAfter.UTC().Format(time.RFC3339),
+			template.NotBefore.UTC().Format(time.RFC3339))
+	case !notAfter.After(now):
+		// it ended since validityWindow
+		err = errors.Errorf("invalid validity: NotAfter %s has passed", notAfter.UTC().Format(time.RFC3339))
+	case capped && lifetime < minExpiry:
+		err = errors.Errorf("validity %s, which ends with the issuer, is shorter than profile min_expiry %s", lifetime, minExpiry)
+	case lifetime < minExpiry:
+		err = errors.Errorf("validity %s is shorter than profile min_expiry %s", lifetime, minExpiry)
+	}
+	if err != nil {
+		if requested && ca.hasValidity(profile, now) {
+			err = refused(err)
+		}
+		return nil, err
+	}
+	template.NotAfter = notAfter
 
 	return caCert, nil
 }
@@ -815,8 +826,8 @@ func (ca *Issuer) parentOf(template *x509.Certificate) (*x509.Certificate, error
 // sign signs template, made with profile, with the CA key under ctx, and
 // returns the certificate and its PEM; a nil bundle makes it a self-signed CA
 // certificate.
-func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate, profile *CertProfile) (*x509.Certificate, []byte, error) {
-	caCert, err := ca.parentOf(template)
+func (ca *Issuer) sign(ctx context.Context, template *x509.Certificate, profile *CertProfile, now time.Time, requested bool) (*x509.Certificate, []byte, error) {
+	caCert, err := ca.parentOf(template, profile, now, requested)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -878,8 +889,12 @@ func (ca *Issuer) fillTemplate(template *x509.Certificate, profile *CertProfile,
 		isOCSPResponder = false
 	)
 
-	notBefore, notAfter, err = validityWindow(profile, time.Now(), notBefore, notAfter)
+	now := time.Now()
+	notBefore, notAfter, err = validityWindow(profile, now, notBefore, notAfter)
 	if err != nil {
+		if !ca.hasValidity(profile, now) {
+			return notRequested(err)
+		}
 		return err
 	}
 
@@ -959,45 +974,84 @@ func effectiveBackdate(profile *CertProfile) time.Duration {
 	return defaultBackdate
 }
 
+// earliestNotBefore returns the earliest NotBefore that a request may ask for,
+// in whole seconds, as a certificate has it.
+func earliestNotBefore(profile *CertProfile, now time.Time) time.Time {
+	return now.Truncate(time.Minute).Add(-effectiveBackdate(profile)).Truncate(validityPrecision)
+}
+
+// asksValidity reports whether the request has a time of its validity. The
+// validity of one without times is the profile's and the issuer's alone, and so
+// is its error.
+func asksValidity(raReq csr.SignRequest) bool {
+	return !raReq.NotBefore.IsZero() || !raReq.NotAfter.IsZero()
+}
+
+// hasValidity reports whether the issuer lasts long enough for some request
+// with profile. If not, the validity of no request is at fault. A root has no
+// issuer that ends.
+func (ca *Issuer) hasValidity(profile *CertProfile, now time.Time) bool {
+	if ca.bundle == nil {
+		return true
+	}
+	ends := ca.bundle.Cert.NotAfter
+	return ends.After(now) && ends.Sub(earliestNotBefore(profile, now)) >= profile.MinExpiry.TimeDuration()
+}
+
 // validityWindow returns the certificate validity for the requested times
 // (XPKI-054). Zero times take the profile defaults: NotBefore is now rounded
 // to a minute minus backdate (default 5m), NotAfter is NotBefore plus expiry.
 // Explicit times must fall in the profile envelope: NotBefore no earlier than
-// now minus backdate, NotAfter after NotBefore, and a lifetime no longer
-// than the profile expiry. A profile without expiry needs an explicit
-// NotAfter and has no lifetime bound; LoadConfig rejects such profiles.
-// Requested times that do not fit are an error of the request, and a profile
-// whose expiry gives no validity is not.
+// now minus backdate, NotAfter after NotBefore and after now, and a lifetime no
+// longer than the profile expiry. A profile without expiry needs an explicit
+// NotAfter and has no upper bound; LoadConfig rejects such profiles. parentOf
+// checks min_expiry, once the end of the issuer is known.
+// The times are cut to whole seconds, as the certificate has them, before they
+// are checked. Requested times that do not fit are an error of the request, and
+// a profile whose expiry gives no validity is not.
 func validityWindow(profile *CertProfile, now, notBefore, notAfter time.Time) (time.Time, time.Time, error) {
 	expiry := profile.Expiry.TimeDuration()
 	if expiry == 0 && notAfter.IsZero() {
 		return time.Time{}, time.Time{}, errors.New("expiry is not set")
 	}
+	// a profile that is added without Validate
+	if err := profile.checkExpiry(); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
 
-	backdate := effectiveBackdate(profile)
-	if notBefore.IsZero() {
-		notBefore = now.Round(time.Minute).Add(-backdate)
-	} else if earliest := now.Truncate(time.Minute).Add(-backdate); notBefore.Before(earliest) {
+	requestedNotBefore, requested := !notBefore.IsZero(), !notAfter.IsZero()
+	if !requestedNotBefore {
+		notBefore = now.Round(time.Minute).Add(-effectiveBackdate(profile))
+	} else if earliest := earliestNotBefore(profile, now); notBefore.Before(earliest) {
 		return time.Time{}, time.Time{}, refused(errors.Errorf("NotBefore %s is earlier than allowed %s",
 			notBefore.UTC().Format(time.RFC3339),
 			earliest.UTC().Format(time.RFC3339)))
 	}
-	requested := !notAfter.IsZero()
+	notBefore = notBefore.Truncate(validityPrecision)
 	if !requested {
 		notAfter = notBefore.Add(expiry)
 	}
+	notAfter = notAfter.Truncate(validityPrecision)
 
-	if !notAfter.After(notBefore) {
-		err := errors.Errorf("invalid validity: NotAfter %s is not after NotBefore %s",
+	lifetime := notAfter.Sub(notBefore)
+	var err error
+	switch {
+	case lifetime <= 0:
+		err = errors.Errorf("invalid validity: NotAfter %s is not after NotBefore %s",
 			notAfter.UTC().Format(time.RFC3339),
 			notBefore.UTC().Format(time.RFC3339))
+	case !notAfter.After(now):
+		err = errors.Errorf("invalid validity: NotAfter %s has passed", notAfter.UTC().Format(time.RFC3339))
+		// a later NotBefore has a later end
+		requested = requested || requestedNotBefore
+	case expiry > 0 && lifetime > expiry:
+		err = errors.Errorf("validity %s exceeds profile expiry %s", lifetime, expiry)
+	}
+	if err != nil {
 		if requested {
 			err = refused(err)
 		}
 		return time.Time{}, time.Time{}, err
-	}
-	if lifetime := notAfter.Sub(notBefore); expiry > 0 && lifetime > expiry {
-		return time.Time{}, time.Time{}, refused(errors.Errorf("validity %s exceeds profile expiry %s", lifetime, expiry))
 	}
 	return notBefore.UTC(), notAfter.UTC(), nil
 }

@@ -35,7 +35,7 @@ flowchart TD
 
 | Abstraction             | File            | Role                                                                                                                                                      |
 | ----------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Config`, `IssuerConfig`, `CertProfile`, `AIAConfig` | `config.go` | Declarative CA: issuer label, type, cert/key/bundle files, AIA URL templates (`${ISSUER_ID}`/`:ISSUER_ID` → issuer SKID), expiries, `allowed_profiles`; profiles with usages, CA constraints, name regexes, `allowed_fields`, `allowed_extensions`, policies, raw extensions, expiry and backdate. `Validate` compiles regexes and rejects colliding OIDs. |
+| `Config`, `IssuerConfig`, `CertProfile`, `AIAConfig` | `config.go` | Declarative CA: issuer label, type, cert/key/bundle files, AIA URL templates (`${ISSUER_ID}`/`:ISSUER_ID` → issuer SKID), expiries, `allowed_profiles`; profiles with usages, CA constraints, name regexes, `allowed_fields`, `allowed_extensions`, policies, raw extensions, expiry, min_expiry and backdate. `Validate` compiles regexes and rejects colliding OIDs. |
 | `Authority`             | `authority.go`  | Registry of issuers and profiles with lock-free lookups; copy-on-write under a mutex for `AddIssuer`/`AddProfile`.                                        |
 | `Issuer`                | `issuer.go`     | One signing key and chain. `sigAlgo` is fixed at construction by `csr.DefaultSigAlgo(signer)`; `keyInfo` (type, size, hash) by `certutil.NewKeyInfo`; `keyHash`/`nameHash` per hash for OCSP `CertID` matching. |
 | `Issuer.Sign`           | `issuer.go`     | The issuance pipeline: parse and verify CSR, copy permitted fields, merge RA subject, regex checks, extension precedence (profile > RA > CSR), `fillTemplate`, `x509.CreateCertificate`. |
@@ -57,7 +57,7 @@ sequenceDiagram
     I->>CSR: parse + CheckSignature
     CSR-->>I: template (public key, subject, SANs, raw extensions)
     I->>I: copy fields per allowed_fields; validate SANs; merge RA subject; regexes
-    I->>I: extensions: profile (dup OID fails) → RA (allow-list, empty = all) → CSR (allow-list, empty = none; profile-owned OIDs always dropped)
+    I->>I: extensions: profile (dup OID fails) → RA (only the allow-list) → CSR (only the allow-list; profile-owned OIDs always dropped)
     I->>I: fillTemplate: validity window, KU/EKU, CA constraints, SKI, AIA/CRL/OCSP URLs, policies, OCSP no-check
     I->>X: CreateCertificate(template, issuerCert, csrPublicKey, issuerSigner)
     X-->>I: DER
@@ -71,6 +71,13 @@ sequenceDiagram
   requester; the CSR only contributes what the profile's `allowed_fields`
   and `allowed_extensions` permit, and never the policy-bearing
   extensions (XPKI-049). This is the security boundary of the package.
+- **One rule for the extensions of a request.** A profile lists them in
+  `allowed_extensions`, for the RA and for the CSR, and an extension that is not
+  listed fails the request. An empty list allows none: a profile that says
+  nothing grants nothing. Nothing is dropped for not being listed, so a
+  certificate has what was asked for or there is none. Only the policy-bearing
+  extensions of a CSR are ignored, because common tools write them in every
+  request and the profile decides them.
 - **Profiles own policy, issuers own identity.** A profile says what a
   certificate may contain; an issuer says who signs and where AIA points.
   Profiles attach to issuers by label or wildcard, filtered by

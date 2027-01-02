@@ -1543,9 +1543,11 @@ issuer `allowed_profiles` restricts the issuer to the listed profiles, named and
 wildcard alike; empty keeps named profiles and no wildcard ones; a populated
 list must include the issuer's `delegated_ocsp_profile` (`issuerHasProfile`,
 XPKI-057). `expiry`/`backdate` are `csr.Duration`; `usages` names come
-from `oid.KeyUsage`/`oid.ExtKeyUsage`; `allowed_extensions` empty allows every
-`SignRequest` extension but no CSR extension (`IsAllowedExtention` vs.
-`allowsCSRExtension`, XPKI-049); `allowed_fields` nil means copy the subject and
+from `oid.KeyUsage`/`oid.ExtKeyUsage`; `allowed_extensions` lists what a
+`SignRequest` and a CSR may supply, empty allows none and an unlisted one fails
+the request (`IsAllowedExtention`, XPKI-049); `min_expiry`, optional, is the
+shortest validity (`Validate`: 0 ≤ `min_expiry` ≤ `expiry`, refused in a
+`delegated_ocsp_profile`); `allowed_fields` nil means copy the subject and
 all SAN fields from the CSR (never its extensions); an `extensions` entry has a
 raw `value` (`hex:`, `base64:` or bare) or typed `content`, and its `id` (as
 every `allowed_extensions` entry) is dotted decimals or a name registered in
@@ -1579,17 +1581,19 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
   or `:ISSUER_ID` → issuer SKID), policies, OCSP no-check, `extensions`,
   expiry and backdate (NotBefore = now rounded to a minute minus backdate,
   default 5m; NotAfter = NotBefore + expiry, capped at the issuer NotAfter;
-  `validityWindow`).
+  `validityWindow`). `parentOf` caps it and refuses one that is over or
+  shorter than `min_expiry`. Either is the request's error only when
+  the request has a time (`asksValidity`) and the issuer lasts long enough for
+  another one (`hasValidity`).
 - `SignRequest` (trusted RA): `Subject` merge, `SAN` (non-nil replaces CSR
-  SANs), `Extensions` (subject to `allowed_extensions`, empty = all, and may
-  include profile-owned OIDs such as a critical EKU; with
-  `omit_disabled_extensions` disallowed ones are dropped, otherwise rejected),
+  SANs), `Extensions` (only those in `allowed_extensions`, others are rejected;
+  a listed one may be profile-owned, such as a critical EKU),
   `NotBefore`/`NotAfter` (bounded: NotBefore ≥ now − backdate, NotAfter >
-  NotBefore, lifetime ≤ expiry; rejected otherwise, XPKI-054), `Profile`.
+  NotBefore and now, min_expiry ≤ lifetime ≤ expiry; rejected otherwise, XPKI-054), `Profile`.
 - CSR (untrusted): subject/SANs per `allowed_fields`, public key, and only
-  extensions listed in `allowed_extensions` (empty = none; disallowed ones
-  follow `omit_disabled_extensions`). `csrDeniedExtensions` (SKI, KU, SAN,
-  BasicConstraints, AKI, EKU, OCSP no-check) are always dropped; an AIA or
+  extensions listed in `allowed_extensions` (empty = none; others are
+  rejected). `csrDeniedExtensions` (SKI, KU, SAN,
+  BasicConstraints, AKI, EKU, OCSP no-check) are always dropped; a listed AIA or
   CRL DP is dropped when the issuer generates one (XPKI-049).
 - One extension per OID (XPKI-050). Raw extensions are kept in the order
   profile `extensions` > `SignRequest` > CSR (first per OID wins); a repeated
@@ -1617,8 +1621,9 @@ and `CreateIssuer` validates them (`validateDelegatedOCSPKey`).
   template under a one-token channel, which a waiting caller leaves with its
   context: one success closes the channel, then `ErrPreparedSigned`, also for a
   copy of the value; a failed signature gives the token back and may be
-  repeated; `ErrPreparedExpired` after `MaxPreparedAge` (1 minute). `parentOf`
-  runs on the template in both steps, so it must stay idempotent.
+  repeated; `ErrPreparedExpired` after `MaxPreparedAge` (1 minute) or the
+  NotAfter, by the same clock reading that `parentOf` gets. `parentOf` runs on
+  the template in both steps, so it must stay idempotent.
 - Errors of a request: `errors.Is(err, csr.ErrInvalidRequest)` is true for every
   refusal the request causes (`Sign`, `Prepare`, `Preview`, `PreviewRoot`,
   `NewRoot`, `GenCert`) and false for the signer, the provider, an expired CA and an invalid
