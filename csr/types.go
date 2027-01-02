@@ -4,6 +4,7 @@ import (
 	"encoding/asn1"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -105,6 +106,9 @@ func ParseObjectIdentifier(oidString string) (oid OID, err error) {
 	return
 }
 
+// maxDurationSeconds is the most whole seconds that a time.Duration holds.
+const maxDurationSeconds = math.MaxInt64 / int64(time.Second)
+
 // Duration represents a period of time, its the same as time.Duration
 // but supports better marshalling from json
 type Duration time.Duration
@@ -120,8 +124,14 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	i, err := json.Number(string(b)).Int64()
+	if err != nil {
+		return errors.WithMessage(err, "invalid duration")
+	}
+	if i > maxDurationSeconds || i < -maxDurationSeconds {
+		return errors.Errorf("invalid duration: %d seconds is out of range", i)
+	}
 	*d = Duration(time.Duration(i) * time.Second)
-	return err
+	return nil
 }
 
 // UnmarshalYAML handles decoding our custom json serialization for Durations

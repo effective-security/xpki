@@ -133,10 +133,8 @@ func TestSignCSRProfileOwnedExtensions(t *testing.T) {
 		name    string
 		fields  *csr.AllowedFields
 		allowed []csr.OID
-		omit    bool
 	}{
 		{name: "nil fields, empty allow-list"},
-		{name: "nil fields, empty allow-list, omit", omit: true},
 		{name: "nil fields, owned OIDs allow-listed", allowed: allOwned},
 		{name: "subject only, SAN allow-listed", fields: &csr.AllowedFields{Subject: true}, allowed: allOwned},
 		{name: "DNS allowed", fields: &csr.AllowedFields{Subject: true, DNSNames: true}, allowed: allOwned},
@@ -144,7 +142,6 @@ func TestSignCSRProfileOwnedExtensions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			issuer, entity := ocspTestIssuer(t)
-			issuer.cfg.OmitDisabledExtensions = tc.omit
 			profile := serverProfile()
 			profile.AllowedCSRFields = tc.fields
 			profile.AllowedExtensions = tc.allowed
@@ -210,21 +207,15 @@ func TestSignCSRExtensionAllowList(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		allowed []csr.OID
-		omit    bool
 		want    string
-		present bool
 	}{
-		{name: "empty list rejects", want: "extension not allowed: 1.2.3.4"},
-		{name: "empty list omits", omit: true},
-		{name: "other OID listed rejects", allowed: []csr.OID{{1, 2, 3, 5}}, want: "extension not allowed: 1.2.3.4"},
-		{name: "other OID listed omits", allowed: []csr.OID{{1, 2, 3, 5}}, omit: true},
-		{name: "listed", allowed: []csr.OID{csr.OID(customOID)}, present: true},
-		{name: "listed with omit", allowed: []csr.OID{csr.OID(customOID)}, omit: true, present: true},
+		{name: "empty list", want: "extension not allowed: 1.2.3.4"},
+		{name: "other OID listed", allowed: []csr.OID{{1, 2, 3, 5}}, want: "extension not allowed: 1.2.3.4"},
+		{name: "listed", allowed: []csr.OID{csr.OID(customOID)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			issuer, entity := ocspTestIssuer(t)
-			issuer.cfg.OmitDisabledExtensions = tc.omit
 			profile := serverProfile()
 			profile.AllowedExtensions = tc.allowed
 			issuer.AddProfile("default", profile)
@@ -241,12 +232,8 @@ func TestSignCSRExtensionAllowList(t *testing.T) {
 			require.NoError(t, err)
 			assertUniqueExtensions(t, crt)
 			ext := certutil.FindExtension(crt.Extensions, customOID)
-			if tc.present {
-				require.NotNil(t, ext)
-				assert.Equal(t, []byte{5, 0}, ext.Value)
-			} else {
-				assert.Nil(t, ext)
-			}
+			require.NotNil(t, ext)
+			assert.Equal(t, []byte{5, 0}, ext.Value)
 		})
 	}
 }
@@ -264,16 +251,16 @@ func TestSignCSRIssuerGeneratedExtensions(t *testing.T) {
 		issuerCRL string
 		allowed   bool
 		want      []string
+		wantErr   string
 	}{
 		{name: "allow-listed, issuer has no CRL", allowed: true, want: []string{csrCRL}},
 		{name: "allow-listed, issuer CRL wins", issuerCRL: issuerCRL, allowed: true, want: []string{issuerCRL}},
-		{name: "not listed, issuer CRL", issuerCRL: issuerCRL, want: []string{issuerCRL}},
+		{name: "not listed, issuer CRL", issuerCRL: issuerCRL, wantErr: "extension not allowed: 2.5.29.31"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			issuer, entity := ocspTestIssuer(t)
 			issuer.crlURL = tc.issuerCRL
-			issuer.cfg.OmitDisabledExtensions = true
 			profile := serverProfile()
 			if tc.allowed {
 				profile.AllowedExtensions = []csr.OID{csr.OID(oid.ExtensionCRLDistributionPoints)}
@@ -281,6 +268,11 @@ func TestSignCSRIssuerGeneratedExtensions(t *testing.T) {
 			issuer.AddProfile("default", profile)
 
 			crt, _, err := issuer.Sign(t.Context(), csr.SignRequest{Request: policyCSR(t, entity.PrivateKey, nil, crlDP(t, csrCRL))})
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+				assert.ErrorIs(t, err, csr.ErrInvalidRequest)
+				return
+			}
 			require.NoError(t, err)
 			assertUniqueExtensions(t, crt)
 			assert.Equal(t, tc.want, crt.CRLDistributionPoints)
@@ -391,6 +383,10 @@ func TestSignProfileGeneratedExtensionsWin(t *testing.T) {
 		Usage:       []string{"digital signature", "ocsp signing"},
 		OCSPNoCheck: true,
 		Policies:    []csr.CertificatePolicy{{ID: csr.OID{1, 2, 1000, 1}}},
+		AllowedExtensions: []csr.OID{
+			csr.OID(oid.ExtensionCertificatePolicies),
+			csr.OID(oid.OCSPNoCheck),
+		},
 	}
 	require.NoError(t, profile.Validate())
 	issuer.AddProfile("default", profile)

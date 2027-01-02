@@ -412,7 +412,9 @@ func validateDelegatedOCSPKey(aia *AIAConfig) error {
 // from the usages), and a new responder outlives ocspExpiry, so it is not
 // immediately due for renewal. validityWindow backdates NotBefore by the
 // profile backdate from now rounded to the minute, so the expiry must exceed
-// ocspExpiry + backdate + delegatedValidityMargin. It runs in CreateIssuer
+// ocspExpiry + backdate + delegatedValidityMargin. A min_expiry is refused: a
+// responder certificate ends with its issuer, and an issuer that ends soon
+// still answers. It runs in CreateIssuer
 // and again before each issuance, on the profile snapshot that is signed with.
 func validateDelegatedOCSPProfile(p *CertProfile, name string, aia *AIAConfig, ocspExpiry time.Duration) error {
 	if p == nil {
@@ -446,6 +448,9 @@ func validateDelegatedOCSPProfile(p *CertProfile, name string, aia *AIAConfig, o
 	}
 	if !hasOCSPSigning {
 		return errors.Errorf("delegated_ocsp_profile %q extended key usage must include %q", name, ocspSigningUsage)
+	}
+	if p.MinExpiry != 0 {
+		return errors.Errorf("delegated_ocsp_profile %q must not set min_expiry: a responder certificate ends with its issuer", name)
 	}
 	backdate := effectiveBackdate(p)
 	if expiry := p.Expiry.TimeDuration(); expiry <= ocspExpiry+backdate+delegatedValidityMargin {

@@ -320,6 +320,42 @@ func TestPreparedCertificateExpires(t *testing.T) {
 	})
 }
 
+// A certificate whose validity ends before MaxPreparedAge is not signed once it
+// is over, whether the request or the end of the issuer set it.
+func TestPreparedCertificateValidityEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const left = 10 * time.Second
+		issuer, signer, request := prepareIssuer(t, csr.AlgoECDSA, csr.CurveP256, previewProfiles(t), nil)
+		requested := csr.SignRequest{Request: request, NotAfter: time.Now().Add(left)}
+		inTime, err := issuer.Prepare(requested)
+		require.NoError(t, err)
+		late, err := issuer.Prepare(requested)
+		require.NoError(t, err)
+
+		time.Sleep(left - time.Second)
+		_, _, err = inTime.Sign(t.Context())
+		require.NoError(t, err)
+
+		time.Sleep(time.Second)
+		crt, _, err := late.Sign(t.Context())
+		require.ErrorIs(t, err, authority.ErrPreparedExpired)
+		assert.NotErrorIs(t, err, csr.ErrInvalidRequest)
+		assert.Nil(t, crt)
+
+		// the issuer ends first
+		time.Sleep(time.Until(issuer.Bundle().Cert.NotAfter) - left)
+		capped, err := issuer.Prepare(csr.SignRequest{Request: request})
+		require.NoError(t, err)
+		require.Equal(t, issuer.Bundle().Cert.NotAfter, capped.Certificate().NotAfter)
+		time.Sleep(left)
+		crt, _, err = capped.Sign(t.Context())
+		require.ErrorIs(t, err, authority.ErrPreparedExpired)
+		assert.Nil(t, crt)
+		assert.Equal(t, int32(1), signer.calls.Load())
+	})
+}
+
 // A caller that waits for the signature of another one leaves when its
 // context ends, and one whose turn comes too late does not sign.
 func TestPreparedCertificateWaits(t *testing.T) {

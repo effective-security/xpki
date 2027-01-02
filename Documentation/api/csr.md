@@ -214,7 +214,7 @@ func ApplySAN(template *x509.Certificate, names []string) error
 ApplySAN replaces the subject alternative names of template with names parsed by ParseSAN: DNSNames, EmailAddresses, IPAddresses and URIs are replaced \(a type with no names becomes nil\), and every raw SAN extension is removed from ExtraExtensions, keeping the order of the others. A nil names leaves template unchanged, so the names of a parsed CSR survive; a non\-nil empty slice clears them. A nil template is an error. On error template is unchanged.
 
 <a name="DecodeCDP"></a>
-## func [DecodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L514>)
+## func [DecodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L515>)
 
 ```go
 func DecodeCDP(val []byte) ([]string, error)
@@ -245,7 +245,7 @@ func DefaultSigAlgo(priv crypto.Signer) x509.SignatureAlgorithm
 DefaultSigAlgo returns the X.509 signature algorithm for priv: the one a SignatureAlgorithmer advertises, else one chosen by key type and size. RSA keys of 2048 and 3072 bits use SHA\-256 and keys of 4096 bits or more SHA\-512 \(NIST SP 800\-57 rates 3072\-bit RSA at 128 bits, matching SHA\-256, and GCP KMS signs 3072\-bit keys only with SHA\-256, XPKI\-114\); ECDSA P\-256, P\-384 and P\-521 use SHA\-256, SHA\-384 and SHA\-512; an ML\-DSA key uses the algorithm of its parameter set \(x509.MLDSA44, MLDSA65 or MLDSA87\), which signs the message itself. SHA\-1 is never returned; other key types give x509.UnknownSignatureAlgorithm.
 
 <a name="EncodeCDP"></a>
-## func [EncodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L463>)
+## func [EncodeCDP](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L464>)
 
 ```go
 func EncodeCDP(cdp []string) (*pkix.Extension, error)
@@ -254,7 +254,7 @@ func EncodeCDP(cdp []string) (*pkix.Extension, error)
 EncodeCDP returns CRLDP
 
 <a name="EncodeCDPFull"></a>
-## func [EncodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L488>)
+## func [EncodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L489>)
 
 ```go
 func EncodeCDPFull(cdp []string, issuer asn1.RawValue) (*pkix.Extension, error)
@@ -283,7 +283,7 @@ DecodeProfile reads the result, under the same name. name is as in DecodeProfile
 Only a value is replaced, not a key or a comment, and a variable cannot add a key. A variable that is not set is an error, not an empty field, and so is any other $\{: there is no $\{file://\} or $\{env://\}, as a configuration of the authority package has. A value of several lines is an error too. An error names the variable and not its value. The lines of YAML and JSON stay where they are; TOML with a variable is written anew, without its comments.
 
 <a name="FindAttr"></a>
-## func [FindAttr](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L445>)
+## func [FindAttr](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L446>)
 
 ```go
 func FindAttr(attrs []pkix.AttributeTypeAndValue, id asn1.ObjectIdentifier) *pkix.AttributeTypeAndValue
@@ -301,7 +301,7 @@ func IsPostQuantumAlgo(algo string) bool
 IsPostQuantumAlgo reports whether algo names a post\-quantum key algorithm a KeyRequest can ask for: ML\-DSA \(case\-insensitive, with or without the hyphen\).
 
 <a name="Parse"></a>
-## func [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L258>)
+## func [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L259>)
 
 ```go
 func Parse(csrBytes []byte) (*x509.Certificate, error)
@@ -310,7 +310,7 @@ func Parse(csrBytes []byte) (*x509.Certificate, error)
 Parse takes an incoming certificate request and builds a certificate template from it. Its error is an ErrInvalidRequest.
 
 <a name="ParsePEM"></a>
-## func [ParsePEM](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L315>)
+## func [ParsePEM](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L316>)
 
 ```go
 func ParsePEM(csrPEM []byte) (*x509.Certificate, error)
@@ -319,7 +319,7 @@ func ParsePEM(csrPEM []byte) (*x509.Certificate, error)
 ParsePEM takes an incoming certificate request and builds a certificate template from it. Its error is an ErrInvalidRequest.
 
 <a name="PopulateName"></a>
-## func [PopulateName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L415>)
+## func [PopulateName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L416>)
 
 ```go
 func PopulateName(raSubject *X509Subject, csrSubject pkix.Name) pkix.Name
@@ -352,7 +352,7 @@ type AllowedFields struct {
 ```
 
 <a name="BasicConstraints"></a>
-## type [BasicConstraints](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L26-L29>)
+## type [BasicConstraints](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L27-L30>)
 
 BasicConstraints CSR information RFC 5280, 4.2.1.9
 
@@ -388,7 +388,7 @@ type CertificatePolicyQualifier struct {
 ```
 
 <a name="CertificateRequest"></a>
-## type [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L195-L208>)
+## type [CertificateRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L196-L209>)
 
 A CertificateRequest encapsulates the API interface to the certificate request functionality.
 
@@ -410,7 +410,7 @@ type CertificateRequest struct {
 ```
 
 <a name="CertificateRequest.AddSAN"></a>
-### func \(\*CertificateRequest\) [AddSAN](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L233>)
+### func \(\*CertificateRequest\) [AddSAN](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L234>)
 
 ```go
 func (r *CertificateRequest) AddSAN(s string)
@@ -419,7 +419,7 @@ func (r *CertificateRequest) AddSAN(s string)
 AddSAN adds a SAN value to the request
 
 <a name="CertificateRequest.Name"></a>
-### func \(\*CertificateRequest\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L329>)
+### func \(\*CertificateRequest\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L330>)
 
 ```go
 func (r *CertificateRequest) Name() pkix.Name
@@ -428,7 +428,7 @@ func (r *CertificateRequest) Name() pkix.Name
 Name returns the PKIX name for the request.
 
 <a name="CertificateRequest.Validate"></a>
-### func \(\*CertificateRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L214>)
+### func \(\*CertificateRequest\) [Validate](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L215>)
 
 ```go
 func (r *CertificateRequest) Validate() error
@@ -437,7 +437,7 @@ func (r *CertificateRequest) Validate() error
 Validate provides the default validation logic for certificate authority certificates. The only requirement here is that the certificate have a non\-empty subject field. The error is an ErrInvalidRequest.
 
 <a name="DistributionPoint"></a>
-## type [DistributionPoint](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L558-L562>)
+## type [DistributionPoint](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L559-L563>)
 
 DistributionPoint defines CDP as per RFC 5280, 4.2.1.14
 
@@ -450,7 +450,7 @@ type DistributionPoint struct {
 ```
 
 <a name="DistributionPointName"></a>
-## type [DistributionPointName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L565-L568>)
+## type [DistributionPointName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L566-L569>)
 
 DistributionPointName is a part of DistributionPoint
 
@@ -462,7 +462,7 @@ type DistributionPointName struct {
 ```
 
 <a name="Duration"></a>
-## type [Duration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L110>)
+## type [Duration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L114>)
 
 Duration represents a period of time, its the same as time.Duration but supports better marshalling from json
 
@@ -471,7 +471,7 @@ type Duration time.Duration
 ```
 
 <a name="Duration.MarshalJSON"></a>
-### func \(Duration\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L142>)
+### func \(Duration\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L152>)
 
 ```go
 func (d Duration) MarshalJSON() ([]byte, error)
@@ -480,7 +480,7 @@ func (d Duration) MarshalJSON() ([]byte, error)
 MarshalJSON encodes our custom Duration value as a quoted version of its underlying value's String\(\) output this means you get a duration with a trailing units indicator, e.g. "10m0s"
 
 <a name="Duration.String"></a>
-### func \(Duration\) [String](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L147>)
+### func \(Duration\) [String](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L157>)
 
 ```go
 func (d Duration) String() string
@@ -489,7 +489,7 @@ func (d Duration) String() string
 String returns a string formatted version of the duration in a valueUnits format, e.g. 5m0s for 5 minutes
 
 <a name="Duration.TimeDuration"></a>
-### func \(Duration\) [TimeDuration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L152>)
+### func \(Duration\) [TimeDuration](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L162>)
 
 ```go
 func (d Duration) TimeDuration() time.Duration
@@ -498,7 +498,7 @@ func (d Duration) TimeDuration() time.Duration
 TimeDuration returns this duration in a time.Duration type
 
 <a name="Duration.UnmarshalJSON"></a>
-### func \(\*Duration\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L116>)
+### func \(\*Duration\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L120>)
 
 ```go
 func (d *Duration) UnmarshalJSON(b []byte) error
@@ -507,7 +507,7 @@ func (d *Duration) UnmarshalJSON(b []byte) error
 UnmarshalJSON handles decoding our custom json serialization for Durations json values that are numbers are treated as seconds json values that are strings, can use the standard time.Duration units indicators e.g. this can decode val:100 as well as val:"10m"
 
 <a name="Duration.UnmarshalYAML"></a>
-### func \(\*Duration\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L128>)
+### func \(\*Duration\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L138>)
 
 ```go
 func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error
@@ -516,7 +516,7 @@ func (d *Duration) UnmarshalYAML(unmarshal func(any) error) error
 UnmarshalYAML handles decoding our custom json serialization for Durations
 
 <a name="GeneralName"></a>
-## type [GeneralName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L593-L600>)
+## type [GeneralName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L594-L601>)
 
 GeneralName represents a General Names sequence as defined in RFC 5820 section 4.2.1.6.
 
@@ -555,7 +555,7 @@ type GeneralName struct {
 ```
 
 <a name="DecodeCDPFull"></a>
-### func [DecodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L531>)
+### func [DecodeCDPFull](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L532>)
 
 ```go
 func DecodeCDPFull(val []byte) ([]string, []GeneralName, error)
@@ -564,7 +564,7 @@ func DecodeCDPFull(val []byte) ([]string, []GeneralName, error)
 DecodeCDPFull returns list of CDP
 
 <a name="GeneralName.Parse"></a>
-### func \(\*GeneralName\) [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L617>)
+### func \(\*GeneralName\) [Parse](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L618>)
 
 ```go
 func (e *GeneralName) Parse(raw asn1.RawValue) error
@@ -698,7 +698,7 @@ type KeyRequestGen interface {
 ```
 
 <a name="OID"></a>
-## type [OID](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L33>)
+## type [OID](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L34>)
 
 OID is the asn1's ObjectIdentifier, provide a custom JSON marshal / unmarshal.
 
@@ -707,7 +707,7 @@ type OID asn1.ObjectIdentifier
 ```
 
 <a name="ParseObjectIdentifier"></a>
-### func [ParseObjectIdentifier](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L91>)
+### func [ParseObjectIdentifier](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L92>)
 
 ```go
 func ParseObjectIdentifier(oidString string) (oid OID, err error)
@@ -716,7 +716,7 @@ func ParseObjectIdentifier(oidString string) (oid OID, err error)
 ParseObjectIdentifier parses a dotted\-decimal OID string. The whole string must be digits separated by single dots; anything else is an error.
 
 <a name="OID.Equal"></a>
-### func \(OID\) [Equal](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L36>)
+### func \(OID\) [Equal](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L37>)
 
 ```go
 func (oid OID) Equal(other OID) bool
@@ -725,7 +725,7 @@ func (oid OID) Equal(other OID) bool
 Equal reports whether oi and other represent the same identifier.
 
 <a name="OID.MarshalJSON"></a>
-### func \(OID\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L82>)
+### func \(OID\) [MarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L83>)
 
 ```go
 func (oid OID) MarshalJSON() ([]byte, error)
@@ -734,7 +734,7 @@ func (oid OID) MarshalJSON() ([]byte, error)
 MarshalJSON marshals an oid into a JSON string.
 
 <a name="OID.MarshalYAML"></a>
-### func \(OID\) [MarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L77>)
+### func \(OID\) [MarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L78>)
 
 ```go
 func (oid OID) MarshalYAML() (any, error)
@@ -743,7 +743,7 @@ func (oid OID) MarshalYAML() (any, error)
 MarshalYAML marshals an oid into a YAML string of dotted decimals.
 
 <a name="OID.String"></a>
-### func \(OID\) [String](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L40>)
+### func \(OID\) [String](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L41>)
 
 ```go
 func (oid OID) String() string
@@ -752,7 +752,7 @@ func (oid OID) String() string
 
 
 <a name="OID.UnmarshalJSON"></a>
-### func \(\*OID\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L46>)
+### func \(\*OID\) [UnmarshalJSON](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L47>)
 
 ```go
 func (oid *OID) UnmarshalJSON(data []byte) (err error)
@@ -761,7 +761,7 @@ func (oid *OID) UnmarshalJSON(data []byte) (err error)
 UnmarshalJSON unmarshals a JSON string into an OID: dotted decimals, or a name registered in the oid package.
 
 <a name="OID.UnmarshalYAML"></a>
-### func \(\*OID\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L61>)
+### func \(\*OID\) [UnmarshalYAML](<https://github.com/effective-security/xpki/blob/main/csr/types.go#L62>)
 
 ```go
 func (oid *OID) UnmarshalYAML(unmarshal func(any) error) error
@@ -871,11 +871,11 @@ func (s *SAN) Validate() error
 Validate checks the names of s with the rules of ParseSAN and drops duplicates in place, so names that are already classified, such as the names of a parsed CSR, get the same validation as names given as strings \(XPKI\-059\). On error s is unchanged. The returned error joins every invalid name as \`invalid SAN "name": reason\`, and is an ErrInvalidRequest.
 
 <a name="SignRequest"></a>
-## type [SignRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L152-L174>)
+## type [SignRequest](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L152-L175>)
 
 SignRequest stores a signature request, which contains the SAN, the PEM\-encoded CSR, optional subject information, and the signature profile.
 
-Extensions provided in the request are copied into the certificate, as long as they are in the allowed list for the issuer's policy \(an empty list allows all\). Extensions requested in the CSR are copied only when explicitly allowed; key usages, SAN, basic constraints, key identifiers and OCSP no\-check are always taken from the profile and permitted CSR fields instead.
+Extensions provided in the request, and those of the CSR, are copied into the certificate when the profile lists them in its allowed extensions; an extension that is not listed fails the request, and an empty list allows none. Key usages, SAN, basic constraints, key identifiers and OCSP no\-check of the CSR are ignored: they are taken from the profile and the permitted CSR fields instead.
 
 ```go
 type SignRequest struct {
@@ -895,13 +895,14 @@ type SignRequest struct {
     // If provided, NotAfter will be used without modification (except
     // for canonicalization and clipping to the issuer's NotAfter) as the
     // value of the notAfter field of the certificate. The signer rejects a
-    // NotAfter that is not after NotBefore or exceeds the profile expiry.
+    // NotAfter that is not after NotBefore, that has passed, or that gives a
+    // validity over the profile expiry or under its min_expiry.
     NotAfter time.Time `json:"-" yaml:"-"`
 }
 ```
 
 <a name="SignRequest.ExtensionsIDs"></a>
-### func \(\*SignRequest\) [ExtensionsIDs](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L185>)
+### func \(\*SignRequest\) [ExtensionsIDs](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L186>)
 
 ```go
 func (r *SignRequest) ExtensionsIDs() []string
@@ -910,7 +911,7 @@ func (r *SignRequest) ExtensionsIDs() []string
 ExtensionsIDs returns list of extension IDs in the request
 
 <a name="SignRequest.SubjectCommonName"></a>
-### func \(\*SignRequest\) [SubjectCommonName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L177>)
+### func \(\*SignRequest\) [SubjectCommonName](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L178>)
 
 ```go
 func (r *SignRequest) SubjectCommonName() string
@@ -1038,7 +1039,7 @@ type X509Subject struct {
 ```
 
 <a name="X509Subject.Name"></a>
-### func \(\*X509Subject\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L340>)
+### func \(\*X509Subject\) [Name](<https://github.com/effective-security/xpki/blob/main/csr/csr.go#L341>)
 
 ```go
 func (s *X509Subject) Name() pkix.Name

@@ -143,12 +143,12 @@ func (ext X509Extension) GetValue() ([]byte, error) {
 // SignRequest stores a signature request, which contains the SAN,
 // the PEM-encoded CSR, optional subject information, and the signature profile.
 //
-// Extensions provided in the request are copied into the certificate, as
-// long as they are in the allowed list for the issuer's policy (an empty
-// list allows all). Extensions requested in the CSR are copied only when
-// explicitly allowed; key usages, SAN, basic constraints, key identifiers
-// and OCSP no-check are always taken from the profile and permitted CSR
-// fields instead.
+// Extensions provided in the request, and those of the CSR, are copied into
+// the certificate when the profile lists them in its allowed extensions; an
+// extension that is not listed fails the request, and an empty list allows
+// none. Key usages, SAN, basic constraints, key identifiers and OCSP no-check
+// of the CSR are ignored: they are taken from the profile and the permitted
+// CSR fields instead.
 type SignRequest struct {
 	SAN          []string        `json:"san" yaml:"san"`
 	Request      string          `json:"certificate_request" yaml:"certificate_request"`
@@ -169,7 +169,8 @@ type SignRequest struct {
 	// If provided, NotAfter will be used without modification (except
 	// for canonicalization and clipping to the issuer's NotAfter) as the
 	// value of the notAfter field of the certificate. The signer rejects a
-	// NotAfter that is not after NotBefore or exceeds the profile expiry.
+	// NotAfter that is not after NotBefore, that has passed, or that gives a
+	// validity over the profile expiry or under its min_expiry.
 	NotAfter time.Time `json:"-" yaml:"-"`
 }
 

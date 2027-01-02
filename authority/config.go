@@ -87,10 +87,6 @@ type IssuerConfig struct {
 	// RootBundleFile specifies location of the Root CA file
 	RootBundleFile string `json:"root_bundle,omitempty" yaml:"root_bundle,omitempty"`
 
-	// OmitDisabledExtensions specifies to not fail a request,
-	// but omit not allowed extensions
-	OmitDisabledExtensions bool `json:"omit_disabled_extensions,omitempty" yaml:"omit_disabled_extensions,omitempty"`
-
 	// AIA specifies AIA configuration
 	AIA *AIAConfig `json:"aia,omitempty" yaml:"aia,omitempty"`
 
@@ -268,7 +264,16 @@ type CertProfile struct {
 	CAConstraint CAConstraint `json:"ca_constraint" yaml:"ca_constraint"`
 	OCSPNoCheck  bool         `json:"ocsp_no_check" yaml:"ocsp_no_check"`
 
-	Expiry   csr.Duration `json:"expiry" yaml:"expiry"`
+	// Expiry is the validity of a certificate whose request has no NotAfter,
+	// and the longest one that a request may ask for.
+	Expiry csr.Duration `json:"expiry" yaml:"expiry"`
+	// MinExpiry is the shortest validity, from NotBefore to NotAfter, that is
+	// signed; zero sets none. A shorter one is refused, whether the request
+	// asks for it or it is what the end of the issuer leaves. The profile of a
+	// delegated OCSP responder must not set it.
+	MinExpiry csr.Duration `json:"min_expiry,omitempty" yaml:"min_expiry,omitempty"`
+	// Backdate is how long before the signature a certificate is valid, and the
+	// earliest NotBefore a request may ask for; zero is 5 minutes.
 	Backdate csr.Duration `json:"backdate" yaml:"backdate"`
 
 	// Extensions are added to every certificate issued with the profile.
@@ -280,11 +285,14 @@ type CertProfile struct {
 
 	// AllowedExtensions lists the extensions that a request may supply, by
 	// dotted decimals or registered name.
-	// For SignRequest.Extensions (trusted RA) an empty list allows all.
-	// For CSR extensions (untrusted) an empty list allows none, and key
-	// usages, SAN, basic constraints, key identifiers and OCSP no-check
-	// are never taken from a CSR (XPKI-049). A CSR AIA or CRL DP is
-	// ignored when the issuer generates its own.
+	// An empty list allows none, and a request with an extension that is not
+	// listed is refused, whether SignRequest.Extensions or the CSR has it.
+	// A listed extension of SignRequest.Extensions takes the place of the one
+	// the issuer makes, so list a key usage or a SAN only for an RA that may
+	// set it. Key usages, SAN, basic constraints, key identifiers and OCSP
+	// no-check are never taken from a CSR, listed or not: they are ignored
+	// there (XPKI-049). A CSR AIA or CRL DP is ignored when the issuer
+	// generates its own.
 	AllowedExtensions []csr.OID `json:"allowed_extensions" yaml:"allowed_extensions"`
 
 	// AllowedNames specifies a RegExp to check for allowed names: every
@@ -547,6 +555,9 @@ func (p *CertProfile) Validate() error {
 	if p.Expiry == 0 {
 		return errors.New("no expiry set")
 	}
+	if err := p.checkExpiry(); err != nil {
+		return err
+	}
 
 	if len(p.Usage) == 0 && p.FindExtension(oid.ExtensionKeyUsage) == nil {
 		return errors.New("no usages specified")
@@ -606,6 +617,24 @@ func (p *CertProfile) Validate() error {
 	return nil
 }
 
+// checkExpiry returns an error if no validity in whole seconds, which is what a
+// certificate has, fits the expiry and the min_expiry. A profile without expiry, which only Validate refuses, has no
+// upper bound.
+func (p *CertProfile) checkExpiry() error {
+	expiry, minExpiry := p.Expiry.TimeDuration(), p.MinExpiry.TimeDuration()
+	longest := expiry.Truncate(validityPrecision)
+	if expiry < 0 || (expiry > 0 && longest == 0) {
+		return errors.Errorf("invalid expiry: %s", expiry)
+	}
+	if minExpiry < 0 {
+		return errors.Errorf("invalid min_expiry: %s", minExpiry)
+	}
+	if expiry > 0 && minExpiry > longest {
+		return errors.Errorf("min_expiry %s exceeds expiry %s", minExpiry, longest)
+	}
+	return nil
+}
+
 // validateExtensions rejects profiles that define an extension OID twice,
 // which would produce a certificate that does not parse (XPKI-050), and
 // an extension whose value does not decode or whose content does not
@@ -632,26 +661,11 @@ func (p *CertProfile) validateExtensions() error {
 	return nil
 }
 
-// IsAllowedExtention returns true if a SignRequest may supply the extension.
-// An empty AllowedExtensions allows every extension from the trusted RA.
+// IsAllowedExtention returns true if a request may supply the extension, in
+// SignRequest.Extensions or in the CSR: it is listed in AllowedExtensions. An
+// empty list allows none.
 func (p *CertProfile) IsAllowedExtention(oid csr.OID) bool {
-	if len(p.AllowedExtensions) == 0 {
-		// if non specified, then all allowed
-		return true
-	}
-	for _, allowed := range p.AllowedExtensions {
-		if allowed.Equal(oid) {
-			return true
-		}
-	}
-	return false
-}
-
-// allowsCSRExtension returns true if a CSR may supply the extension: it must
-// be listed in AllowedExtensions, and an empty list allows none (XPKI-049).
-func (p *CertProfile) allowsCSRExtension(id asn1.ObjectIdentifier) bool {
-	other := csr.OID(id)
-	return slices.ContainsFunc(p.AllowedExtensions, other.Equal)
+	return slices.ContainsFunc(p.AllowedExtensions, oid.Equal)
 }
 
 // Names accepted in CertProfile.AllowedKeyAlgorithms.

@@ -87,8 +87,8 @@ flowchart TD
     CSR --> F["copy CSR fields permitted by allowed_fields (nil = subject + all SANs)"]
     F --> N["merge RA Subject; check allowed_names / dns / email / uri regexes"]
     N --> E1["add profile extensions (a repeated OID fails)"]
-    E1 --> E2["add RA extensions: allow-list, empty = all; skip OIDs already set"]
-    E2 --> E3["filter CSR extensions: drop profile-owned OIDs; others need allow-list"]
+    E1 --> E2["add RA extensions: an OID that is not in the allow-list fails; skip OIDs already set"]
+    E2 --> E3["filter CSR extensions: drop profile-owned OIDs; any other that is not in the allow-list fails"]
     E3 --> SAN["RA SAN, if set, replaces SANs"]
     SAN --> T["fillTemplate: validity window, KU/EKU, CA constraints, SKI, AIA/CRL/OCSP URLs, policies, OCSP no-check"]
     T --> E4["append accepted CSR extensions not already produced"]
@@ -114,9 +114,9 @@ value derived from the profile. The CSR rules below exist for that reason.
 | AIA `1.3.6.1.5.5.7.1.1`, CRL DP `2.5.29.31`           | issuer `aia` URLs                          | if allow-listed; overrides        | if allow-listed and the issuer generates none                     |
 | any other OID                                         | raw `extensions` (wins)                    | if allow-listed                   | if allow-listed                                                   |
 
-- **Allow-list.** `allowed_extensions` empty: all SignRequest extensions are
-  allowed and no CSR extensions are. A disallowed extension fails the request.
-  With the issuer's `omit_disabled_extensions`, it is dropped instead.
+- **Allow-list.** `allowed_extensions` is the only rule for the extensions of a
+  request, in the SignRequest and in the CSR. One that is not listed fails the
+  request, and an empty list allows none. Nothing drops it silently.
 - **Profile-owned OIDs.** "never" rows are dropped silently from the CSR even
   when allow-listed.
 - **Precedence per OID.** The issued certificate has exactly one extension per
@@ -167,12 +167,19 @@ samples: `testdata/ca-config.extensions.yaml` and
 | ------------------------ | ----------------------------------------------------------------------- |
 | no times                 | NotBefore = now (rounded to a minute) − `backdate` (default 5m); NotAfter = NotBefore + `expiry` |
 | explicit NotBefore       | must be ≥ now − `backdate`; a future NotBefore is allowed              |
-| explicit NotAfter        | must be after NotBefore, and NotAfter − NotBefore ≤ `expiry`            |
-| beyond the issuer        | NotAfter is clipped to the issuer NotAfter; fails if nothing remains   |
+| explicit NotAfter        | must be after NotBefore and after now, and `min_expiry` ≤ NotAfter − NotBefore ≤ `expiry` |
+| beyond the issuer        | NotAfter is clipped to the issuer NotAfter; fails if the issuer has expired, or if less than `min_expiry` remains |
 
-Invalid windows are rejected, never adjusted. A profile without `expiry`
+Invalid windows are rejected, never adjusted. The times are cut to whole seconds,
+as a certificate has them, before they are checked. `expiry` is the default validity
+and the longest one. `min_expiry` is the shortest one, from NotBefore to
+NotAfter, so it includes the `backdate`; without it there is none, and a
+certificate of an issuer that ends soon may be valid for minutes.
+`delegated_ocsp_profile` must not set it: a responder certificate ends with its
+issuer. `Validate` refuses a negative `expiry` or `min_expiry`, and a
+`min_expiry` over `expiry`. A profile without `expiry`
 (only possible when added without `Validate`) needs an explicit NotAfter and
-has no lifetime bound.
+has no upper bound.
 
 ### Key algorithm policy
 
@@ -211,8 +218,8 @@ from a failure of the issuer, for `Sign`, `Prepare`, `Preview`, `PreviewRoot` an
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | a CSR that does not parse or whose signature is wrong                                         | the CA key does not sign, or the context ends                                            |
 | a profile that the issuer does not have, or one of a leaf for a root                          | the key provider makes no key for a root                                                 |
-| a name, a key algorithm or an extension that is invalid or not allowed                        | a profile without expiry or usages, or with invalid policies or extensions               |
-| a `NotBefore` or `NotAfter` outside the profile, or a `NotBefore` after the end of a valid CA | the CA certificate has expired                                                           |
+| a name, a key algorithm or an extension that is invalid or not allowed                        | a profile without expiry or usages, or with an invalid expiry, policies or extensions    |
+| a `NotBefore` or `NotAfter` outside the profile, or a `NotBefore` after the end of a valid CA | the CA certificate has expired, or ends before the `min_expiry` of the profile           |
 | a subject or an extension that X.509 cannot encode or parse                                   | the same in an extension of the profile, which replaces the one of the request           |
 | an ML-DSA key with a profile whose key usages do not suit one                                 | a refused certificate of the delegated OCSP responder: `SignOCSP` has no such request    |
 

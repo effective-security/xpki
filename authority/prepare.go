@@ -17,8 +17,8 @@ const MaxPreparedAge = time.Minute
 
 var (
 	// ErrPreparedExpired is the error of PreparedCertificate.Sign for a
-	// certificate that was prepared more than MaxPreparedAge ago. Prepare the
-	// request again.
+	// certificate that was prepared more than MaxPreparedAge ago, or whose
+	// validity is over. Prepare the request again.
 	ErrPreparedExpired = errors.New("prepared certificate has expired")
 	// ErrPreparedSigned is the error of PreparedCertificate.Sign for a
 	// certificate that is signed already: another signature would make a
@@ -72,7 +72,7 @@ func (ca *Issuer) Prepare(raReq csr.SignRequest) (*PreparedCertificate, error) {
 		ext.Id = slices.Clone(ext.Id)
 		ext.Value = slices.Clone(ext.Value)
 	}
-	unsigned, err := ca.preview(template, profile)
+	unsigned, err := ca.preview(template, profile, asksValidity(raReq))
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,8 @@ func (p *PreparedCertificate) Certificate() *x509.Certificate {
 //
 // It succeeds once: after that the error is ErrPreparedSigned. A signature that
 // failed gave no certificate, and the caller may try again, until
-// MaxPreparedAge after Prepare; then the error is ErrPreparedExpired. Neither is
+// MaxPreparedAge after Prepare, or the end of the validity of the certificate when
+// that is sooner; then the error is ErrPreparedExpired. Neither is
 // csr.ErrInvalidRequest: the request may be prepared again.
 func (p *PreparedCertificate) Sign(ctx context.Context) (*x509.Certificate, []byte, error) {
 	if p == nil || p.issuer == nil {
@@ -128,12 +129,14 @@ func (p *PreparedCertificate) Sign(ctx context.Context) (*x509.Certificate, []by
 		}
 	}()
 
-	if time.Since(p.created) > MaxPreparedAge {
+	now := time.Now()
+	if now.Sub(p.created) > MaxPreparedAge || !p.template.NotAfter.After(now) {
 		return nil, nil, errors.WithStack(ErrPreparedExpired)
 	}
 
 	defer metricskey.PerfCAOperation.MeasureSince(time.Now(), p.issuer.label, "sign_cert")
-	crt, crtPEM, err := p.issuer.sign(ctx, p.template, p.profile)
+	// Prepare has the errors of the request
+	crt, crtPEM, err := p.issuer.sign(ctx, p.template, p.profile, now, false)
 	if err != nil {
 		return nil, nil, errors.WithStack(err)
 	}

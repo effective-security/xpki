@@ -41,9 +41,9 @@ func TestIssuerSignExtensions(t *testing.T) {
 	extensionID := csr.OID{1, 2, 3, 4}
 	allowedID := csr.OID{1, 2, 3, 5}
 	for _, tc := range []struct {
-		name                                          string
-		omit, csrExtension, allowed, profileExtension bool
-		value, want                                   string
+		name                                    string
+		csrExtension, allowed, profileExtension bool
+		value, want                             string
 	}{
 		{
 			name:    "request allowed",
@@ -54,11 +54,6 @@ func TestIssuerSignExtensions(t *testing.T) {
 			name:  "request denied",
 			value: "hex:0500",
 			want:  "extension not allowed: 1.2.3.4",
-		},
-		{
-			name:  "request omitted",
-			omit:  true,
-			value: "hex:0500",
 		},
 		{
 			name:    "invalid request value",
@@ -111,7 +106,6 @@ func TestIssuerSignExtensions(t *testing.T) {
 			issuer.AddProfile("default", profile)
 			assert.Same(t, profile, issuer.Profile("default"))
 			assert.Contains(t, issuer.Profiles(), "default")
-			issuer.cfg.OmitDisabledExtensions = tc.omit
 			template := &x509.CertificateRequest{Subject: pkix.Name{CommonName: "signing test"}}
 			request := csr.SignRequest{}
 			if tc.csrExtension {
@@ -142,12 +136,8 @@ func TestIssuerSignExtensions(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, cert.CheckSignatureFrom(entity.Certificate))
 			ext := certutil.FindExtension(cert.Extensions, asn1.ObjectIdentifier(extensionID))
-			if tc.omit {
-				assert.Nil(t, ext)
-			} else {
-				require.NotNil(t, ext)
-				assert.Equal(t, []byte{5, 0}, ext.Value)
-			}
+			require.NotNil(t, ext)
+			assert.Equal(t, []byte{5, 0}, ext.Value)
 		})
 	}
 }
@@ -183,12 +173,12 @@ func TestIssuerTemplateErrors(t *testing.T) {
 	}
 	require.Error(t, issuer.fillTemplate(&x509.Certificate{PublicKey: struct{}{}}, profile, time.Time{}, time.Time{}))
 	self := &Issuer{}
-	_, _, err = self.sign(t.Context(), &x509.Certificate{}, profile)
+	_, _, err = self.sign(t.Context(), &x509.Certificate{}, profile, time.Now(), false)
 	require.EqualError(t, err, "CA template is not specified")
 	_, _, err = issuer.sign(t.Context(), &x509.Certificate{
 		PublicKey: struct{}{},
 		NotAfter:  entity.Certificate.NotAfter.Add(time.Hour),
-	}, profile)
+	}, profile, time.Now(), false)
 	require.ErrorContains(t, err, "create certificate")
 	assert.Equal(t, []string{"1.2.3"}, extensionsList(&x509.Certificate{Extensions: []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 2, 3}}}}))
 }

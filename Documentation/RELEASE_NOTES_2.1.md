@@ -17,6 +17,10 @@ sends a failed OAuth2 code exchange once (see
 [The auth style of an OAuth2 client](#the-auth-style-of-an-oauth2-client)),
 signs the certificate that was checked (see
 [A certificate that is checked before it is signed](#a-certificate-that-is-checked-before-it-is-signed)),
+signs only the extensions that a profile lists (see
+[The extensions of a request follow the profile](#the-extensions-of-a-request-follow-the-profile)),
+refuses a validity that is over or too short (see
+[The shortest validity of a profile](#the-shortest-validity-of-a-profile)),
 and changes the fixtures of the tests:
 the PKCS#11 token and the AWS KMS emulator both have ML-DSA now, so the
 post-quantum paths of `crypto11` and `awskmscrypto` run in CI. An
@@ -484,9 +488,51 @@ crt, certPEM, err := prepared.Sign(ctx)
   `authority.ErrPreparedSigned`: it would make a second certificate with the
   serial number. A signature that failed may be tried again.
 - **`Sign` refuses a certificate prepared more than a minute ago**
-  (`authority.MaxPreparedAge`) with `authority.ErrPreparedExpired`. Prepare the
+  (`authority.MaxPreparedAge`), or whose validity is over, with
+  `authority.ErrPreparedExpired`. Prepare the
   request again. Neither error is `csr.ErrInvalidRequest`.
 - `Issuer.Preview` and `Issuer.Sign` are as they were.
+
+### The extensions of a request follow the profile
+
+`allowed_extensions` had two meanings when it was empty: no extension of a CSR,
+and every extension of `SignRequest.Extensions`. So a profile that said nothing
+let the caller of `Issuer.Sign` replace its key usages, its extended key usages
+and the names. With `omit_disabled_extensions` of the issuer, an extension that
+was not allowed was left out of the certificate without an error.
+
+- **An extension is signed when the profile lists it**, whether the
+  `SignRequest` or the CSR has it. Any other fails the request with
+  `extension not allowed: <OID>`, which is `csr.ErrInvalidRequest`. An empty list
+  allows none. `CertProfile.IsAllowedExtention` answers for both.
+- **`IssuerConfig.OmitDisabledExtensions` is removed.** A configuration file that
+  still has `omit_disabled_extensions` loads, since unknown keys are ignored, and
+  what it dropped is refused.
+- As before, the key usages, the SAN, the basic constraints, the key identifiers
+  and OCSP no-check of a CSR are ignored, and the `extensions` of a profile need
+  no entry in the list.
+
+### The shortest validity of a profile
+
+`expiry` of a profile is the default validity and the longest one. New is the
+shortest one, and two requests that were signed are refused:
+
+- **`min_expiry`** (`CertProfile.MinExpiry`), optional, refuses a certificate whose
+  validity, from NotBefore to NotAfter, is shorter: one that the request asks
+  for, and what is left when the issuer ends first, which was signed for the
+  minutes that were left. It is `csr.ErrInvalidRequest` when the request has a
+  `NotBefore` or `NotAfter` and the issuer lasts long enough for another. A
+  `delegated_ocsp_profile` must not set it.
+- **A `NotAfter` that has passed is refused.** It was compared with `NotBefore`
+  only, which is earlier than now by the `backdate`. An issuer that expired within
+  the `backdate` signs nothing either.
+- **The limits hold for the validity the certificate has**, in whole seconds: a
+  request whose `NotBefore` and `NotAfter` are in one second is refused, and was
+  signed with an empty validity.
+- **A negative `expiry` is refused** by `CertProfile.Validate` and by `Sign`. It
+  passed, and a request with a `NotAfter` then had no upper bound.
+- **A number of seconds that `csr.Duration` does not hold is refused** in JSON, for
+  `expiry`, `min_expiry` and `backdate`. It became another duration.
 
 ### TOML configuration files
 
@@ -807,7 +853,7 @@ a release candidate: move the pin to 4.0.0 when it is released.
 ## Client changes
 
 - An application that uses the providers of this module changes nothing, unless one
-  of the next nine points is about it.
+  of the next eleven points is about it.
 - **An application that keeps the keys of several customers in one AWS account** can
   set `AliasPrefix` and `RequiredTags` for the provider of each. Keys that exist
   need the alias and the tags first.
@@ -815,6 +861,14 @@ a release candidate: move the pin to 4.0.0 when it is released.
   not match, wherever it is in the subject. Certificates that were issued before may
   have such a name next to the last one; look for them when the profile is for
   requests of others.
+- **A profile without `allowed_extensions` whose requests have
+  `SignRequest.Extensions`** lists them now, also those of the
+  `csr.CertificateRequest` of `Issuer.GenCert`. Names in `SignRequest.SAN` are not
+  extensions and need no entry.
+- **An issuer with `omit_disabled_extensions`** refuses what it dropped. List the
+  extension to sign it, or take it out of the request. A CSR of a tool that adds
+  extensions of its own, such as the certificate template of Microsoft, is made
+  without them.
 - **Code that compares an error of `crypto11` with `==`**, or with a type assertion to
   `pkcs11.Error`, uses `errors.Is` or `errors.As`.
 - **An application that destroys the keys of a PKCS#11 token** that can be logged out

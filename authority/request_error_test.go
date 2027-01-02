@@ -256,7 +256,7 @@ func TestRequestErrors(t *testing.T) {
 			name:    "profile with a negative expiry",
 			profile: func(p *CertProfile) { p.Expiry = csr.Duration(-time.Hour) },
 			req:     csr.SignRequest{Request: plain, NotBefore: now},
-			want:    "invalid validity",
+			want:    "invalid expiry: -1h0m0s",
 		},
 		{
 			name:    "profile without usages",
@@ -384,6 +384,11 @@ func TestRequestErrors(t *testing.T) {
 			if tc.profile != nil {
 				tc.profile(profile)
 			}
+			if profile.AllowedExtensions == nil {
+				for _, ext := range tc.req.Extensions {
+					profile.AllowedExtensions = append(profile.AllowedExtensions, ext.ID)
+				}
+			}
 			// compiles the expressions; some of the profiles are invalid
 			_ = profile.Validate()
 			if tc.issuer != nil {
@@ -411,8 +416,9 @@ func TestRequestErrors_Signer(t *testing.T) {
 	signer := &countingSigner{Signer: entity.PrivateKey}
 	issuer.signer = signer
 	issuer.AddProfile(requestErrorProfile, &CertProfile{
-		Expiry: csr.Duration(time.Hour),
-		Usage:  []string{"digital signature"},
+		Expiry:            csr.Duration(time.Hour),
+		Usage:             []string{"digital signature"},
+		AllowedExtensions: []csr.OID{{1, 2, 3, 4}},
 	})
 	req := csr.SignRequest{
 		Request: testCSR(t, entity.PrivateKey, &x509.CertificateRequest{}),

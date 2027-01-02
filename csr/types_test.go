@@ -2,6 +2,8 @@ package csr
 
 import (
 	"encoding/json"
+	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -116,5 +118,33 @@ func TestParseObjectIdentifier(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.exp, OID(oid))
 		})
+	}
+}
+
+// A number of seconds that a duration does not hold is an error: it became
+// another duration, also one with the other sign.
+func TestDurationJSONRange(t *testing.T) {
+	t.Parallel()
+	const most = math.MaxInt64 / int64(time.Second)
+	for _, seconds := range []int64{most, -most, 0} {
+		var d Duration
+		require.NoError(t, json.Unmarshal([]byte(strconv.FormatInt(seconds, 10)), &d))
+		assert.Equal(t, time.Duration(seconds)*time.Second, d.TimeDuration())
+	}
+	for _, seconds := range []int64{most + 1, -most - 1, 18446744074, math.MaxInt64, math.MinInt64} {
+		d := Duration(time.Minute)
+		value := strconv.FormatInt(seconds, 10)
+		require.EqualError(t, json.Unmarshal([]byte(value), &d), "invalid duration: "+value+" seconds is out of range")
+		assert.Equal(t, time.Minute, d.TimeDuration())
+	}
+}
+
+// A number that is not a whole number of seconds changes nothing.
+func TestDurationJSONNotInt64(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"9223372036854775808", "-9223372036854775809", "1.5", "1e3"} {
+		d := Duration(time.Minute)
+		require.Error(t, json.Unmarshal([]byte(value), &d), value)
+		assert.Equal(t, time.Minute, d.TimeDuration(), value)
 	}
 }

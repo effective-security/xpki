@@ -692,6 +692,9 @@ func TestMLDSAKeyUsage(t *testing.T) {
 				Expiry:     csr.OneYear,
 				Extensions: tc.profileExt,
 			}
+			for _, ext := range tc.requestExt {
+				profile.AllowedExtensions = append(profile.AllowedExtensions, ext.ID)
+			}
 			require.NoError(t, profile.Validate())
 			issuer, err := authority.CreateIssuer(&authority.IssuerConfig{
 				Label:    "ec",
